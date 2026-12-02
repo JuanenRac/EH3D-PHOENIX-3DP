@@ -231,7 +231,7 @@ fn text_after_e_starts_like_a_figure(code: &str) -> bool {
     };
     code[at + 1..]
         .trim_start()
-        .starts_with(|c: char| matches!(c, '+' | '-' | '.'))
+        .starts_with(['+', '-', '.'])
 }
 
 /// The lines that stop the print and wait for a person: `M600` and `M601` (change of filament, pause), `M25` (pause), `M226` (RepRapFirmware), `M0` and `M1` with no time given (not as the last command: RepRapFirmware ends a job with it), the
