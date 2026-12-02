@@ -18,7 +18,9 @@ use p3dp_formats::picture::PictureFormat;
 use p3dp_formats::project3mf::read_project;
 use p3dp_formats::{bgcode, gcode_meta, resin, resin_control};
 use p3dp_formats::{write_mesh, Format};
-use p3dp_gcode::{check_block, check_program, read_motion, risky_commands, BlockJob, Place};
+use p3dp_gcode::{
+    check_block, check_program, check_speeds, read_motion, risky_commands, BlockJob, Place,
+};
 use p3dp_profiles::filament::{FilamentCatalog, Nozzle};
 use p3dp_profiles::{
     motion_limits, suite_machines, MotionLimits, PrinterProfile, ResinCatalog, ResinKind,
@@ -95,7 +97,7 @@ The models are STL, OBJ and 3MF; OUT is chosen by its extension (.stl, .obj, .3m
 a settings file for `slice`. `import` brings the settings of a 3MF project or of a JSON or INI profile of yours, tells every key it applied, did not apply, did not use
 or did not read, and with --out writes the applied ones as a settings file. Nothing is sent to a printer.
 `project layers` lists the layers of the G-code of a project. A printer profile kept in a project (--printer-file) can only lower the limits and the volume of the same
-printer, never raise them. The G-code of a project and of `check-profile --gcode` is checked for temperatures, for moves past the build volume and for commands that act on
+printer, never raise them. The G-code of a project and of `check-profile --gcode` is checked for temperatures, for speeds past the top speed the maker states, for moves past the build volume and for commands that act on
 the machine itself.
 `project list`, `save`, `import`, `open`, `take` and `extract` work on a project of the suite (.eh3d), one file with a branch for each program, of which this program writes the
 branch 3dp only; their exit code is 1 when there is something to read and 2 when they could not be done.
@@ -832,6 +834,32 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
             "{gpath}: {} move(s) could not be followed and are not checked\n",
             motion.unfollowed
         ));
+    }
+    match motion_limits(&profile.id) {
+        Ok(MotionLimits {
+            max_speed_mm_s: Some(max),
+            ..
+        }) => {
+            let slow = check_speeds(&text, max);
+            for v in &slow {
+                out.push_str(&format!(
+                    "{gpath}: line {}: {} ({})\n",
+                    v.line, v.error, v.command
+                ));
+            }
+            if !slow.is_empty() {
+                err.push_str(&format!(
+                    "{} line(s) go faster than the {max} mm/s the maker states for {}\n",
+                    slow.len(),
+                    profile.id
+                ));
+            }
+        }
+        Ok(_) => out.push_str(&format!(
+            "{gpath}: the maker states no top speed for {}, so no speed is checked\n",
+            profile.id
+        )),
+        Err(e) => return Outcome::fail(format!("{out}{gpath}: {e}")),
     }
     let risks = risky_commands(&text);
     for r in &risks {
@@ -2239,6 +2267,36 @@ mod tests {
             None,
         );
         assert_eq!(resin.code, 1);
+        let _ = std::fs::remove_file(&g);
+    }
+
+    #[test]
+    fn check_profile_finds_the_lines_faster_than_the_maker_states() {
+        let g = tmp("fast.gcode");
+        // the A1 is stated at 500 mm/s: F30000 is on the limit, F40000 is past it
+        std::fs::write(&g, "G28\nG1 X10 F30000\nG1 X20 F40000\nG1 X30 F6000\n").unwrap();
+        let args = |file: &str| {
+            vec![
+                "check-profile".to_string(),
+                "bambu-lab-a1".to_string(),
+                "--gcode".to_string(),
+                file.to_string(),
+            ]
+        };
+        let bad = run(&args(&g), None);
+        assert_eq!(bad.code, 1, "{}", bad.out);
+        assert!(
+            bad.out.contains("line 3: a speed of 666.7 mm/s") && !bad.out.contains("line 2:"),
+            "{}",
+            bad.out
+        );
+        assert!(bad.err.contains("1 line(s) go faster than the 500 mm/s"));
+        std::fs::write(&g, "G28\nG1 X10 F30000\nSET_VELOCITY_LIMIT VELOCITY=900\n").unwrap();
+        let klipper = run(&args(&g), None);
+        assert_eq!(klipper.code, 1);
+        assert!(klipper.out.contains("line 3: a speed of 900.0 mm/s"));
+        std::fs::write(&g, "G28\nG1 X10 F30000\n").unwrap();
+        assert_eq!(run(&args(&g), None).code, 0);
         let _ = std::fs::remove_file(&g);
     }
 

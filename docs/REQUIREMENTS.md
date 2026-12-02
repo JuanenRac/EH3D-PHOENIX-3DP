@@ -2,7 +2,7 @@
 
 This register is the single source of the state of each capability: `STATUS.md` and the README files cite it and never state a state that it does not. A state is one of `planned`, `prototype`, `implemented` and `validated`. `validated` means that a person has run the capability on a real machine and the evidence of the manifest says `bench` or `field`; nothing here is validated, because nothing of this program has run on a real printer, a real server or a screen: the printers are simulators (in memory and on a socket of the same computer), the server is a double, and every profile of the catalog says `verified = false`.
 
-The register has 173 requirements: 159 implemented, 8 prototype, 6 planned and 0 validated. By progress: 159 done, 8 partial, 2 pending and 4 blocked. High coverage is not proof of correctness, so each row says how it is checked: the test that names it, and what it shows.
+The register has 174 requirements: 160 implemented, 8 prototype, 6 planned and 0 validated. By progress: 160 done, 8 partial, 2 pending and 4 blocked. High coverage is not proof of correctness, so each row says how it is checked: the test that names it, and what it shows.
 
 ## How to read the register
 
@@ -252,3 +252,4 @@ The check is `tests/reqs.rs`: it reads this table, finds each test and fails whe
 | P3DP-171 | The settings of other programs bring the finer settings, switches included. | implemented | done | host-test | `src/import::the_keys_of_the_finer_settings_are_brought_with_their_switches` | - |
 | P3DP-172 | The window has the finer settings in a section that fits a narrow panel in the eight languages. | implemented | done | host-test | `src/gui/suite::the_quality_settings_fit_a_narrow_panel_and_take_the_pauses_whole` | Tried without a screen. |
 | P3DP-173 | A lift of the head is held to the height of the printer with the raft counted. | implemented | done | host-test | `crates/p3dp-slicer/tests/quality::a_raft_is_counted_when_the_lift_is_held_to_the_height_of_the_printer` | - |
+| P3DP-174 | The feed rates of a program are checked against the top speed the maker states: a speed past it, a figure that is not a number or is below zero, and the velocity limit of Klipper are told with their line. | implemented | done | host-test | `crates/p3dp-gcode/src/speed::a_feed_rate_is_judged_in_millimetres_a_second` | Only `check-profile --gcode` uses it, and only for a printer whose maker states a top speed; the project check and the window do not judge speeds yet. The figures of the makers are not verified on a printer. |

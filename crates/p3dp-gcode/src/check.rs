@@ -50,7 +50,7 @@ pub(crate) fn command_of(raw: &str) -> &str {
 }
 
 /// Whether the line is a G, M or T command (a letter and a number), and not a macro with a name of its own.
-fn is_classic(code: &str) -> bool {
+pub(crate) fn is_classic(code: &str) -> bool {
     let mut c = code.chars();
     c.next()
         .is_some_and(|c| matches!(c.to_ascii_uppercase(), 'G' | 'M' | 'T'))
