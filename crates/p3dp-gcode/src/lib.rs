@@ -4,10 +4,12 @@
 
 pub mod check;
 pub mod motion;
+pub mod speed;
 pub mod template;
 pub mod writer;
 
 pub use check::{check_program, risky_commands, Risk, RiskKind, Violation};
 pub use motion::{read_motion, Motion, MotionLayer, Outside};
+pub use speed::{check_speeds, SpeedError, SpeedViolation};
 pub use template::{check_block, BlockJob, Place};
 pub use writer::{required_macros, requires_package, GcodeError, JobParams, Writer};

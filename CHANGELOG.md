@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The speeds of a G-code program are checked:** `check-profile --gcode` tells every line whose feed rate (`F` of `G0`..`G3`, millimetres or inches as `G21` and `G20` say) or `SET_VELOCITY_LIMIT` goes past the top speed the maker states for the printer, a feed rate that is not a number or is below zero, and exits with 1; a printer whose maker states no top speed says so and judges nothing. Nothing is cut down or run. Host-tested only; the figures of the makers are not verified on a printer.
+
 ## [0.1.1] - Documents and manifest that say what the program does today
 
 - **The READMEs say how the window has been seen:** the program photographs its own window on a virtual screen; no person has used it on a real screen. No code changes.
