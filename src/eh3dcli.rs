@@ -10,7 +10,7 @@ use p3dp_profiles::filament::FilamentCatalog;
 use p3dp_profiles::{suite_overlay, Bound, PrinterProfile};
 use p3dp_slicer::SliceConfig;
 
-use crate::eh3dfile::{self, Contents, Heat, Held, Identity, Part, Speeds, BRANCH};
+use crate::eh3dfile::{self, Accels, Contents, Heat, Held, Identity, Part, Speeds, BRANCH};
 
 /// The words that make `project` work on a project of the suite and not read a file of another program.
 pub const WORDS: [&str; 7] = [
@@ -182,6 +182,38 @@ fn check_program_of(
             }
             done.err.push_str(&format!(
                 "{} line(s) of the program go faster than the {max_mm_s} mm/s the maker states for {printer}\n",
+                violations.len()
+            ));
+            done.code = 1;
+        }
+    }
+    match &review.accels {
+        Accels::NotChecked => {}
+        Accels::NoLimit { printer } => done.out.push_str(&format!(
+            "accelerations not checked: the maker states no acceleration for {printer}\n"
+        )),
+        Accels::Checked {
+            printer,
+            max_mm_s2,
+            violations,
+        } if violations.is_empty() => done.out.push_str(&format!(
+            "no acceleration goes past the {max_mm_s2} mm/s2 the maker states for {printer}\n"
+        )),
+        Accels::Checked {
+            printer,
+            max_mm_s2,
+            violations,
+        } => {
+            for v in violations.iter().take(MAX_LISTED) {
+                done.out
+                    .push_str(&format!("line {}: {} ({})\n", v.line, v.error, v.command));
+            }
+            if violations.len() > MAX_LISTED {
+                done.out
+                    .push_str(&format!("and {} more\n", violations.len() - MAX_LISTED));
+            }
+            done.err.push_str(&format!(
+                "{} line(s) of the program ask for more than the {max_mm_s2} mm/s2 the maker states for {printer}\n",
                 violations.len()
             ));
             done.code = 1;

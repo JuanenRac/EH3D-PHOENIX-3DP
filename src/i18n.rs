@@ -392,10 +392,13 @@ pub enum Msg {
     ProjectProgramSpeedOk,
     ProjectProgramSpeedBad,
     ProjectProgramNoTopSpeed,
+    ProjectProgramAccelOk,
+    ProjectProgramAccelBad,
+    ProjectProgramNoAccel,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 318] = [
+    pub const ALL: [Msg; 321] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -714,6 +717,9 @@ impl Msg {
         Msg::ProjectProgramSpeedOk,
         Msg::ProjectProgramSpeedBad,
         Msg::ProjectProgramNoTopSpeed,
+        Msg::ProjectProgramAccelOk,
+        Msg::ProjectProgramAccelBad,
+        Msg::ProjectProgramNoAccel,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1046,6 +1052,9 @@ impl Msg {
             Msg::ProjectProgramSpeedOk => ["No feed rate goes past {} mm/s, the top speed of {}", "Ninguna velocidad de avance supera {} mm/s, la máxima de {}", "Kein Vorschub überschreitet {} mm/s, die Höchstgeschwindigkeit von {}", "Aucune vitesse d'avance ne dépasse {} mm/s, la vitesse maximale de {}", "Nessuna velocità di avanzamento supera {} mm/s, il massimo di {}", "送り速度は {} mm/s（{} の最高速度）を超えていません", "没有进给速度超过 {} mm/s（{} 的最高速度）", "Nenhuma velocidade de avanço ultrapassa {} mm/s, o máximo de {}"],
             Msg::ProjectProgramSpeedBad => ["{} lines go faster than {} mm/s, the top speed of {}", "{} líneas superan los {} mm/s, la velocidad máxima de {}", "{} Zeilen sind schneller als {} mm/s, die Höchstgeschwindigkeit von {}", "{} lignes dépassent {} mm/s, la vitesse maximale de {}", "{} righe superano {} mm/s, la velocità massima di {}", "{} 行が {} mm/s（{} の最高速度）を超えています", "有 {} 行超过 {} mm/s（{} 的最高速度）", "{} linhas ultrapassam {} mm/s, a velocidade máxima de {}"],
             Msg::ProjectProgramNoTopSpeed => ["Speeds not checked: the maker states no top speed for {}", "Velocidades sin comprobar: el fabricante no indica velocidad máxima para {}", "Geschwindigkeiten nicht geprüft: Der Hersteller nennt für {} keine Höchstgeschwindigkeit", "Vitesses non vérifiées : le fabricant n'indique pas de vitesse maximale pour {}", "Velocità non controllate: il produttore non indica una velocità massima per {}", "速度は未確認：メーカーは {} の最高速度を示していません", "未检查速度：制造商未给出 {} 的最高速度", "Velocidades não verificadas: o fabricante não indica velocidade máxima para {}"],
+            Msg::ProjectProgramAccelOk => ["No acceleration goes past {} mm/s2, the limit of {}", "Ninguna aceleración supera {} mm/s2, el límite de {}", "Keine Beschleunigung überschreitet {} mm/s2, die Grenze von {}", "Aucune accélération ne dépasse {} mm/s2, la limite de {}", "Nessuna accelerazione supera {} mm/s2, il limite di {}", "加速度は {} mm/s2（{} の上限）を超えていません", "没有加速度超过 {} mm/s2（{} 的上限）", "Nenhuma aceleração ultrapassa {} mm/s2, o limite de {}"],
+            Msg::ProjectProgramAccelBad => ["{} lines ask for more than {} mm/s2, the limit of {}", "{} líneas piden más de {} mm/s2, el límite de {}", "{} Zeilen verlangen mehr als {} mm/s2, die Grenze von {}", "{} lignes demandent plus de {} mm/s2, la limite de {}", "{} righe chiedono più di {} mm/s2, il limite di {}", "{} 行が {} mm/s2（{} の上限）を超える加速度を指定しています", "有 {} 行要求超过 {} mm/s2（{} 的上限）", "{} linhas pedem mais de {} mm/s2, o limite de {}"],
+            Msg::ProjectProgramNoAccel => ["Accelerations not checked: the maker states no acceleration for {}", "Aceleraciones sin comprobar: el fabricante no indica aceleración para {}", "Beschleunigungen nicht geprüft: Der Hersteller nennt für {} keine Beschleunigung", "Accélérations non vérifiées : le fabricant n'indique pas d'accélération pour {}", "Accelerazioni non controllate: il produttore non indica un'accelerazione per {}", "加速度は未確認：メーカーは {} の加速度を示していません", "未检查加速度：制造商未给出 {} 的加速度", "Acelerações não verificadas: o fabricante não indica aceleração para {}"],
         }
     }
 
@@ -1266,7 +1275,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 318);
+        assert_eq!(Msg::ALL.len(), 321);
     }
 
     #[test]

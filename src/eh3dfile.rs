@@ -19,8 +19,8 @@ use p3dp_formats::read_mesh;
 use p3dp_formats::threemf::{self, Meta};
 use p3dp_gcode::template::{MAX_LINES, MAX_LINE_CHARS};
 use p3dp_gcode::{
-    check_program, check_speeds, read_motion, risky_commands, Outside, Risk, SpeedViolation,
-    Violation,
+    check_accelerations, check_program, check_speeds, read_motion, risky_commands, AccelViolation,
+    Outside, Risk, SpeedViolation, Violation,
 };
 use p3dp_profiles::{motion_limits, PrinterProfile};
 use p3dp_slicer::{SliceConfig, UserGcode};
@@ -223,6 +223,21 @@ pub enum Speeds {
     },
 }
 
+/// What the accelerations a program asks for come to, against the acceleration the maker states for the printer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Accels {
+    /// Not looked at: the file is not text, there is no printer, or the catalog of the suite does not read.
+    NotChecked,
+    /// The maker states no acceleration for this printer, so nothing was judged.
+    NoLimit { printer: String },
+    /// Every acceleration that is known was compared with the limit; these go past it or are not a number.
+    Checked {
+        printer: String,
+        max_mm_s2: f64,
+        violations: Vec<AccelViolation>,
+    },
+}
+
 /// What there is to say about a G-code program of a project. Nothing of it is run, changed or sent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Review {
@@ -231,14 +246,16 @@ pub struct Review {
     pub heat: Heat,
     /// The feed rates against the top speed of the printer.
     pub speeds: Speeds,
+    /// The accelerations against the acceleration of the printer.
+    pub accels: Accels,
     /// `None` when there is no printer to hold the moves to, or the file is not text.
     pub moves: Option<Moves>,
     /// The commands that act on the machine itself.
     pub risks: Vec<Risk>,
 }
 
-/// Counts the lines of a program, compares its temperatures with the limits of a printer, its feed rates with the top speed the maker states and its moves with the build volume, and
-/// lists the commands that act on the machine.
+/// Counts the lines of a program, compares its temperatures with the limits of a printer, its feed rates and accelerations with what the maker states and its moves with the build
+/// volume, and lists the commands that act on the machine.
 pub fn review(name: &str, bytes: &[u8], printer: Option<&PrinterProfile>) -> Review {
     let text = String::from_utf8_lossy(bytes);
     let heat = if bytes.contains(&0) {
@@ -282,11 +299,28 @@ pub fn review(name: &str, bytes: &[u8], printer: Option<&PrinterProfile>) -> Rev
         },
         _ => Speeds::NotChecked,
     };
+    let accels = match printer {
+        Some(p) if is_text && p.limits.is_some() => match motion_limits(&p.id) {
+            Ok(m) => match m.max_acceleration_mm_s2 {
+                Some(max_mm_s2) => Accels::Checked {
+                    printer: p.id.clone(),
+                    max_mm_s2,
+                    violations: check_accelerations(&text, max_mm_s2),
+                },
+                None => Accels::NoLimit {
+                    printer: p.id.clone(),
+                },
+            },
+            Err(_) => Accels::NotChecked,
+        },
+        _ => Accels::NotChecked,
+    };
     Review {
         name: name.to_string(),
         lines: text.lines().count(),
         heat,
         speeds,
+        accels,
         moves,
         risks: if is_text {
             risky_commands(&text)
