@@ -110,6 +110,20 @@ pub(crate) fn commands(words: &[Word]) -> Vec<&[Word]> {
     out
 }
 
+/// The heater of a model with the lowest limit: what a heater that cannot be told apart is held to (a chamber counts only when the model has one).
+fn lowest_zone(limits: &TempLimits) -> Zone {
+    let mut zone = Zone::Nozzle;
+    let mut lowest = limits.nozzle_c;
+    if limits.bed_c < lowest {
+        zone = Zone::Bed;
+        lowest = limits.bed_c;
+    }
+    if limits.chamber_c.is_some_and(|c| c < lowest) {
+        zone = Zone::Chamber;
+    }
+    zone
+}
+
 /// The temperatures the `G` and `M` commands of a line ask for.
 fn classic(code: &str, limits: &TempLimits) -> Vec<TempError> {
     let words = words_of(code);
@@ -132,12 +146,15 @@ fn heat(words: &[Word], limits: &TempLimits) -> Vec<TempError> {
         // RepRapFirmware: the temperatures of a tool, only when the tool is named (`G10` alone retracts)
         ('M', 568) => (Zone::Nozzle, &['S', 'R']),
         ('G', 10) if values(words, 'P').next().is_some() => (Zone::Nozzle, &['S', 'R']),
-        // the tuning of a heater heats it: E-1 is the bed and E-2 the chamber
+        // the tuning of a heater heats it: E-1 is the bed and E-2 the chamber (Marlin); RepRapFirmware names the heater with `H`, and which heater that is depends on the
+        // configuration of the printer, so it is held to the lowest limit of the model
         ('M', 303) => {
             let zone = match values(words, 'E').next() {
                 Some(Ok(-1.0)) => Zone::Bed,
                 Some(Ok(-2.0)) => Zone::Chamber,
-                _ => Zone::Nozzle,
+                Some(_) => Zone::Nozzle,
+                None if values(words, 'H').next().is_some() => lowest_zone(limits),
+                None => Zone::Nozzle,
             };
             (zone, &['S'])
         }
@@ -172,7 +189,9 @@ fn named(code: &str, limits: &TempLimits) -> Vec<TempError> {
                 {
                     Some(Zone::Nozzle)
                 }
-                _ => None,
+                // a heater with a name of its own (`heater_generic`): nothing says what it heats, so it is held to the lowest limit of the model
+                Some(_) => Some(lowest_zone(limits)),
+                None => None,
             };
             if let Some(z) = zone {
                 found.extend(named_value(&tokens, "TARGET").and_then(|v| judge(limits, z, v)));

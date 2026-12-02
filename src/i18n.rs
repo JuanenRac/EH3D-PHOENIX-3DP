@@ -389,10 +389,13 @@ pub enum Msg {
     QualityMarks,
     QualityPauses,
     QualityPausesBad,
+    ProjectProgramSpeedOk,
+    ProjectProgramSpeedBad,
+    ProjectProgramNoTopSpeed,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 315] = [
+    pub const ALL: [Msg; 318] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -708,6 +711,9 @@ impl Msg {
         Msg::QualityMarks,
         Msg::QualityPauses,
         Msg::QualityPausesBad,
+        Msg::ProjectProgramSpeedOk,
+        Msg::ProjectProgramSpeedBad,
+        Msg::ProjectProgramNoTopSpeed,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1037,6 +1043,9 @@ impl Msg {
             Msg::QualityMarks => ["Progress marks (M73)", "Marcas de progreso (M73)", "Fortschrittsmarken (M73)", "Repères de progression (M73)", "Segni di avanzamento (M73)", "進捗マーク（M73）", "进度标记（M73）", "Marcas de progresso (M73)"],
             Msg::QualityPauses => ["Pause before layers (10,25)", "Pausa antes de capas (10,25)", "Pause vor Schichten (10,25)", "Pause avant les couches (10,25)", "Pausa prima degli strati (10,25)", "一時停止する層（10,25）", "在这些层前暂停（10,25）", "Pausa antes das camadas (10,25)"],
             Msg::QualityPausesBad => ["The layers rise, from 2, separated by commas", "Las capas van en aumento, desde la 2, separadas por comas", "Schichten aufsteigend ab 2, durch Kommas getrennt", "Couches croissantes à partir de 2, séparées par des virgules", "Strati crescenti da 2, separati da virgole", "2 以上の層を昇順でカンマ区切り", "层号从 2 起递增，用逗号分隔", "As camadas sobem, a partir da 2, separadas por vírgulas"],
+            Msg::ProjectProgramSpeedOk => ["No feed rate goes past {} mm/s, the top speed of {}", "Ninguna velocidad de avance supera {} mm/s, la máxima de {}", "Kein Vorschub überschreitet {} mm/s, die Höchstgeschwindigkeit von {}", "Aucune vitesse d'avance ne dépasse {} mm/s, la vitesse maximale de {}", "Nessuna velocità di avanzamento supera {} mm/s, il massimo di {}", "送り速度は {} mm/s（{} の最高速度）を超えていません", "没有进给速度超过 {} mm/s（{} 的最高速度）", "Nenhuma velocidade de avanço ultrapassa {} mm/s, o máximo de {}"],
+            Msg::ProjectProgramSpeedBad => ["{} lines go faster than {} mm/s, the top speed of {}", "{} líneas superan los {} mm/s, la velocidad máxima de {}", "{} Zeilen sind schneller als {} mm/s, die Höchstgeschwindigkeit von {}", "{} lignes dépassent {} mm/s, la vitesse maximale de {}", "{} righe superano {} mm/s, la velocità massima di {}", "{} 行が {} mm/s（{} の最高速度）を超えています", "有 {} 行超过 {} mm/s（{} 的最高速度）", "{} linhas ultrapassam {} mm/s, a velocidade máxima de {}"],
+            Msg::ProjectProgramNoTopSpeed => ["Speeds not checked: the maker states no top speed for {}", "Velocidades sin comprobar: el fabricante no indica velocidad máxima para {}", "Geschwindigkeiten nicht geprüft: Der Hersteller nennt für {} keine Höchstgeschwindigkeit", "Vitesses non vérifiées : le fabricant n'indique pas de vitesse maximale pour {}", "Velocità non controllate: il produttore non indica una velocità massima per {}", "速度は未確認：メーカーは {} の最高速度を示していません", "未检查速度：制造商未给出 {} 的最高速度", "Velocidades não verificadas: o fabricante não indica velocidade máxima para {}"],
         }
     }
 
@@ -1257,7 +1266,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 315);
+        assert_eq!(Msg::ALL.len(), 318);
     }
 
     #[test]

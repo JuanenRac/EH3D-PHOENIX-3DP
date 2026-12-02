@@ -5,6 +5,8 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 - **The speeds of a G-code program are checked:** `check-profile --gcode` tells every line whose feed rate (`F` of `G0`..`G3`, millimetres or inches as `G21` and `G20` say) or `SET_VELOCITY_LIMIT` goes past the top speed the maker states for the printer, a feed rate that is not a number or is below zero, and exits with 1; a printer whose maker states no top speed says so and judges nothing. Nothing is cut down or run. Host-tested only; the figures of the makers are not verified on a printer.
+- **The speeds of the G-code of a project are checked too:** `project open`, `import` and `take` tell every line that goes faster than the top speed the maker states for the printer (exit code 1), and the Project panel shows the same in the eight languages; a printer whose maker states no top speed says so. Host-tested only.
+- **A Klipper heater with a name of its own and the tuning of RepRapFirmware are judged:** `SET_HEATER_TEMPERATURE` for a heater the checker does not know (a `heater_generic`) and `M303 H` (the heater is named by number, and which one it is depends on the printer) are held to the lowest temperature limit of the model, which is the safe side when nothing says what they heat. A `M303 E` still names its heater. Host-tested only.
 
 ## [0.1.1] - Documents and manifest that say what the program does today
 

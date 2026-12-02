@@ -7,7 +7,7 @@
 //! G-code it carries are used only when the person ticks them; nothing here sends anything to a printer.
 
 use super::*;
-use crate::eh3dfile::{self, Contents, Heat, Held, Identity, Opened, Part, Review, BRANCH};
+use crate::eh3dfile::{self, Contents, Heat, Held, Identity, Opened, Part, Review, Speeds, BRANCH};
 use crate::suitecore::{self, name_of, ProjectView};
 use crate::suitetext::{Said, S};
 use p3dp_gcode::{read_motion, Motion, RiskKind};
@@ -583,6 +583,49 @@ impl App {
                 let said = fill(
                     Msg::ProjectProgramHeatBad.tr(lang),
                     &[&violations.len().to_string(), printer],
+                );
+                ui.label(egui::RichText::new(said).color(danger));
+                for v in violations.iter().take(LISTED) {
+                    let line = fill(
+                        Msg::ProjectProgramLine.tr(lang),
+                        &[&v.line.to_string(), &v.error.to_string()],
+                    );
+                    ui.label(egui::RichText::new(line).small().color(danger));
+                }
+            }
+        }
+        match &review.speeds {
+            Speeds::NotChecked => {}
+            Speeds::NoTopSpeed { printer } => {
+                ui.label(
+                    egui::RichText::new(fill(Msg::ProjectProgramNoTopSpeed.tr(lang), &[printer]))
+                        .small()
+                        .color(dim),
+                );
+            }
+            Speeds::Checked {
+                printer,
+                max_mm_s,
+                violations,
+            } if violations.is_empty() => {
+                let said = fill(
+                    Msg::ProjectProgramSpeedOk.tr(lang),
+                    &[&max_mm_s.to_string(), printer],
+                );
+                ui.label(egui::RichText::new(said).color(good));
+            }
+            Speeds::Checked {
+                printer,
+                max_mm_s,
+                violations,
+            } => {
+                let said = fill(
+                    Msg::ProjectProgramSpeedBad.tr(lang),
+                    &[
+                        &violations.len().to_string(),
+                        &max_mm_s.to_string(),
+                        printer,
+                    ],
                 );
                 ui.label(egui::RichText::new(said).color(danger));
                 for v in violations.iter().take(LISTED) {
@@ -1506,6 +1549,44 @@ mod tests {
         };
         assert!(
             matches!(&review.heat, Heat::Checked { violations, .. } if violations.len() == 1),
+            "{review:?}"
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_feed_rates_of_a_project_are_shown_against_the_top_speed_and_fit_a_narrow_panel() {
+        let d = folder("speeds");
+        let project = d.join("job.eh3d");
+        let fast = d.join("fast.gcode");
+        // 60000 mm/min is 1000 mm/s; the top speed of the A1 is 500
+        fs::write(&fast, "G28\nG1 X10 F6000\nG1 X20 F60000\n").unwrap();
+        let mut a = with_part(&d, "part.stl");
+        assert!(a.state.select_printer("bambu-lab-a1"));
+        assert_eq!(a.suite_save_as(&project), Step::Done);
+        assert_eq!(a.suite_import(&fast), Step::Done, "{:?}", a.state.status);
+        let width = widest(&mut a, App::project_program_section);
+        assert!(width > 0.0 && width <= 301.0, "{width}");
+        let Some((_, review)) = &a.suite.review else {
+            panic!("the program was not looked at");
+        };
+        assert!(
+            matches!(
+                &review.speeds,
+                Speeds::Checked { max_mm_s, violations, .. }
+                    if *max_mm_s == 500.0 && violations.len() == 1 && violations[0].line == 3
+            ),
+            "{review:?}"
+        );
+        // a printer whose maker states no top speed judges nothing, and says so
+        assert!(a.state.select_printer("prusa-mk4s"));
+        let width = widest(&mut a, App::project_program_section);
+        assert!(width > 0.0 && width <= 301.0, "{width}");
+        let Some((_, review)) = &a.suite.review else {
+            panic!("the program was not looked at");
+        };
+        assert!(
+            matches!(&review.speeds, Speeds::NoTopSpeed { printer } if printer == "prusa-mk4s"),
             "{review:?}"
         );
         let _ = fs::remove_dir_all(&d);

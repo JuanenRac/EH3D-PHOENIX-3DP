@@ -10,7 +10,7 @@ use p3dp_profiles::filament::FilamentCatalog;
 use p3dp_profiles::{suite_overlay, Bound, PrinterProfile};
 use p3dp_slicer::SliceConfig;
 
-use crate::eh3dfile::{self, Contents, Heat, Held, Identity, Part, BRANCH};
+use crate::eh3dfile::{self, Contents, Heat, Held, Identity, Part, Speeds, BRANCH};
 
 /// The words that make `project` work on a project of the suite and not read a file of another program.
 pub const WORDS: [&str; 7] = [
@@ -150,6 +150,38 @@ fn check_program_of(
             }
             done.err.push_str(&format!(
                 "{} line(s) of the program go past the limits of {printer}\n",
+                violations.len()
+            ));
+            done.code = 1;
+        }
+    }
+    match &review.speeds {
+        Speeds::NotChecked => {}
+        Speeds::NoTopSpeed { printer } => done.out.push_str(&format!(
+            "speeds not checked: the maker states no top speed for {printer}\n"
+        )),
+        Speeds::Checked {
+            printer,
+            max_mm_s,
+            violations,
+        } if violations.is_empty() => done.out.push_str(&format!(
+            "no feed rate goes past the {max_mm_s} mm/s the maker states for {printer}\n"
+        )),
+        Speeds::Checked {
+            printer,
+            max_mm_s,
+            violations,
+        } => {
+            for v in violations.iter().take(MAX_LISTED) {
+                done.out
+                    .push_str(&format!("line {}: {} ({})\n", v.line, v.error, v.command));
+            }
+            if violations.len() > MAX_LISTED {
+                done.out
+                    .push_str(&format!("and {} more\n", violations.len() - MAX_LISTED));
+            }
+            done.err.push_str(&format!(
+                "{} line(s) of the program go faster than the {max_mm_s} mm/s the maker states for {printer}\n",
                 violations.len()
             ));
             done.code = 1;
