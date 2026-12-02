@@ -10,7 +10,7 @@ The window became the docking frame of the suite with five workspaces for tasks,
 
 ## Capabilities
 
-The official state of each capability is in `REQUIREMENTS.md`. The register has 174 requirements: 160 implemented, 8 prototype, 6 planned and 0 validated. By progress: 160 done, 8 partial, 2 pending and 4 blocked. This page never states a state that `REQUIREMENTS.md` does not.
+The official state of each capability is in `REQUIREMENTS.md`. The register has 176 requirements: 162 implemented, 8 prototype, 6 planned and 0 validated. By progress: 162 done, 8 partial, 2 pending and 4 blocked. This page never states a state that `REQUIREMENTS.md` does not.
 
 ## Open questions
 
