@@ -19,8 +19,8 @@ use p3dp_formats::project3mf::read_project;
 use p3dp_formats::{bgcode, gcode_meta, resin, resin_control};
 use p3dp_formats::{write_mesh, Format};
 use p3dp_gcode::{
-    check_accelerations, check_block, check_program, check_speeds, read_motion, risky_commands,
-    BlockJob, Place,
+    check_accelerations, check_block, check_extrusion, check_program, check_speeds, pauses,
+    read_motion, risky_commands, BlockJob, ExtrusionLimits, Place,
 };
 use p3dp_profiles::filament::{FilamentCatalog, Nozzle};
 use p3dp_profiles::{
@@ -886,6 +886,25 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
             "{gpath}: the maker states no acceleration for {}, so no acceleration is checked\n",
             profile.id
         )),
+    }
+    let filament = check_extrusion(&text, &ExtrusionLimits::default());
+    for v in &filament {
+        out.push_str(&format!(
+            "{gpath}: line {}: {} ({})\n",
+            v.line, v.error, v.command
+        ));
+    }
+    if !filament.is_empty() {
+        err.push_str(&format!(
+            "{} line(s) push or pull an absurd length of filament\n",
+            filament.len()
+        ));
+    }
+    for p in pauses(&text) {
+        out.push_str(&format!(
+            "{gpath}: line {}: the print stops and waits for a person ({})\n",
+            p.line, p.command
+        ));
     }
     let risks = risky_commands(&text);
     for r in &risks {

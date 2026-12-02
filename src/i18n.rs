@@ -395,10 +395,12 @@ pub enum Msg {
     ProjectProgramAccelOk,
     ProjectProgramAccelBad,
     ProjectProgramNoAccel,
+    ProjectProgramFilamentBad,
+    ProjectProgramPauses,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 321] = [
+    pub const ALL: [Msg; 323] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -720,6 +722,8 @@ impl Msg {
         Msg::ProjectProgramAccelOk,
         Msg::ProjectProgramAccelBad,
         Msg::ProjectProgramNoAccel,
+        Msg::ProjectProgramFilamentBad,
+        Msg::ProjectProgramPauses,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1055,6 +1059,8 @@ impl Msg {
             Msg::ProjectProgramAccelOk => ["No acceleration goes past {} mm/s2, the limit of {}", "Ninguna aceleración supera {} mm/s2, el límite de {}", "Keine Beschleunigung überschreitet {} mm/s2, die Grenze von {}", "Aucune accélération ne dépasse {} mm/s2, la limite de {}", "Nessuna accelerazione supera {} mm/s2, il limite di {}", "加速度は {} mm/s2（{} の上限）を超えていません", "没有加速度超过 {} mm/s2（{} 的上限）", "Nenhuma aceleração ultrapassa {} mm/s2, o limite de {}"],
             Msg::ProjectProgramAccelBad => ["{} lines ask for more than {} mm/s2, the limit of {}", "{} líneas piden más de {} mm/s2, el límite de {}", "{} Zeilen verlangen mehr als {} mm/s2, die Grenze von {}", "{} lignes demandent plus de {} mm/s2, la limite de {}", "{} righe chiedono più di {} mm/s2, il limite di {}", "{} 行が {} mm/s2（{} の上限）を超える加速度を指定しています", "有 {} 行要求超过 {} mm/s2（{} 的上限）", "{} linhas pedem mais de {} mm/s2, o limite de {}"],
             Msg::ProjectProgramNoAccel => ["Accelerations not checked: the maker states no acceleration for {}", "Aceleraciones sin comprobar: el fabricante no indica aceleración para {}", "Beschleunigungen nicht geprüft: Der Hersteller nennt für {} keine Beschleunigung", "Accélérations non vérifiées : le fabricant n'indique pas d'accélération pour {}", "Accelerazioni non controllate: il produttore non indica un'accelerazione per {}", "加速度は未確認：メーカーは {} の加速度を示していません", "未检查加速度：制造商未给出 {} 的加速度", "Acelerações não verificadas: o fabricante não indica aceleração para {}"],
+            Msg::ProjectProgramFilamentBad => ["{} lines push or pull an absurd length of filament", "{} líneas empujan o recogen una longitud absurda de filamento", "{} Zeilen schieben oder ziehen eine absurde Länge Filament", "{} lignes poussent ou retirent une longueur de filament absurde", "{} righe spingono o ritraggono una lunghezza assurda di filamento", "{} 行が非常識な長さのフィラメントを送り出す、または引き戻しています", "有 {} 行推出或回抽的耗材长度不合理", "{} linhas empurram ou recolhem um comprimento absurdo de filamento"],
+            Msg::ProjectProgramPauses => ["{} lines stop the print and wait for a person (change of filament or pause)", "{} líneas detienen la impresión y esperan a una persona (cambio de filamento o pausa)", "{} Zeilen halten den Druck an und warten auf eine Person (Filamentwechsel oder Pause)", "{} lignes arrêtent l'impression et attendent une personne (changement de filament ou pause)", "{} righe fermano la stampa e attendono una persona (cambio di filamento o pausa)", "{} 行が印刷を止めて人を待ちます（フィラメント交換または一時停止）", "有 {} 行会停止打印并等待人工操作（更换耗材或暂停）", "{} linhas param a impressão e esperam por uma pessoa (troca de filamento ou pausa)"],
         }
     }
 
@@ -1275,7 +1281,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 321);
+        assert_eq!(Msg::ALL.len(), 323);
     }
 
     #[test]

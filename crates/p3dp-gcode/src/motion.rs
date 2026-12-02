@@ -91,7 +91,7 @@ impl State {
         };
         for (i, axis) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             let Some(v) = at[i] else { continue };
-            if !*told && (v < -SLACK_MM || v > volume[i] + SLACK_MM) {
+            if !*told && (!v.is_finite() || v < -SLACK_MM || v > volume[i] + SLACK_MM) {
                 *told = true;
                 self.out.outside_count += 1;
                 if self.out.outside.len() < MAX_OUTSIDE {
@@ -188,6 +188,15 @@ impl State {
                 continue;
             };
             let v = v * self.unit;
+            if !v.is_finite() {
+                // a figure too long to be a number is a place nobody can go to: it is told and not followed
+                let mut at = [None; 3];
+                at[i] = Some(v);
+                self.judge(line, at, &mut false);
+                to[i] = None;
+                followed = false;
+                continue;
+            }
             to[i] = if self.absolute {
                 (!self.lost[i]).then_some(v + self.offset[i])
             } else {
@@ -198,8 +207,12 @@ impl State {
         let mut e = 0.0;
         if let Some(Ok(v)) = value(words, 'E') {
             let v = v * self.unit;
-            e = if self.absolute_e { v - self.e } else { v };
-            self.e = if self.absolute_e { v } else { self.e + v };
+            if v.is_finite() {
+                e = if self.absolute_e { v - self.e } else { v };
+                self.e = if self.absolute_e { v } else { self.e + v };
+            } else {
+                followed = false;
+            }
         }
         if !followed {
             self.out.unfollowed += 1;
@@ -300,13 +313,17 @@ impl State {
                     let Some(Ok(v)) = value(words, letter) else {
                         continue;
                     };
+                    let v = v * self.unit;
                     match self.at[i] {
-                        Some(p) => self.offset[i] = p - v * self.unit,
-                        None => self.lost[i] = true,
+                        Some(p) if (p - v).is_finite() => self.offset[i] = p - v,
+                        _ => self.lost[i] = true,
                     }
                 }
                 if let Some(Ok(v)) = value(words, 'E') {
-                    self.e = v * self.unit;
+                    let v = v * self.unit;
+                    if v.is_finite() {
+                        self.e = v;
+                    }
                 }
             }
             _ => {}

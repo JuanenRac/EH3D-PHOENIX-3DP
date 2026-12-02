@@ -19,8 +19,9 @@ use p3dp_formats::read_mesh;
 use p3dp_formats::threemf::{self, Meta};
 use p3dp_gcode::template::{MAX_LINES, MAX_LINE_CHARS};
 use p3dp_gcode::{
-    check_accelerations, check_program, check_speeds, read_motion, risky_commands, AccelViolation,
-    Outside, Risk, SpeedViolation, Violation,
+    check_accelerations, check_extrusion, check_program, check_speeds, pauses, read_motion,
+    risky_commands, AccelViolation, ExtrusionLimits, ExtrusionViolation, Outside, Pause, Risk,
+    SpeedViolation, Violation,
 };
 use p3dp_profiles::{motion_limits, PrinterProfile};
 use p3dp_slicer::{SliceConfig, UserGcode};
@@ -248,6 +249,10 @@ pub struct Review {
     pub speeds: Speeds,
     /// The accelerations against the acceleration of the printer.
     pub accels: Accels,
+    /// The pushes and pulls of filament that are absurd (against limits of common sense, not of the maker).
+    pub filament: Vec<ExtrusionViolation>,
+    /// The lines that stop the print and wait for a person.
+    pub pauses: Vec<Pause>,
     /// `None` when there is no printer to hold the moves to, or the file is not text.
     pub moves: Option<Moves>,
     /// The commands that act on the machine itself.
@@ -321,6 +326,12 @@ pub fn review(name: &str, bytes: &[u8], printer: Option<&PrinterProfile>) -> Rev
         heat,
         speeds,
         accels,
+        filament: if is_text {
+            check_extrusion(&text, &ExtrusionLimits::default())
+        } else {
+            Vec::new()
+        },
+        pauses: if is_text { pauses(&text) } else { Vec::new() },
         moves,
         risks: if is_text {
             risky_commands(&text)
