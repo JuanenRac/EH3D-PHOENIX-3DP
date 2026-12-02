@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.1.2] - Filament and retraction checks before a job is sent
+
 - **The speeds of a G-code program are checked:** `check-profile --gcode` tells every line whose feed rate (`F` of `G0`..`G3`, millimetres or inches as `G21` and `G20` say) or `SET_VELOCITY_LIMIT` goes past the top speed the maker states for the printer, a feed rate that is not a number or is below zero, and exits with 1; a printer whose maker states no top speed says so and judges nothing. Nothing is cut down or run. Host-tested only; the figures of the makers are not verified on a printer.
 - **The speeds of the G-code of a project are checked too:** `project open`, `import` and `take` tell every line that goes faster than the top speed the maker states for the printer (exit code 1), and the Project panel shows the same in the eight languages; a printer whose maker states no top speed says so. Host-tested only.
 - **The accelerations of a G-code program are checked against what the maker states:** `M204` (`S`, `P`, `T`), `M201` for `X` and `Y` and the `ACCEL` of `SET_VELOCITY_LIMIT` are told when they go past the acceleration of the printer, in `check-profile --gcode`, in `project open`, `import` and `take` (exit code 1) and in the Project panel, in the eight languages; a printer whose maker states no acceleration says so. Nothing is cut down or run. Host-tested only.
