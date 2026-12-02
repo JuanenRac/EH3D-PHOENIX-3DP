@@ -19,7 +19,8 @@ use p3dp_formats::project3mf::read_project;
 use p3dp_formats::{bgcode, gcode_meta, resin, resin_control};
 use p3dp_formats::{write_mesh, Format};
 use p3dp_gcode::{
-    check_block, check_program, check_speeds, read_motion, risky_commands, BlockJob, Place,
+    check_accelerations, check_block, check_program, check_speeds, read_motion, risky_commands,
+    BlockJob, Place,
 };
 use p3dp_profiles::filament::{FilamentCatalog, Nozzle};
 use p3dp_profiles::{
@@ -835,11 +836,15 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
             motion.unfollowed
         ));
     }
-    match motion_limits(&profile.id) {
-        Ok(MotionLimits {
+    let motion_figures = match motion_limits(&profile.id) {
+        Ok(m) => m,
+        Err(e) => return Outcome::fail(format!("{out}{gpath}: {e}")),
+    };
+    match motion_figures {
+        MotionLimits {
             max_speed_mm_s: Some(max),
             ..
-        }) => {
+        } => {
             let slow = check_speeds(&text, max);
             for v in &slow {
                 out.push_str(&format!(
@@ -855,11 +860,32 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
                 ));
             }
         }
-        Ok(_) => out.push_str(&format!(
+        _ => out.push_str(&format!(
             "{gpath}: the maker states no top speed for {}, so no speed is checked\n",
             profile.id
         )),
-        Err(e) => return Outcome::fail(format!("{out}{gpath}: {e}")),
+    }
+    match motion_figures.max_acceleration_mm_s2 {
+        Some(max) => {
+            let quick = check_accelerations(&text, max);
+            for v in &quick {
+                out.push_str(&format!(
+                    "{gpath}: line {}: {} ({})\n",
+                    v.line, v.error, v.command
+                ));
+            }
+            if !quick.is_empty() {
+                err.push_str(&format!(
+                    "{} line(s) ask for more than the {max} mm/s2 the maker states for {}\n",
+                    quick.len(),
+                    profile.id
+                ));
+            }
+        }
+        None => out.push_str(&format!(
+            "{gpath}: the maker states no acceleration for {}, so no acceleration is checked\n",
+            profile.id
+        )),
     }
     let risks = risky_commands(&text);
     for r in &risks {
@@ -2297,6 +2323,57 @@ mod tests {
         assert!(klipper.out.contains("line 3: a speed of 900.0 mm/s"));
         std::fs::write(&g, "G28\nG1 X10 F30000\n").unwrap();
         assert_eq!(run(&args(&g), None).code, 0);
+        let _ = std::fs::remove_file(&g);
+    }
+
+    #[test]
+    fn check_profile_finds_the_accelerations_past_what_the_maker_states() {
+        let g = tmp("accel.gcode");
+        let max = motion_limits("bambu-lab-a1")
+            .unwrap()
+            .max_acceleration_mm_s2
+            .expect("the maker states an acceleration for the A1");
+        // on the limit is allowed
+        std::fs::write(
+            &g,
+            format!(
+                "G28\nM204 S{max}\nM204 P{} T100\nM201 X{}\n",
+                max + 1000.0,
+                max + 1.0
+            ),
+        )
+        .unwrap();
+        let args = |file: &str, id: &str| {
+            vec![
+                "check-profile".to_string(),
+                id.to_string(),
+                "--gcode".to_string(),
+                file.to_string(),
+            ]
+        };
+        let bad = run(&args(&g, "bambu-lab-a1"), None);
+        assert_eq!(bad.code, 1, "{}", bad.out);
+        assert!(
+            bad.out.contains("line 3: an acceleration of ")
+                && bad.out.contains("line 4: ")
+                && !bad.out.contains("line 2:"),
+            "{}",
+            bad.out
+        );
+        assert!(
+            bad.err.contains(&format!(
+                "2 line(s) ask for more than the {max} mm/s2 the maker states"
+            )),
+            "{}",
+            bad.err
+        );
+        std::fs::write(&g, format!("G28\nM204 S{max}\n")).unwrap();
+        assert_eq!(run(&args(&g, "bambu-lab-a1"), None).code, 0);
+        // a printer whose maker states no acceleration says so and judges nothing
+        std::fs::write(&g, "G28\nM204 S99999\n").unwrap();
+        let unknown = run(&args(&g, "prusa-mk4s"), None);
+        assert_eq!(unknown.code, 0, "{} {}", unknown.out, unknown.err);
+        assert!(unknown.out.contains("no acceleration is checked"));
         let _ = std::fs::remove_file(&g);
     }
 

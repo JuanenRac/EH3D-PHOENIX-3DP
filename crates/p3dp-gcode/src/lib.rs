@@ -2,12 +2,14 @@
 //! A temperature or a move that is not allowed is an error and nothing is written for it: a value is never cut down to a limit.
 #![forbid(unsafe_code)]
 
+pub mod accel;
 pub mod check;
 pub mod motion;
 pub mod speed;
 pub mod template;
 pub mod writer;
 
+pub use accel::{check_accelerations, AccelError, AccelViolation};
 pub use check::{check_program, risky_commands, Risk, RiskKind, Violation};
 pub use motion::{read_motion, Motion, MotionLayer, Outside};
 pub use speed::{check_speeds, SpeedError, SpeedViolation};

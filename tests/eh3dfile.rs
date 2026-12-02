@@ -547,6 +547,90 @@ fn the_feed_rates_of_a_program_are_judged_against_the_top_speed_of_the_printer()
 }
 
 #[test]
+fn the_accelerations_of_a_program_are_judged_against_the_limit_of_the_printer() {
+    let catalog = p3dp_profiles::Catalog::builtin().unwrap();
+    let a1 = catalog.find("bambu-lab-a1");
+    let max = p3dp_profiles::motion_limits("bambu-lab-a1")
+        .unwrap()
+        .max_acceleration_mm_s2
+        .expect("the maker states an acceleration for the A1");
+    let quick = format!(
+        "G28\nM204 S{max}\nM204 P{}\nSET_VELOCITY_LIMIT ACCEL={}\n",
+        max + 1.0,
+        max * 2.0
+    );
+    let r = eh3dfile::review("x.gcode", quick.as_bytes(), a1);
+    match r.accels {
+        eh3dfile::Accels::Checked {
+            ref printer,
+            max_mm_s2,
+            ref violations,
+        } => {
+            assert_eq!(printer, "bambu-lab-a1");
+            assert_eq!(max_mm_s2, max);
+            let lines: Vec<usize> = violations.iter().map(|v| v.line).collect();
+            assert_eq!(lines, [3, 4]);
+        }
+        ref other => panic!("{other:?}"),
+    }
+    // nothing is judged without a printer, for a file that is not text or for a printer without limits
+    assert_eq!(
+        eh3dfile::review("x.gcode", quick.as_bytes(), None).accels,
+        eh3dfile::Accels::NotChecked
+    );
+    assert_eq!(
+        eh3dfile::review("x.gcode", b"GCDE\x01\x00\x00\x00", a1).accels,
+        eh3dfile::Accels::NotChecked
+    );
+    let resin = catalog.find("elegoo-mars-4");
+    assert_eq!(
+        eh3dfile::review("x.gcode", quick.as_bytes(), resin).accels,
+        eh3dfile::Accels::NotChecked
+    );
+    let prusa = catalog.find("prusa-mk4s");
+    assert_eq!(
+        eh3dfile::review("x.gcode", quick.as_bytes(), prusa).accels,
+        eh3dfile::Accels::NoLimit {
+            printer: "prusa-mk4s".to_string()
+        }
+    );
+}
+
+#[test]
+fn the_command_checks_the_accelerations_of_the_gcode_of_a_project() {
+    let dir = folder("accel");
+    let project = dir.join("job.eh3d");
+    let max = p3dp_profiles::motion_limits("bambu-lab-a1")
+        .unwrap()
+        .max_acceleration_mm_s2
+        .expect("the maker states an acceleration for the A1");
+    let quick = file(
+        &dir,
+        "quick.gcode",
+        format!("G28\nM204 S{}\n", max * 3.0).as_bytes(),
+    );
+    let go = |words: &[&str]| {
+        let args: Vec<String> = words.iter().map(|w| (*w).to_string()).collect();
+        cli::run(&args, None)
+    };
+    let p = text(&project);
+    assert_eq!(
+        go(&["project", "save", &p, "--printer", "bambu-lab-a1"]).code,
+        0
+    );
+    let said = go(&["project", "import", &p, &text(&quick)]);
+    assert_eq!(said.code, 1, "{} {}", said.out, said.err);
+    assert!(said.out.contains("line 2: "), "{}", said.out);
+    assert!(
+        said.err
+            .contains(&format!("ask for more than the {max} mm/s2")),
+        "{}",
+        said.err
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_command_checks_the_feed_rates_of_the_gcode_of_a_project() {
     let dir = folder("speed");
     let project = dir.join("job.eh3d");
