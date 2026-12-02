@@ -18,8 +18,11 @@ use p3dp_formats::project3mf::read_project;
 use p3dp_formats::read_mesh;
 use p3dp_formats::threemf::{self, Meta};
 use p3dp_gcode::template::{MAX_LINES, MAX_LINE_CHARS};
-use p3dp_gcode::{check_program, read_motion, risky_commands, Outside, Risk, Violation};
-use p3dp_profiles::PrinterProfile;
+use p3dp_gcode::{
+    check_program, check_speeds, read_motion, risky_commands, Outside, Risk, SpeedViolation,
+    Violation,
+};
+use p3dp_profiles::{motion_limits, PrinterProfile};
 use p3dp_slicer::{SliceConfig, UserGcode};
 use serde_json::{json, Value};
 
@@ -205,19 +208,37 @@ pub struct Moves {
     pub unfollowed: usize,
 }
 
+/// What the feed rates of a program come to, against the top speed the maker states for the printer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Speeds {
+    /// Not looked at: the file is not text, there is no printer, or the catalog of the suite does not read.
+    NotChecked,
+    /// The maker states no top speed for this printer, so nothing was judged.
+    NoTopSpeed { printer: String },
+    /// Every feed rate that is known was compared with the top speed; these go past it or are not a speed.
+    Checked {
+        printer: String,
+        max_mm_s: f64,
+        violations: Vec<SpeedViolation>,
+    },
+}
+
 /// What there is to say about a G-code program of a project. Nothing of it is run, changed or sent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Review {
     pub name: String,
     pub lines: usize,
     pub heat: Heat,
+    /// The feed rates against the top speed of the printer.
+    pub speeds: Speeds,
     /// `None` when there is no printer to hold the moves to, or the file is not text.
     pub moves: Option<Moves>,
     /// The commands that act on the machine itself.
     pub risks: Vec<Risk>,
 }
 
-/// Counts the lines of a program, compares its temperatures with the limits of a printer and its moves with the build volume, and lists the commands that act on the machine.
+/// Counts the lines of a program, compares its temperatures with the limits of a printer, its feed rates with the top speed the maker states and its moves with the build volume, and
+/// lists the commands that act on the machine.
 pub fn review(name: &str, bytes: &[u8], printer: Option<&PrinterProfile>) -> Review {
     let text = String::from_utf8_lossy(bytes);
     let heat = if bytes.contains(&0) {
@@ -245,10 +266,27 @@ pub fn review(name: &str, bytes: &[u8], printer: Option<&PrinterProfile>) -> Rev
             unfollowed: m.unfollowed,
         }
     });
+    let speeds = match printer {
+        Some(p) if is_text && p.limits.is_some() => match motion_limits(&p.id) {
+            Ok(m) => match m.max_speed_mm_s {
+                Some(max_mm_s) => Speeds::Checked {
+                    printer: p.id.clone(),
+                    max_mm_s,
+                    violations: check_speeds(&text, max_mm_s),
+                },
+                None => Speeds::NoTopSpeed {
+                    printer: p.id.clone(),
+                },
+            },
+            Err(_) => Speeds::NotChecked,
+        },
+        _ => Speeds::NotChecked,
+    };
     Review {
         name: name.to_string(),
         lines: text.lines().count(),
         heat,
+        speeds,
         moves,
         risks: if is_text {
             risky_commands(&text)

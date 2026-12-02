@@ -504,6 +504,84 @@ fn a_program_that_is_not_text_is_not_said_to_be_checked() {
 }
 
 #[test]
+fn the_feed_rates_of_a_program_are_judged_against_the_top_speed_of_the_printer() {
+    let catalog = p3dp_profiles::Catalog::builtin().unwrap();
+    let a1 = catalog.find("bambu-lab-a1");
+    let fast = b"G28\nG1 X10 F6000\nG1 X20 F60000\nSET_VELOCITY_LIMIT VELOCITY=800\n";
+    let r = eh3dfile::review("x.gcode", fast, a1);
+    match r.speeds {
+        eh3dfile::Speeds::Checked {
+            ref printer,
+            max_mm_s,
+            ref violations,
+        } => {
+            assert_eq!(printer, "bambu-lab-a1");
+            assert_eq!(max_mm_s, 500.0);
+            let lines: Vec<usize> = violations.iter().map(|v| v.line).collect();
+            assert_eq!(lines, [3, 4]);
+        }
+        ref other => panic!("{other:?}"),
+    }
+    // nothing is judged without a printer, for a file that is not text or for a printer without limits
+    assert_eq!(
+        eh3dfile::review("x.gcode", fast, None).speeds,
+        eh3dfile::Speeds::NotChecked
+    );
+    assert_eq!(
+        eh3dfile::review("x.gcode", b"GCDE\x01\x00\x00\x00", a1).speeds,
+        eh3dfile::Speeds::NotChecked
+    );
+    let resin = catalog.find("elegoo-mars-4");
+    assert_eq!(
+        eh3dfile::review("x.gcode", fast, resin).speeds,
+        eh3dfile::Speeds::NotChecked
+    );
+    // a maker that states no top speed: said, and nothing judged
+    let prusa = catalog.find("prusa-mk4s");
+    assert_eq!(
+        eh3dfile::review("x.gcode", fast, prusa).speeds,
+        eh3dfile::Speeds::NoTopSpeed {
+            printer: "prusa-mk4s".to_string()
+        }
+    );
+}
+
+#[test]
+fn the_command_checks_the_feed_rates_of_the_gcode_of_a_project() {
+    let dir = folder("speed");
+    let project = dir.join("job.eh3d");
+    let fast = file(&dir, "fast.gcode", b"G28\nG1 X10 F60000\n");
+    let fine = file(&dir, "fine.gcode", b"G28\nG1 X10 F6000\n");
+    let go = |words: &[&str]| {
+        let args: Vec<String> = words.iter().map(|w| (*w).to_string()).collect();
+        cli::run(&args, None)
+    };
+    let p = text(&project);
+    assert_eq!(
+        go(&["project", "save", &p, "--printer", "bambu-lab-a1"]).code,
+        0
+    );
+    let slow = go(&["project", "import", &p, &text(&fine)]);
+    assert_eq!(slow.code, 0, "{} {}", slow.out, slow.err);
+    assert!(
+        slow.out
+            .contains("no feed rate goes past the 500 mm/s the maker states for bambu-lab-a1"),
+        "{}",
+        slow.out
+    );
+    let quick = go(&["project", "import", &p, &text(&fast)]);
+    assert_eq!(quick.code, 1, "{} {}", quick.out, quick.err);
+    assert!(quick.out.contains("line 2: ") && quick.out.contains("G1 X10 F60000"));
+    assert!(quick
+        .err
+        .contains("go faster than the 500 mm/s the maker states for bambu-lab-a1"));
+    // the same program, looked at again by `open`
+    let again = go(&["project", "open", &p]);
+    assert_eq!(again.code, 1, "{} {}", again.out, again.err);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_printer_profile_of_a_project_is_kept_and_only_ever_lowers_the_limits() {
     let dir = folder("profile");
     let project = dir.join("job.eh3d");

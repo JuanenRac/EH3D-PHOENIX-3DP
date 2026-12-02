@@ -642,7 +642,50 @@ fn the_checker_reads_the_heaters_of_klipper() {
                 SET_HEATER_TEMPERATURE HEATER=extruder TARGET=abc\n";
     let v = check_program(prog, &WARM);
     let lines: Vec<usize> = v.iter().map(|x| x.line).collect();
-    assert_eq!(lines, [1, 2, 3, 5, 7]);
+    // line 6 names a heater that is not known: it is held to the lowest limit of the model
+    assert_eq!(lines, [1, 2, 3, 5, 6, 7]);
+}
+
+#[test]
+fn a_heater_with_a_name_of_its_own_is_held_to_the_lowest_limit() {
+    // the lowest limit of WARM is the chamber (60), of LIMITS the bed (100)
+    let prog = "SET_HEATER_TEMPERATURE HEATER=dryer TARGET=61\n\
+                SET_HEATER_TEMPERATURE HEATER=dryer TARGET=60\n\
+                SET_HEATER_TEMPERATURE HEATER=dryer TARGET=0\n\
+                SET_HEATER_TEMPERATURE HEATER=dryer TARGET=abc\n\
+                SET_HEATER_TEMPERATURE TARGET=900\n";
+    let warm: Vec<usize> = check_program(prog, &WARM).iter().map(|x| x.line).collect();
+    assert_eq!(warm, [1, 4]);
+    let plain = "SET_HEATER_TEMPERATURE HEATER=dryer TARGET=101\nSET_HEATER_TEMPERATURE HEATER=dryer TARGET=100\n";
+    let v = check_program(plain, &LIMITS);
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].line, 1);
+    assert!(matches!(
+        v[0].error,
+        TempError::Above { zone: Zone::Bed, limit, .. } if limit == 100.0
+    ));
+}
+
+#[test]
+fn the_tuning_of_reprapfirmware_names_its_heater_with_h_and_is_held_to_the_lowest_limit() {
+    // H says which heater, and which one that is depends on the configuration: the lowest limit
+    let v = check_program("M303 H1 S101\nM303 H0 S100\nM303 H2 S61\n", &LIMITS);
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].line, 1);
+    let w: Vec<usize> = check_program("M303 H1 S61\nM303 H1 S60\nM303 H1 S0\n", &WARM)
+        .iter()
+        .map(|x| x.line)
+        .collect();
+    assert_eq!(w, [1]);
+    // E (Marlin) still decides when it is there, and a tuning with neither is the nozzle
+    let e: Vec<usize> = check_program(
+        "M303 E0 H1 S101\nM303 E0 H1 S301\nM303 S301\nM303 S101\n",
+        &LIMITS,
+    )
+    .iter()
+    .map(|x| x.line)
+    .collect();
+    assert_eq!(e, [2, 3]);
 }
 
 #[test]
