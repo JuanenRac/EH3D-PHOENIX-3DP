@@ -776,3 +776,91 @@ fn the_command_lists_the_layers_and_tells_what_leaves_the_bed_or_acts_on_the_mac
     assert!(checked.err.contains("act on the machine itself"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+const ABSURD_FILAMENT: &[u8] = b"G28\nM83\nG1 X10 E0.4 F1200\nG1 E-900 F2400\nM600\nG1 X20 E0.4\n";
+const PLAIN_FILAMENT: &[u8] = b"G28\nM83\nG1 X10 E0.4 F1200\nG1 E-1 F2400\nM600\nG1 X20 E0.4\n";
+
+#[test]
+fn the_review_of_a_program_tells_the_filament_and_the_pauses() {
+    let catalog = p3dp_profiles::Catalog::builtin().unwrap();
+    let a1 = catalog.find("bambu-lab-a1");
+    let r = eh3dfile::review("x.gcode", ABSURD_FILAMENT, a1);
+    assert_eq!(r.filament.len(), 1);
+    assert_eq!(r.filament[0].line, 4);
+    assert_eq!(r.pauses.len(), 1);
+    assert_eq!(r.pauses[0].line, 5);
+    // it needs no printer: the lengths are of common sense, not of a maker
+    let free = eh3dfile::review("x.gcode", ABSURD_FILAMENT, None);
+    assert_eq!(free.filament, r.filament);
+    assert_eq!(free.pauses, r.pauses);
+    // a file that is not text is not read
+    let binary = eh3dfile::review("x.gcode", b"GCDE\x01\x00\x00\x00G1 E-900\x00", a1);
+    assert!(binary.filament.is_empty() && binary.pauses.is_empty());
+    // a plain program has no fault, and its pause is only told
+    let fine = eh3dfile::review("x.gcode", PLAIN_FILAMENT, a1);
+    assert!(fine.filament.is_empty());
+    assert_eq!(fine.pauses.len(), 1);
+}
+
+#[test]
+fn the_command_checks_the_filament_of_the_gcode_of_a_project() {
+    let dir = folder("filament");
+    let project = dir.join("job.eh3d");
+    let absurd = file(&dir, "absurd.gcode", ABSURD_FILAMENT);
+    let plain = file(&dir, "plain.gcode", PLAIN_FILAMENT);
+    let go = |words: &[&str]| {
+        let args: Vec<String> = words.iter().map(|w| (*w).to_string()).collect();
+        cli::run(&args, None)
+    };
+    let p = text(&project);
+    assert_eq!(
+        go(&["project", "save", &p, "--printer", "bambu-lab-a1"]).code,
+        0
+    );
+    let fine = go(&["project", "import", &p, &text(&plain)]);
+    assert_eq!(fine.code, 0, "{} {}", fine.out, fine.err);
+    assert!(
+        fine.out
+            .contains("line 5: the print stops and waits for a person (M600)"),
+        "{}",
+        fine.out
+    );
+    let bad = go(&["project", "import", &p, &text(&absurd)]);
+    assert_eq!(bad.code, 1, "{} {}", bad.out, bad.err);
+    assert!(
+        bad.out.contains("line 4: a move pulls back 900.0 mm"),
+        "{}",
+        bad.out
+    );
+    assert!(
+        bad.err
+            .contains("1 line(s) of the program push or pull an absurd length of filament"),
+        "{}",
+        bad.err
+    );
+    // the same program, looked at again by `open`
+    let again = go(&["project", "open", &p]);
+    assert_eq!(again.code, 1, "{} {}", again.out, again.err);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn check_profile_tells_the_filament_and_the_pauses_of_a_program() {
+    let dir = folder("filament_check");
+    let absurd = file(&dir, "absurd.gcode", ABSURD_FILAMENT);
+    let plain = file(&dir, "plain.gcode", PLAIN_FILAMENT);
+    let go = |words: &[&str]| {
+        let args: Vec<String> = words.iter().map(|w| (*w).to_string()).collect();
+        cli::run(&args, None)
+    };
+    let ok = go(&["check-profile", "bambu-lab-a1", "--gcode", &text(&plain)]);
+    assert_eq!(ok.code, 0, "{} {}", ok.out, ok.err);
+    assert!(ok.out.contains("waits for a person (M600)"), "{}", ok.out);
+    let bad = go(&["check-profile", "bambu-lab-a1", "--gcode", &text(&absurd)]);
+    assert_eq!(bad.code, 1, "{} {}", bad.out, bad.err);
+    assert!(bad.out.contains("line 4: a move pulls back 900.0 mm"));
+    assert!(bad
+        .err
+        .contains("1 line(s) push or pull an absurd length of filament"));
+    let _ = fs::remove_dir_all(&dir);
+}

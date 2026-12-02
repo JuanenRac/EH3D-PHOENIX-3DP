@@ -219,6 +219,35 @@ fn check_program_of(
             done.code = 1;
         }
     }
+    if !review.filament.is_empty() {
+        for v in review.filament.iter().take(MAX_LISTED) {
+            done.out
+                .push_str(&format!("line {}: {} ({})\n", v.line, v.error, v.command));
+        }
+        if review.filament.len() > MAX_LISTED {
+            done.out.push_str(&format!(
+                "and {} more\n",
+                review.filament.len() - MAX_LISTED
+            ));
+        }
+        done.err.push_str(&format!(
+            "{} line(s) of the program push or pull an absurd length of filament\n",
+            review.filament.len()
+        ));
+        done.code = 1;
+    }
+    for p in review.pauses.iter().take(MAX_LISTED) {
+        done.out.push_str(&format!(
+            "line {}: the print stops and waits for a person ({})\n",
+            p.line, p.command
+        ));
+    }
+    if review.pauses.len() > MAX_LISTED {
+        done.out.push_str(&format!(
+            "and {} more that wait for a person\n",
+            review.pauses.len() - MAX_LISTED
+        ));
+    }
     if let Some(moves) = &review.moves {
         if moves.outside_count == 0 {
             done.out.push_str("no move goes past the build volume\n");

@@ -682,6 +682,27 @@ impl App {
                 }
             }
         }
+        if !review.filament.is_empty() {
+            let said = fill(
+                Msg::ProjectProgramFilamentBad.tr(lang),
+                &[&review.filament.len().to_string()],
+            );
+            ui.label(egui::RichText::new(said).color(danger));
+            for v in review.filament.iter().take(LISTED) {
+                let line = fill(
+                    Msg::ProjectProgramLine.tr(lang),
+                    &[&v.line.to_string(), &v.error.to_string()],
+                );
+                ui.label(egui::RichText::new(line).small().color(danger));
+            }
+        }
+        if !review.pauses.is_empty() {
+            let said = fill(
+                Msg::ProjectProgramPauses.tr(lang),
+                &[&review.pauses.len().to_string()],
+            );
+            ui.label(egui::RichText::new(said).small().color(dim));
+        }
         if let (Some(moves), Heat::Checked { printer, .. }) = (&review.moves, &review.heat) {
             if moves.outside_count == 0 {
                 let said = fill(Msg::ProjectProgramMovesOk.tr(lang), &[printer]);
