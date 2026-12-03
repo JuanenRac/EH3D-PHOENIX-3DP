@@ -123,3 +123,27 @@ fn convert_runs_on_the_examples() {
     assert_eq!(run(&args(&["info", &out_s]), None).code, 0);
     let _ = std::fs::remove_file(&out);
 }
+
+#[test]
+fn the_capture_example_shows_the_state_of_a_bambu_printer_read_only() {
+    let r = run(
+        &args(&["bambu-state", &path("bambu-capture.json"), "--lang", "en"]),
+        None,
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    for want in [
+        "4 messages read",
+        "  Source: capture of messages",
+        "  State: Printing",
+        "  Progress: 14 %",
+        "  Layer 28 of 200",
+        "  Time left: 1 h 22 min",
+        "  Slot 1: PLA, #F5F5F5FF, 88 % left, in use",
+        "  Slot 3: empty",
+        "  HMS_0C00_0300_0003_0001 (common)",
+    ] {
+        assert!(r.out.contains(want), "{want}\n{}", r.out);
+    }
+    // a message of another kind and a field that is not known are not a warning
+    assert!(!r.out.contains("warning"), "{}", r.out);
+}

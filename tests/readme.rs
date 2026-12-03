@@ -92,6 +92,7 @@ fn the_readmes_show_only_commands_the_program_has() {
         "filaments",
         "resins",
         "mesh",
+        "bambu-state",
         "project",
         "version",
         "gui",

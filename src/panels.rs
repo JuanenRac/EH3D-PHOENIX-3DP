@@ -3,6 +3,7 @@
 //! rule that decides when the arrangement is written to the settings file. The window (`gui`) draws these with the frame of the suite (`eh3d-dock`) and only does what they say.
 
 use crate::app_state::Tab;
+use crate::bambu_view::Panel;
 use crate::i18n::{Lang, Msg};
 use crate::keys::{Action, Scheme};
 use crate::suitetext::S;
@@ -62,9 +63,19 @@ pub mod id {
     pub const PROJECT: &str = "project";
     /// The attachments of the project of the suite: data sheets, manuals and other files, with their viewer.
     pub const ATTACHMENTS: &str = eh3d_attachpanel::PANEL_ID;
+    /// A Bambu Lab printer read only: its state, the lights, the fans and the wifi.
+    pub const BAMBU_STATUS: &str = "bambu_status";
+    /// The temperatures of a Bambu Lab printer.
+    pub const BAMBU_TEMPS: &str = "bambu_temps";
+    /// The print of a Bambu Lab printer: progress, layer and time left.
+    pub const BAMBU_PROGRESS: &str = "bambu_progress";
+    /// The AMS of a Bambu Lab printer: units, trays and the filament in use.
+    pub const BAMBU_AMS: &str = "bambu_ams";
+    /// The errors of a Bambu Lab printer.
+    pub const BAMBU_ERRORS: &str = "bambu_errors";
 
     /// Every panel, in the order of the View menu.
-    pub const ALL: [&str; 13] = [
+    pub const ALL: [&str; 18] = [
         VIEW3D,
         OBJECTS,
         PRINT_SETTINGS,
@@ -78,7 +89,32 @@ pub mod id {
         QUEUE,
         PROJECT,
         ATTACHMENTS,
+        BAMBU_STATUS,
+        BAMBU_TEMPS,
+        BAMBU_PROGRESS,
+        BAMBU_AMS,
+        BAMBU_ERRORS,
     ];
+
+    /// The panels of the Bambu Lab printer, in the order of the tabs of the workspace Run.
+    pub const BAMBU: [&str; 5] = [
+        BAMBU_STATUS,
+        BAMBU_TEMPS,
+        BAMBU_PROGRESS,
+        BAMBU_AMS,
+        BAMBU_ERRORS,
+    ];
+}
+
+/// The panel of the Bambu Lab printer that shows one of the five views (the same order as `id::BAMBU`).
+pub fn bambu_panel_id(panel: Panel) -> &'static str {
+    match panel {
+        Panel::Status => id::BAMBU_STATUS,
+        Panel::Temperatures => id::BAMBU_TEMPS,
+        Panel::Progress => id::BAMBU_PROGRESS,
+        Panel::Ams => id::BAMBU_AMS,
+        Panel::Errors => id::BAMBU_ERRORS,
+    }
 }
 
 /// The names of the workspaces that stand for the four old tabs.
@@ -129,6 +165,19 @@ pub fn defs() -> Vec<PanelDef> {
             .min(280.0, 200.0),
     );
     v.push(eh3d_attachpanel::panel_def());
+    for (panel, icon) in [
+        (Panel::Status, "Bs"),
+        (Panel::Temperatures, "Bt"),
+        (Panel::Progress, "Bp"),
+        (Panel::Ams, "Ba"),
+        (Panel::Errors, "Be"),
+    ] {
+        v.push(
+            PanelDef::new(bambu_panel_id(panel), panel.title().text8())
+                .icon(icon)
+                .min(240.0, 140.0),
+        );
+    }
     v
 }
 
@@ -146,7 +195,18 @@ pub fn workspaces() -> Vec<Workspace> {
         Node::row(
             0.24,
             t(&[id::DEVICE]),
-            Node::row(0.62, t(&[id::STATUS]), t(&[id::QUEUE])),
+            Node::row(
+                0.62,
+                t(&[
+                    id::STATUS,
+                    id::BAMBU_STATUS,
+                    id::BAMBU_TEMPS,
+                    id::BAMBU_PROGRESS,
+                    id::BAMBU_AMS,
+                    id::BAMBU_ERRORS,
+                ]),
+                t(&[id::QUEUE]),
+            ),
         ),
     ));
     v.push(ws(
@@ -546,7 +606,7 @@ mod tests {
     #[test]
     fn the_panels_have_names_that_hold_and_titles_in_the_eight_languages() {
         let d = defs();
-        assert_eq!(d.len(), 13);
+        assert_eq!(d.len(), 18);
         let names: Vec<&str> = d.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(names, id::ALL.to_vec());
         for p in &d {
@@ -569,6 +629,48 @@ mod tests {
         assert_eq!(device.title.0[7], "デバイス");
         let status = d.iter().find(|p| p.id == id::STATUS).unwrap();
         assert_eq!(status.title.0[5], "Estado da máquina");
+    }
+
+    #[test]
+    fn the_five_panels_of_the_bambu_printer_are_tabs_of_the_workspace_run_with_their_titles() {
+        let d = defs();
+        for (panel, want_en, want_pt) in [
+            (Panel::Status, "Bambu: status", "Bambu: estado"),
+            (
+                Panel::Temperatures,
+                "Bambu: temperatures",
+                "Bambu: temperaturas",
+            ),
+            (Panel::Progress, "Bambu: print", "Bambu: impressão"),
+            (Panel::Ams, "Bambu: AMS", "Bambu: AMS"),
+            (Panel::Errors, "Bambu: errors", "Bambu: erros"),
+        ] {
+            let p = d
+                .iter()
+                .find(|p| p.id == bambu_panel_id(panel))
+                .unwrap_or_else(|| panic!("{panel:?}"));
+            // the frame wants English, Spanish, Italian, German, French, Portuguese, Chinese and Japanese
+            assert_eq!(p.title.0[0], want_en);
+            assert_eq!(p.title.0[5], want_pt);
+            assert!(id::BAMBU.contains(&bambu_panel_id(panel)));
+        }
+        assert_eq!(id::BAMBU.len(), Panel::ALL.len());
+        let c = core();
+        let run = c
+            .workspaces()
+            .factory()
+            .iter()
+            .find(|w| w.name == WS_RUN)
+            .unwrap();
+        for p in id::BAMBU {
+            assert!(run.layout.is_shown(p), "{p} is not in the workspace Run");
+        }
+        // and in no other workspace, so a panel is in one place
+        for w in c.workspaces().factory().iter().filter(|w| w.name != WS_RUN) {
+            for p in id::BAMBU {
+                assert!(!w.layout.is_shown(p), "{p} is in {}", w.name);
+            }
+        }
     }
 
     #[test]

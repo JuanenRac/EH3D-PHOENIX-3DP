@@ -67,9 +67,20 @@ pub fn drain(
     state: &mut BambuState,
     limits: &ReportLimits,
 ) -> Drained {
+    drain_up_to(transport, state, limits, MAX_DRAINED)
+}
+
+/// Applies the first `most` messages of a transport (never more than `MAX_DRAINED`) to a state: the state of a print at a point of it.
+pub fn drain_up_to(
+    transport: &mut dyn ReportTransport,
+    state: &mut BambuState,
+    limits: &ReportLimits,
+    most: usize,
+) -> Drained {
+    let most = most.min(MAX_DRAINED);
     let mut out = Drained::default();
     loop {
-        if out.messages >= MAX_DRAINED {
+        if out.messages >= most {
             out.truncated = true;
             break;
         }
@@ -453,6 +464,25 @@ mod tests {
         assert_eq!(d.failure_count, 40);
         assert_eq!(d.failures.len(), 16);
         assert_eq!(d.messages, 40);
+    }
+
+    #[test]
+    fn the_first_messages_give_the_state_of_the_print_at_that_point() {
+        let mut t = FakeTransport::print_job(2, 10);
+        let mut s = BambuState::new();
+        let d = drain_up_to(&mut t, &mut s, &limits(), 3);
+        assert_eq!(d.messages, 3);
+        assert_eq!(s.reports, 3);
+        assert_eq!(t.remaining(), 8);
+        // nothing at all, and more than there are
+        let mut s = BambuState::new();
+        let d = drain_up_to(&mut FakeTransport::print_job(2, 10), &mut s, &limits(), 0);
+        assert_eq!(d.messages, 0);
+        assert_eq!(s, BambuState::new());
+        let mut s = BambuState::new();
+        let d = drain_up_to(&mut FakeTransport::print_job(2, 10), &mut s, &limits(), 500);
+        assert_eq!(d.messages, 11);
+        assert!(!d.truncated);
     }
 
     #[test]

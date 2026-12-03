@@ -230,6 +230,19 @@
           }
         },
         {
+          "name": "bambu_view.rs",
+          "desc": {
+            "en": "the read-only Bambu Lab panels as data: state, temperatures, AMS, errors",
+            "es": "paneles de solo lectura de Bambu Lab: estado, temperaturas, AMS, errores",
+            "de": "Bambu-Lab-Panels nur lesend: Status, Temperaturen, AMS, Fehler",
+            "fr": "panneaux Bambu Lab en lecture seule : état, températures, AMS, erreurs",
+            "it": "pannelli Bambu Lab in sola lettura: stato, temperature, AMS, errori",
+            "ja": "Bambu Lab の読み取り専用パネル：状態、温度、AMS、エラー",
+            "zh": "Bambu Lab 只读面板：状态、温度、AMS、错误",
+            "pt": "painéis Bambu Lab só de leitura: estado, temperaturas, AMS, erros"
+          }
+        },
+        {
           "name": "config.rs",
           "desc": {
             "en": "the settings file: limits, server link, language, default printer, prices, report and queue",
@@ -709,6 +722,19 @@
             "ja": "自分の終了行の例",
             "zh": "自定义结束行示例",
             "pt": "um exemplo das suas linhas de fim"
+          }
+        },
+        {
+          "name": "bambu-capture.json",
+          "desc": {
+            "en": "a capture of the messages of a Bambu Lab printer, written by hand",
+            "es": "una captura de mensajes de una Bambu Lab, escrita a mano",
+            "de": "von Hand geschriebene Aufzeichnung von Bambu-Lab-Nachrichten",
+            "fr": "une capture de messages d'une Bambu Lab, écrite à la main",
+            "it": "una cattura di messaggi di una Bambu Lab, scritta a mano",
+            "ja": "手書きの Bambu Lab メッセージ記録",
+            "zh": "手写的 Bambu Lab 消息记录",
+            "pt": "uma captura de mensagens de uma Bambu Lab, escrita à mão"
           }
         }
       ]

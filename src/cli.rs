@@ -2,6 +2,7 @@
 //! Exit code 0 is success, 1 is a failure of the thing that was asked (a check that did not pass, a file that could not be read) and 2 is a mistake in the command.
 
 use crate::app_state::{profile_report, AppState};
+use crate::bambu_view;
 use crate::config::AppConfig;
 use crate::eh3dcli;
 use crate::held;
@@ -22,6 +23,7 @@ use p3dp_gcode::{
     check_accelerations, check_block, check_extrusion, check_program, check_speeds, pauses,
     read_motion, risky_commands, BlockJob, ExtrusionLimits, Place,
 };
+use p3dp_link::bambu_feed::{Evidence, FakeTransport};
 use p3dp_profiles::filament::{FilamentCatalog, Nozzle};
 use p3dp_profiles::{
     motion_limits, suite_machines, MotionLimits, PrinterProfile, ResinCatalog, ResinKind,
@@ -80,6 +82,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp check-profile --file PROFILE [--gcode FILE]
   phoenix-3dp check-profile ID|--file PROFILE --set \"key=value;key=value\" [--save FILE] [--force]
   phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
+  phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
   phoenix-3dp convert IN OUT [--printer ID] [--force]
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
@@ -118,7 +121,11 @@ objects, plates and settings of a 3MF project saved by another program, the head
 G-code file, or the header of an open package of resin layers (.sl1) with an estimate of its time; all of it read only. The binary files of resin printers are read from the public
 descriptions of their formats with hard limits: .goo, .cbddlp and .ctb of version 2 give their header (the resolution, the size of a pixel, the layers, the exposures, the lift, the
 time and the resin the file says) after the runs of every layer were counted and the checksum or the cipher that the description documents was applied; .ctb of the versions 3, 4 and 5,
-.photon, .pwmx, .phz, .fdg and .lys are refused with exit code 1 and the words `unsupported format (version)` or `unsupported format (type)`.";
+.photon, .pwmx, .phz, .fdg and .lys are refused with exit code 1 and the words `unsupported format (version)` or `unsupported format (type)`.
+`bambu-state` shows the state of a Bambu Lab printer as the five panels of the window do (status, temperatures, progress, AMS and errors), read only, from a capture of the messages of its
+report (a JSON array of messages, an object with `messages`, one message or one message in each line) or, with --simulate, from a printer made up by --seed (1) and --steps (20, from 1 to 1000);
+--upto N reads only the first N messages, to see the print at that point. A message that cannot be read is told as a warning with its stable code (`bambu-report-...`) and skipped, and a
+value out of range is dropped and counted, never cut down. The exit code is 1 when the file cannot be read or no report with a state was found. Nothing is read from a printer or sent to one.";
 
 /// `project list|save|import|open|take|extract`: a project of the suite (`.eh3d`). `--config` gives the limits and `--lang` is taken like in every command.
 fn suite_project(args: &[String]) -> Outcome {
@@ -224,6 +231,7 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         "filaments" => filaments(rest, env_lang),
         "resins" => resins(rest, env_lang),
         "mesh" => mesh_check(rest),
+        "bambu-state" => bambu_state(rest, env_lang),
         "fit" => fit_job(rest, env_lang),
         "slice" => slice(rest, env_lang),
         "project"
@@ -1134,6 +1142,104 @@ fn convert(args: &[String], env_lang: Option<&str>) -> Outcome {
         mesh.triangles.len(),
         bytes.len()
     ))
+}
+
+/// `bambu-state FILE|--simulate`: the state of a Bambu Lab printer, as the panels of the window show it, from a capture of its messages or from a printer made up in memory. It reads
+/// only: nothing is read from a printer and nothing is sent to one.
+fn bambu_state(args: &[String], env_lang: Option<&str>) -> Outcome {
+    let p = match parse(
+        args,
+        &["seed", "steps", "upto", "config", "lang"],
+        &["simulate"],
+    ) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    let simulate = p.flags.contains_key("simulate");
+    if simulate && !p.positional.is_empty() {
+        return Outcome::usage("--simulate takes no file");
+    }
+    if !simulate && p.positional.len() != 1 {
+        return Outcome::usage("bambu-state takes one capture file, or --simulate");
+    }
+    if !simulate && (p.flags.contains_key("seed") || p.flags.contains_key("steps")) {
+        return Outcome::usage("--seed and --steps belong to --simulate");
+    }
+    let number = |name: &str, lowest: u64, highest: u64| -> Result<Option<u64>, String> {
+        match p.flags.get(name) {
+            None => Ok(None),
+            Some(v) => match v.parse::<u64>() {
+                Ok(n) if (lowest..=highest).contains(&n) => Ok(Some(n)),
+                _ => Err(format!(
+                    "--{name} takes a whole number from {lowest} to {highest}"
+                )),
+            },
+        }
+    };
+    let (seed, steps, upto) = match (
+        number("seed", 0, u64::MAX),
+        number("steps", 1, 1000),
+        number("upto", 0, 1_000_000),
+    ) {
+        (Ok(a), Ok(b), Ok(c)) => (a.unwrap_or(1), b.unwrap_or(20), c),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return Outcome::usage(&e),
+    };
+    let config = match load_config(&p) {
+        Ok(c) => c,
+        Err(e) => return Outcome::fail(e),
+    };
+    let lang = p
+        .flags
+        .get("lang")
+        .and_then(|l| Lang::from_code(l))
+        .or(config.lang)
+        .unwrap_or_else(|| Lang::detect(None, env_lang));
+    let upto = upto.map(|n| n as usize);
+    let (state, done, source, name) = if simulate {
+        let mut t = FakeTransport::print_job(seed, steps as usize);
+        let (s, d) = bambu_view::read_transport(&mut t, upto);
+        (s, d, Evidence::Simulator, "the simulator".to_string())
+    } else {
+        let file = &p.positional[0];
+        let bytes = match read_limited(file, bambu_view::MAX_CAPTURE_FILE) {
+            Ok(b) => b,
+            Err(e) => return Outcome::fail(e),
+        };
+        let mut t = match bambu_view::capture_from_bytes(&bytes) {
+            Ok(t) => t,
+            Err(e) => return Outcome::fail(format!("{file}: {e}")),
+        };
+        let (s, d) = bambu_view::read_transport(&mut t, upto);
+        (s, d, Evidence::Capture, file.clone())
+    };
+    if state.reports == 0 {
+        let mut why = format!(
+            "{name}: no report with a state was found in {} messages",
+            done.messages
+        );
+        for (at, e) in done.failures.iter().take(3) {
+            why.push_str(&format!("\nmessage {}: {e}", at + 1));
+        }
+        return Outcome::fail(why);
+    }
+    let summary = bambu_view::summary_text(&done, lang);
+    let mut out = bambu_view::render(&state, Some(source), lang, Some(&summary));
+    for (at, e) in &done.failures {
+        out.push_str(&format!("warning: message {}: {e}\n", at + 1));
+    }
+    if done.failure_count > done.failures.len() {
+        out.push_str(&format!(
+            "warning: {} more messages could not be read\n",
+            done.failure_count - done.failures.len()
+        ));
+    }
+    if done.rejected_fields > 0 {
+        out.push_str(&format!(
+            "warning: {} fields were out of range or of the wrong kind and were not used\n",
+            done.rejected_fields
+        ));
+    }
+    Outcome::ok(out)
 }
 
 fn read_limited(path: &str, max: u64) -> Result<Vec<u8>, String> {
@@ -4003,5 +4109,159 @@ mod tests {
         assert!(r.err.contains("start G-code, line 2"), "{}", r.err);
         assert!(!std::path::Path::new(&out).exists(), "nothing is written");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_made_up_print_is_shown_in_the_five_panels_in_every_language_and_only_read() {
+        let r = run(
+            &args("bambu-state --simulate --steps 10 --upto 6 --lang en"),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}", r.err);
+        for want in [
+            "Read only: ",
+            "6 messages read",
+            "Bambu: status",
+            "  Source: simulator",
+            "  State: Printing",
+            "  File: simulated_part",
+            "Bambu: temperatures",
+            "  Nozzle diameter: 0.4 mm",
+            "Bambu: print",
+            "  Progress: 50 %",
+            "  Layer 100 of 200",
+            "  Time left: 45 min",
+            "Bambu: AMS",
+            "  Slot 1: PLA, #FFFFFFFF, 90 % left, in use",
+            "  Slot 3: empty",
+            "Bambu: errors",
+            "  HMS_0C00_0300_0003_0001 (common)",
+        ] {
+            assert!(r.out.contains(want), "{want}\n{}", r.out);
+        }
+        assert!(!r.out.contains("warning"), "{}", r.out);
+        // the same print in the other languages
+        for (lang, want) in [
+            ("es", "  Capa 100 de 200"),
+            ("de", "  Schicht 100 von 200"),
+            ("fr", "  Couche 100 sur 200"),
+            ("it", "  Strato 100 di 200"),
+            ("ja", "  レイヤー 100 / 200"),
+            ("zh", "  第 100 层，共 200 层"),
+            ("pt", "  Camada 100 de 200"),
+        ] {
+            let r = run(
+                &args(&format!(
+                    "bambu-state --simulate --steps 10 --upto 6 --lang {lang}"
+                )),
+                None,
+            );
+            assert_eq!(r.code, 0, "{lang}: {}", r.err);
+            assert!(r.out.contains(want), "{lang}: {}", r.out);
+        }
+        // the whole print ends finished and without errors, and the same seed gives the same text
+        let all = run(&args("bambu-state --simulate --lang en"), None);
+        assert_eq!(all.code, 0, "{}", all.err);
+        assert!(all.out.contains("21 messages read"), "{}", all.out);
+        assert!(all.out.contains("  State: Finished"), "{}", all.out);
+        assert!(all.out.contains("  No errors reported."), "{}", all.out);
+        assert_eq!(all, run(&args("bambu-state --simulate --lang en"), None));
+        assert_ne!(
+            all.out,
+            run(&args("bambu-state --simulate --seed 9 --lang en"), None).out
+        );
+    }
+
+    #[test]
+    fn a_capture_file_is_read_and_what_could_not_be_read_is_told_and_counted() {
+        let file = tmp("bambu-capture.jsonl");
+        std::fs::write(
+            &file,
+            concat!(
+                "{\"print\":{\"gcode_state\":\"RUNNING\",\"mc_percent\":30,\"nozzle_temper\":9999,\"layer_num\":7}}\n",
+                "this line is not a message\n",
+                "{\"print\":{\"mc_percent\":31,\"hms\":[{\"attr\":16777472,\"code\":131073}]}}\n",
+            ),
+        )
+        .unwrap();
+        let r = run(&args(&format!("bambu-state {file} --lang en")), None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(
+            r.out.contains("3 messages read, 1 could not be read"),
+            "{}",
+            r.out
+        );
+        assert!(r.out.contains("  Source: capture of messages"), "{}", r.out);
+        assert!(r.out.contains("  Progress: 31 %"), "{}", r.out);
+        assert!(r.out.contains("  Layer 7"), "{}", r.out);
+        assert!(
+            r.out.contains("  HMS_0100_0100_0002_0001 (serious)"),
+            "{}",
+            r.out
+        );
+        // the temperature that was out of range was dropped, not cut down
+        assert!(!r.out.contains("9999"), "{}", r.out);
+        assert!(
+            r.out.contains("warning: message 2: bambu-report-not-json"),
+            "{}",
+            r.out
+        );
+        assert!(
+            r.out
+                .contains("warning: 1 fields were out of range or of the wrong kind"),
+            "{}",
+            r.out
+        );
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn the_state_command_refuses_what_it_cannot_read_and_what_it_was_not_asked() {
+        let help = run(&args("help"), None);
+        assert!(help.out.contains("phoenix-3dp bambu-state FILE|--simulate"));
+        for (line, code) in [
+            ("bambu-state", 2),
+            ("bambu-state a.json b.json", 2),
+            ("bambu-state a.json --simulate", 2),
+            ("bambu-state --simulate --steps 0", 2),
+            ("bambu-state --simulate --steps 1001", 2),
+            ("bambu-state --simulate --steps many", 2),
+            ("bambu-state --simulate --seed -1", 2),
+            ("bambu-state --simulate --upto x", 2),
+            ("bambu-state a.json --steps 5", 2),
+            ("bambu-state a.json --seed 5", 2),
+            ("bambu-state --simulate --flag", 2),
+            ("bambu-state this-file-does-not-exist.json", 1),
+            ("bambu-state --simulate --upto 0", 1),
+        ] {
+            let r = run(&args(line), None);
+            assert_eq!(r.code, code, "{line}: {}{}", r.out, r.err);
+            assert!(r.out.is_empty(), "{line}");
+        }
+        let empty = tmp("bambu-empty.json");
+        std::fs::write(&empty, "[]").unwrap();
+        let r = run(&args(&format!("bambu-state {empty}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("bambu-capture-empty"), "{}", r.err);
+        let junk = tmp("bambu-junk.json");
+        std::fs::write(&junk, "garbage\n[1]\n").unwrap();
+        let r = run(&args(&format!("bambu-state {junk}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r
+            .err
+            .contains("no report with a state was found in 2 messages"));
+        assert!(
+            r.err.contains("message 1: bambu-report-not-json"),
+            "{}",
+            r.err
+        );
+        let binary = tmp("bambu-binary.json");
+        std::fs::write(&binary, [0xffu8, 0xfe, 0x00]).unwrap();
+        let r = run(&args(&format!("bambu-state {binary}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("the file is not text"), "{}", r.err);
+        for f in [empty, junk, binary] {
+            let _ = std::fs::remove_file(f);
+        }
     }
 }
