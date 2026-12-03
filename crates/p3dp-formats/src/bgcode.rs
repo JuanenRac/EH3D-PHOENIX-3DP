@@ -1,7 +1,7 @@
 //! The header of binary G-code files: the file starts with the four letters `GCDE`, a version, the kind of checksum, and then a run of blocks, each with a small header (its kind, how
 //! it is compressed and its sizes), its parameters, its data and, when the file has checksums, a CRC-32. This reader is read-only and goes no further than the headers: it lists the
 //! blocks, and it reads the metadata blocks that are stored as plain text (`key=value` lines) so the person can see which printer, which filament and what time the file says. It never
-//! inflates or decodes the blocks of G-code, and it does not write the format.
+//! inflates or decodes the blocks of G-code (that is `bgcode_gcode`), and it does not write the format.
 //!
 //! The layout was taken from the public description of the format; it was checked against files made by the tests of this repository following that description, and not against files
 //! written by another program, so a file that does not follow it is refused with the reason and a file that does is read only as far as its headers.
