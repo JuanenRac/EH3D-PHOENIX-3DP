@@ -1022,7 +1022,7 @@ mod tests {
     #[test]
     fn a_goo_file_that_lies_about_its_sizes_is_refused() {
         let body = goo_layer_of_gray();
-        let file = goo_file(&[body.clone()]);
+        let file = goo_file(std::slice::from_ref(&body));
         let header_end = file.len() - (GOO_LAYER_DEFINITION + 4 + 1 + body.len() + 1 + 2);
         // the number of layers is far more than there is
         let layers_at = 4 + 8 + 32 + 24 + 24 + 96 + 6 + GOO_SMALL_PREVIEW + 2 + GOO_BIG_PREVIEW + 2;
