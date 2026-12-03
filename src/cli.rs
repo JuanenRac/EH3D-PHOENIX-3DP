@@ -79,7 +79,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp check-profile ID [--gcode FILE]
   phoenix-3dp check-profile --file PROFILE [--gcode FILE]
   phoenix-3dp check-profile ID|--file PROFILE --set \"key=value;key=value\" [--save FILE] [--force]
-  phoenix-3dp mesh FILE [--max-range MM] [--max-step MM]
+  phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
   phoenix-3dp convert IN OUT [--printer ID] [--force]
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
@@ -103,6 +103,9 @@ printer, never raise them. The G-code of a project and of `check-profile --gcode
 the machine itself.
 `project list`, `save`, `import`, `open`, `take` and `extract` work on a project of the suite (.eh3d), one file with a branch for each program, of which this program writes the
 branch 3dp only; their exit code is 1 when there is something to read and 2 when they could not be done.
+`mesh` reads the map of the bed that Klipper saves or Marlin prints and tells its range, mean, deviation and largest step; going past a limit is a warning (exit code 0), and a failure
+(exit code 1) with --strict or `mesh_strict = on`. The limits are `mesh_max_range_mm` (1) and `mesh_max_step_mm` (0.3) of the settings file, `mesh_limits_<printer id> = RANGE,STEP` for one printer
+(--printer, or `default_printer`), and --max-range and --max-step win over all of them.
 `slice` makes the layers and the G-code of a closed model for a printer of the catalog and refuses, never cuts down, what does not fit or goes past a limit;
 without --out it only reports; with --process it starts from that process for the nozzle (the keys of --settings win over it); the highest speed, acceleration and flow
 the maker states are kept to. --start-gcode and --end-gcode add your own lines to the ones of the program, checked line by line against the limits and the volume. `fit` tells,
@@ -502,14 +505,47 @@ fn filaments(args: &[String], env_lang: Option<&str>) -> Outcome {
 /// The resins of the program; with a printer, only if it is a resin printer; with a volume, what a part of that volume takes.
 /// `mesh FILE`: the map of the bed in the text that Klipper saves or Marlin prints, with its figures and what goes past the limits (exit code 1).
 fn mesh_check(args: &[String]) -> Outcome {
-    let p = match parse(args, &["max-range", "max-step"], &[]) {
+    let p = match parse(
+        args,
+        &["max-range", "max-step", "printer", "config"],
+        &["strict"],
+    ) {
         Ok(p) => p,
         Err(e) => return Outcome::usage(&e),
     };
     let [file] = p.positional.as_slice() else {
         return Outcome::usage("mesh takes one file");
     };
-    let mut limits = p3dp_gcode::MeshLimits::default();
+    let config = match load_config(&p) {
+        Ok(c) => c,
+        Err(e) => return Outcome::fail(e),
+    };
+    let printer = p
+        .flags
+        .get("printer")
+        .cloned()
+        .unwrap_or_else(|| config.default_printer.clone());
+    if !printer
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return Outcome::usage(
+            "--printer takes the id of a printer: lower case letters, digits and hyphens",
+        );
+    }
+    // the order is: the flags, the limits set for the printer, the settings file, the common sense of the program
+    let mut limits = p3dp_gcode::MeshLimits {
+        max_range_mm: config.mesh_max_range_mm,
+        max_step_mm: config.mesh_max_step_mm,
+    };
+    let own = config
+        .mesh_overrides
+        .iter()
+        .find(|o| !printer.is_empty() && o.printer_id == printer);
+    if let Some(o) = own {
+        limits.max_range_mm = o.range_mm;
+        limits.max_step_mm = o.step_mm;
+    }
     for (name, slot) in [
         ("max-range", &mut limits.max_range_mm),
         ("max-step", &mut limits.max_step_mm),
@@ -523,6 +559,7 @@ fn mesh_check(args: &[String]) -> Outcome {
             }
         }
     }
+    let strict = p.flags.contains_key("strict") || config.mesh_strict;
     let bytes = match read_limited(file, 8 << 20) {
         Ok(b) => b,
         Err(e) => return Outcome::fail(e),
@@ -556,14 +593,34 @@ fn mesh_check(args: &[String]) -> Outcome {
         ));
         for problem in m.judge(&limits) {
             problems += 1;
-            out.push_str(&format!("  {problem}\n"));
+            if strict {
+                out.push_str(&format!("  {problem}\n"));
+            } else {
+                out.push_str(&format!("  warning: {problem}\n"));
+            }
         }
+    }
+    out.push_str(&format!(
+        "limits: range {} mm, step {} mm{}{}\n",
+        limits.max_range_mm,
+        limits.max_step_mm,
+        if own.is_some() {
+            format!(" (set for the printer {printer})")
+        } else {
+            String::new()
+        },
+        if strict { ", strict" } else { "" }
+    ));
+    if problems > 0 && !strict {
+        out.push_str(&format!(
+            "{problems} warning(s) about the bed: nothing was refused; --strict (or `mesh_strict = on`) makes them a failure\n"
+        ));
     }
     out.push_str("read only: nothing was sent to a printer; the limits are of common sense, not figures of a maker\n");
     Outcome {
-        code: i32::from(problems > 0),
+        code: i32::from(problems > 0 && strict),
         out,
-        err: if problems > 0 {
+        err: if problems > 0 && strict {
             format!("{problems} problem(s) with the bed\n")
         } else {
             String::new()
@@ -3561,10 +3618,26 @@ mod tests {
         let r = run(&args(&format!("mesh {path}")), None);
         assert_eq!(r.code, 0, "{}{}", r.out, r.err);
         assert!(r.out.contains("3 rows by 3 columns") && r.out.contains("range 0.020 mm"));
-        // a limit that is tighter than the bed
+        // a limit that is tighter than the bed is a warning, and a failure with --strict
         let r = run(&args(&format!("mesh {path} --max-range 0.01")), None);
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(
+            r.out.contains("warning: the bed varies by") && r.out.contains("1 warning(s)"),
+            "{}",
+            r.out
+        );
+        assert!(r.err.is_empty(), "{}", r.err);
+        let r = run(
+            &args(&format!("mesh {path} --max-range 0.01 --strict")),
+            None,
+        );
         assert_eq!(r.code, 1, "{}", r.out);
-        assert!(r.out.contains("varies by"), "{}", r.out);
+        assert!(
+            r.out.contains("varies by") && !r.out.contains("warning:"),
+            "{}",
+            r.out
+        );
+        assert!(r.err.contains("1 problem(s) with the bed"), "{}", r.err);
         // a bad figure and a text that holds no map
         assert_eq!(
             run(&args(&format!("mesh {path} --max-step far")), None).code,
@@ -3576,6 +3649,86 @@ mod tests {
         assert_eq!(r.code, 1);
         assert!(r.err.contains("no map of the bed"), "{}", r.err);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_limits_of_the_bed_come_from_the_settings_and_from_the_printer_and_the_flags_win() {
+        // a bed that varies by 0.02 mm and steps by at most 0.02 mm
+        let flat = "[bed_mesh default]\npoints =\n  0.01, 0.02, 0.01\n  0.00, 0.01, 0.02\n  0.01, 0.00, 0.01\n";
+        let path = tmp("m2.cfg");
+        std::fs::write(&path, flat).unwrap();
+        let settings = tmp("m2_settings.cfg");
+        std::fs::write(
+            &settings,
+            "default_printer = mine\nmesh_max_range_mm = 0.5\nmesh_max_step_mm = 0.4\nmesh_limits_mine = 0.01, 0.3\nmesh_limits_other = 5, 5\n",
+        )
+        .unwrap();
+        // the printer that the settings choose has its own limits: a range of 0.01 mm is past by this bed
+        let r = run(&args(&format!("mesh {path} --config {settings}")), None);
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(
+            r.out.contains("warning: the bed varies by")
+                && r.out
+                    .contains("limits: range 0.01 mm, step 0.3 mm (set for the printer mine)"),
+            "{}",
+            r.out
+        );
+        // another printer has loose limits, and one with none takes the figures of the file
+        let r = run(
+            &args(&format!("mesh {path} --config {settings} --printer other")),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(
+            !r.out.contains("warning:")
+                && r.out
+                    .contains("limits: range 5 mm, step 5 mm (set for the printer other)"),
+            "{}",
+            r.out
+        );
+        let r = run(
+            &args(&format!(
+                "mesh {path} --config {settings} --printer none-set"
+            )),
+            None,
+        );
+        assert!(
+            r.out.contains("limits: range 0.5 mm, step 0.4 mm\n"),
+            "{}",
+            r.out
+        );
+        // a flag wins over the printer
+        let r = run(
+            &args(&format!("mesh {path} --config {settings} --max-range 5")),
+            None,
+        );
+        assert!(
+            !r.out.contains("warning:")
+                && r.out
+                    .contains("limits: range 5 mm, step 0.3 mm (set for the printer mine)"),
+            "{}",
+            r.out
+        );
+        // the settings can make the failure strict, and a bad printer id or file is a mistake
+        std::fs::write(&settings, "mesh_max_step_mm = 0.001\nmesh_strict = on\n").unwrap();
+        let r = run(&args(&format!("mesh {path} --config {settings}")), None);
+        assert_eq!(r.code, 1, "{}", r.out);
+        assert!(
+            r.out.contains(", strict") && r.err.contains("problem(s)"),
+            "{}{}",
+            r.out,
+            r.err
+        );
+        assert_eq!(
+            run(&args(&format!("mesh {path} --printer Bad_Id")), None).code,
+            2
+        );
+        std::fs::write(&settings, "mesh_limits_x = 1\n").unwrap();
+        let r = run(&args(&format!("mesh {path} --config {settings}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("two values"), "{}", r.err);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&settings);
     }
 
     #[test]

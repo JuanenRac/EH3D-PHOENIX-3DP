@@ -56,6 +56,14 @@ pub struct AppConfig {
     pub peek_wall_alpha: f32,
     /// The temperature limits a person set for a printer of the catalog; they replace the figures of the catalog and make the limits the person's.
     pub limit_overrides: Vec<LimitOverride>,
+    /// The most the bed may vary from its lowest point to its highest before `mesh` tells it, in millimetres (`mesh_max_range_mm`).
+    pub mesh_max_range_mm: f64,
+    /// The largest step between two neighbouring points of the map of the bed before `mesh` tells it, in millimetres (`mesh_max_step_mm`).
+    pub mesh_max_step_mm: f64,
+    /// Whether going past those limits fails (exit code 1) instead of being a warning (`mesh_strict`).
+    pub mesh_strict: bool,
+    /// The limits of the bed set for one printer (`mesh_limits_<id> = RANGE,STEP`); they win over the two figures above.
+    pub mesh_overrides: Vec<MeshOverride>,
     /// The lines of the frame of the window (`dock.*`): the arrangement of the panels, the workspaces, the shortcuts of the frame and the recent files. The program keeps them as they are and the
     /// frame reads and writes them.
     pub dock_lines: Vec<(String, String)>,
@@ -70,6 +78,46 @@ pub struct LimitOverride {
     pub nozzle_c: f64,
     pub bed_c: f64,
     pub chamber_c: Option<f64>,
+}
+
+/// The limits of the map of the bed of one printer set by the person.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeshOverride {
+    pub printer_id: String,
+    pub range_mm: f64,
+    pub step_mm: f64,
+}
+
+/// The most that a limit of the bed may be set to, in millimetres.
+pub const MESH_LIMIT_MAX_MM: f64 = 50.0;
+
+impl MeshOverride {
+    /// Reads `RANGE,STEP`, both in millimetres from 0 to 50.
+    pub fn parse(printer_id: &str, value: &str) -> Result<MeshOverride, String> {
+        let parts: Vec<&str> = value.split(',').map(str::trim).collect();
+        if parts.len() != 2 {
+            return Err("two values are needed: range,step (in millimetres)".into());
+        }
+        let num = |t: &str, what: &str| -> Result<f64, String> {
+            let v: f64 = t
+                .parse()
+                .map_err(|_| format!("{what}: {t:?} is not a number"))?;
+            if v.is_finite() && (0.0..=MESH_LIMIT_MAX_MM).contains(&v) {
+                Ok(v)
+            } else {
+                Err(format!("{what}: from 0 to {MESH_LIMIT_MAX_MM} mm"))
+            }
+        };
+        Ok(MeshOverride {
+            printer_id: printer_id.to_string(),
+            range_mm: num(parts[0], "range")?,
+            step_mm: num(parts[1], "step")?,
+        })
+    }
+
+    pub fn value_text(&self) -> String {
+        format!("{},{}", self.range_mm, self.step_mm)
+    }
 }
 
 impl LimitOverride {
@@ -122,6 +170,9 @@ pub const DOCK_VALUE_MAX: usize = 65_536;
 /// The prefix of the keys that hold the limits of a printer.
 pub const LIMITS_KEY_PREFIX: &str = "printer_limits_";
 
+/// The prefix of the keys that hold the limits of the map of the bed of a printer.
+pub const MESH_KEY_PREFIX: &str = "mesh_limits_";
+
 impl Default for AppConfig {
     fn default() -> AppConfig {
         AppConfig {
@@ -148,6 +199,10 @@ impl Default for AppConfig {
             ui_hints: true,
             peek_wall_alpha: PEEK_WALL_ALPHA_DEFAULT,
             limit_overrides: Vec::new(),
+            mesh_max_range_mm: 1.0,
+            mesh_max_step_mm: 0.3,
+            mesh_strict: false,
+            mesh_overrides: Vec::new(),
             dock_lines: Vec::new(),
             panel_lines: Vec::new(),
         }
@@ -275,6 +330,33 @@ impl AppConfig {
                     c.limit_overrides.retain(|x| x.printer_id != id);
                     c.limit_overrides.push(o);
                 }
+                "mesh_max_range_mm" => {
+                    c.mesh_max_range_mm = kv::float_in(&e.key, &e.value, 0.0, MESH_LIMIT_MAX_MM)
+                        .map_err(|x| at(x.to_string()))?
+                }
+                "mesh_max_step_mm" => {
+                    c.mesh_max_step_mm = kv::float_in(&e.key, &e.value, 0.0, MESH_LIMIT_MAX_MM)
+                        .map_err(|x| at(x.to_string()))?
+                }
+                "mesh_strict" => {
+                    c.mesh_strict = kv::on_off(&e.key, &e.value).map_err(|x| at(x.to_string()))?
+                }
+                other if other.starts_with(MESH_KEY_PREFIX) => {
+                    let id = &other[MESH_KEY_PREFIX.len()..];
+                    if id.is_empty()
+                        || !id
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                    {
+                        return Err(at(format!(
+                            "{other}: the printer id is lower case letters, digits and hyphens"
+                        )));
+                    }
+                    let o = MeshOverride::parse(id, &e.value)
+                        .map_err(|m| at(format!("{other}: {m}")))?;
+                    c.mesh_overrides.retain(|x| x.printer_id != id);
+                    c.mesh_overrides.push(o);
+                }
                 "peek_wall_alpha" => {
                     c.peek_wall_alpha = e
                         .value
@@ -382,6 +464,19 @@ impl AppConfig {
                 o.value_text()
             ));
         }
+        s.push_str(&format!(
+            "mesh_max_range_mm = {}\nmesh_max_step_mm = {}\nmesh_strict = {}\n",
+            self.mesh_max_range_mm,
+            self.mesh_max_step_mm,
+            if self.mesh_strict { "on" } else { "off" }
+        ));
+        for o in &self.mesh_overrides {
+            s.push_str(&format!(
+                "{MESH_KEY_PREFIX}{} = {}\n",
+                o.printer_id,
+                o.value_text()
+            ));
+        }
         for (k, v) in self.dock_lines.iter().chain(&self.panel_lines) {
             s.push_str(&format!("{k} = {v}\n"));
         }
@@ -435,6 +530,59 @@ mod tests {
         for text in ["attachments.max_mb = 0\n", "viewer.other_mb = 4\n"] {
             let e = AppConfig::from_text(text).unwrap_err();
             assert!(e.contains("line 1"), "{text:?} -> {e}");
+        }
+    }
+
+    #[test]
+    fn the_limits_of_the_bed_are_read_checked_and_written_back() {
+        let d = AppConfig::default();
+        assert_eq!(
+            (d.mesh_max_range_mm, d.mesh_max_step_mm, d.mesh_strict),
+            (1.0, 0.3, false)
+        );
+        assert!(d.mesh_overrides.is_empty());
+        let c = AppConfig::from_text(
+            "mesh_max_range_mm = 0.6\nmesh_max_step_mm = 0.2\nmesh_strict = on\nmesh_limits_prusa-mk4s = 0.4, 0.15\nmesh_limits_x = 2,1\nmesh_limits_x = 3,1\n",
+        )
+        .unwrap();
+        assert_eq!(
+            (c.mesh_max_range_mm, c.mesh_max_step_mm, c.mesh_strict),
+            (0.6, 0.2, true)
+        );
+        assert_eq!(
+            c.mesh_overrides.len(),
+            2,
+            "a second line of the same printer wins"
+        );
+        let mk4 = c
+            .mesh_overrides
+            .iter()
+            .find(|o| o.printer_id == "prusa-mk4s")
+            .unwrap();
+        assert_eq!((mk4.range_mm, mk4.step_mm), (0.4, 0.15));
+        let x = c
+            .mesh_overrides
+            .iter()
+            .find(|o| o.printer_id == "x")
+            .unwrap();
+        assert_eq!(x.range_mm, 3.0);
+        assert_eq!(AppConfig::from_text(&c.to_text(true)).unwrap(), c);
+        for (text, want) in [
+            ("mesh_max_range_mm = -1\n", "mesh_max_range_mm"),
+            ("mesh_max_range_mm = 51\n", "mesh_max_range_mm"),
+            ("mesh_max_step_mm = far\n", "mesh_max_step_mm"),
+            ("mesh_max_step_mm = nan\n", "mesh_max_step_mm"),
+            ("mesh_strict = perhaps\n", "mesh_strict"),
+            ("mesh_limits_ = 1,1\n", "printer id"),
+            ("mesh_limits_BadId = 1,1\n", "printer id"),
+            ("mesh_limits_x = 1\n", "two values"),
+            ("mesh_limits_x = 1,2,3\n", "two values"),
+            ("mesh_limits_x = wide,1\n", "range"),
+            ("mesh_limits_x = 1,-0.1\n", "step"),
+            ("mesh_limits_x = 1,99\n", "step"),
+        ] {
+            let e = AppConfig::from_text(text).unwrap_err();
+            assert!(e.contains(want) && e.contains("line 1"), "{text:?} -> {e}");
         }
     }
 
