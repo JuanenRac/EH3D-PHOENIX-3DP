@@ -1,8 +1,9 @@
-//! PHOENIX-3DP formats: the files a model comes in (STL, OBJ, basic 3MF) and the files the program writes (binary STL, OBJ, its own 3MF, G-code). Two kinds of files are read only as far as their headers: binary G-code and the open packages of layers of resin printers.
+//! PHOENIX-3DP formats: the files a model comes in (STL, OBJ, basic 3MF) and the files the program writes (binary STL, OBJ, its own 3MF, G-code). Two kinds of files are read only as far as their headers: binary G-code (whose blocks of G-code can be unpacked to text by `bgcode_gcode`) and the open packages of layers of resin printers.
 //! Every reader checks the size before it allocates and refuses with a reason what it does not understand; none of them panics on a damaged file.
 #![forbid(unsafe_code)]
 
 pub mod bgcode;
+pub mod bgcode_gcode;
 pub mod crc32;
 pub mod detect;
 pub mod error;

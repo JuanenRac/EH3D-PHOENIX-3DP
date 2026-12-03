@@ -16,7 +16,7 @@ use p3dp_core::Mesh;
 use p3dp_formats::gcode3mf::{self, Checksum};
 use p3dp_formats::picture::PictureFormat;
 use p3dp_formats::project3mf::read_project;
-use p3dp_formats::{bgcode, gcode_meta, resin, resin_control};
+use p3dp_formats::{bgcode, bgcode_gcode, gcode_meta, resin, resin_control};
 use p3dp_formats::{write_mesh, Format};
 use p3dp_gcode::{
     check_accelerations, check_block, check_extrusion, check_program, check_speeds, pauses,
@@ -792,6 +792,12 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
                         "{out}{gpath}: the package carries no plate of G-code"
                     ))
                 }
+                Err(e) => return Outcome::fail(format!("{gpath}: {e}")),
+            }
+        }
+        Ok(b) if bgcode::is_bgcode(&b) => {
+            match bgcode_gcode::read_gcode(&b, &state.config.limits) {
+                Ok(text) => text,
                 Err(e) => return Outcome::fail(format!("{gpath}: {e}")),
             }
         }
@@ -1776,6 +1782,7 @@ fn bgcode_report(
     config: &AppConfig,
     lang: Lang,
     thumb: &Thumb,
+    extract: Option<&str>,
 ) -> Outcome {
     let h = match bgcode::read_header(bytes, &config.limits) {
         Ok(h) => h,
@@ -1829,7 +1836,21 @@ fn bgcode_report(
             data.len()
         ));
     }
-    out.push_str("read only: the blocks of G-code were not unpacked and nothing was changed\n");
+    if let Some(target) = extract {
+        let text = match bgcode_gcode::read_gcode(bytes, &config.limits) {
+            Ok(t) => t,
+            Err(e) => return Outcome::fail(format!("{file}: {e}")),
+        };
+        if let Err(e) = write_new(target, &text, thumb.force) {
+            return Outcome::fail(e);
+        }
+        out.push_str(&format!(
+            "{target}: the G-code ({} lines) was unpacked and written; the file itself was not changed\n",
+            text.lines().count()
+        ));
+    } else {
+        out.push_str("read only: the blocks of G-code were not unpacked and nothing was changed\n");
+    }
     Outcome::ok(out)
 }
 
@@ -1942,11 +1963,20 @@ fn project(args: &[String], env_lang: Option<&str>) -> Outcome {
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
-    if p.flags.contains_key("extract-gcode") && ext != "3mf" {
-        return Outcome::usage("--extract-gcode takes the G-code out of a .3mf package");
+    if p.flags.contains_key("extract-gcode") && ext != "3mf" && !bgcode::is_bgcode(&bytes) {
+        return Outcome::usage(
+            "--extract-gcode takes the G-code out of a .3mf package or a binary G-code file",
+        );
     }
     if bgcode::is_bgcode(&bytes) {
-        return bgcode_report(file, &bytes, &state.config, state.lang, &thumb);
+        return bgcode_report(
+            file,
+            &bytes,
+            &state.config,
+            state.lang,
+            &thumb,
+            p.flags.get("extract-gcode").map(String::as_str),
+        );
     }
     if ["gcode", "gco", "g"].contains(&ext.as_str()) {
         return gcode_report(file, &bytes, &state.config, state.lang, &thumb);
@@ -3288,6 +3318,59 @@ mod tests {
             .code,
             2
         );
+    }
+
+    #[test]
+    fn binary_g_code_is_unpacked_to_be_checked_and_to_be_written_out() {
+        let text = b"G28\nM104 S999\n";
+        let mut f = b"GCDE".to_vec();
+        f.extend_from_slice(&1u32.to_le_bytes());
+        f.extend_from_slice(&0u16.to_le_bytes());
+        f.extend_from_slice(&[1, 0, 0, 0]);
+        f.extend_from_slice(&(text.len() as u32).to_le_bytes());
+        f.extend_from_slice(&[0, 0]);
+        f.extend_from_slice(text);
+        let path = tmp("u.bgcode");
+        std::fs::write(&path, &f).unwrap();
+        let r = run(
+            &args(&format!("check-profile bambu-lab-a1 --gcode {path}")),
+            None,
+        );
+        assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+        assert!(r.out.contains("line 2"), "{}", r.out);
+        let out_path = tmp("u.gcode");
+        let _ = std::fs::remove_file(&out_path);
+        let r = run(
+            &args(&format!("project {path} --extract-gcode {out_path}")),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(r.out.contains("2 lines"), "{}", r.out);
+        assert_eq!(
+            std::fs::read_to_string(&out_path).unwrap(),
+            "G28\nM104 S999\n"
+        );
+        // it does not replace a file without being asked
+        assert_eq!(
+            run(
+                &args(&format!("project {path} --extract-gcode {out_path}")),
+                None
+            )
+            .code,
+            1
+        );
+        // a file that is cut short is refused with the reason
+        std::fs::write(&path, &f[..f.len() - 3]).unwrap();
+        assert_eq!(
+            run(
+                &args(&format!("check-profile bambu-lab-a1 --gcode {path}")),
+                None
+            )
+            .code,
+            1
+        );
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&out_path);
     }
 
     #[test]

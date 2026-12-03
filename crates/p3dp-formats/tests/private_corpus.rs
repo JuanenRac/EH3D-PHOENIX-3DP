@@ -348,3 +348,38 @@ fn a_sample_is_named_by_a_hash_and_never_by_its_file() {
     let text = label(Variant::Utf16Le, "malformed", b"some bytes");
     assert!(text.starts_with("utf16le: malformed ("), "{text}");
 }
+
+#[test]
+#[ignore = "necesita EH3D_CORPUS"]
+fn the_binary_g_code_originals_unpack_to_text_or_are_refused_and_never_a_panic() {
+    let Some(root) = corpus_root() else {
+        println!("SALTADO: EH3D_CORPUS no definido");
+        return;
+    };
+    let l = limits();
+    let (mut unpacked, mut refused) = (0usize, 0usize);
+    for path in files_in(&root, "3dp", "bgcode") {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let started = Instant::now();
+        match p3dp_formats::bgcode_gcode::read_gcode(&bytes, &l) {
+            Ok(text) => {
+                // a program that was unpacked halfway would not be text with moves in it
+                assert!(
+                    text.contains("G1") && text.lines().count() > 1,
+                    "{}",
+                    label(Variant::Empty, "unpacked without moves", &bytes)
+                );
+                unpacked += 1;
+            }
+            Err(_) => refused += 1,
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "{}",
+            label(Variant::Empty, "slow", &bytes)
+        );
+    }
+    println!("bgcode unpacked: {unpacked} read, {refused} refused");
+}
