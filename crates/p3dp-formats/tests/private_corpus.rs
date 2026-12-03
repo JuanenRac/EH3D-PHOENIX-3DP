@@ -12,12 +12,12 @@
 mod corpus_helper;
 
 use corpus_helper::{
-    corpus_root, files_in, label, mutate, outcome, short_hash, Outcome, Variant, ALL,
+    code_of, corpus_root, files_in, label, mutate, outcome, short_hash, Outcome, Variant, ALL,
 };
 use p3dp_core::Limits;
 use p3dp_formats::gcode_meta::{self, ScanLimits};
 use p3dp_formats::zip::Archive;
-use p3dp_formats::{bgcode, project3mf, read_mesh, resin, settings_import, xml};
+use p3dp_formats::{bgcode, project3mf, read_mesh, resin, resin_file, settings_import, xml};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -98,6 +98,21 @@ fn readers() -> Vec<Reader> {
             ext: "pwmx",
             kind: Kind::Container,
             read: |bytes, l| outcome(|| resin::read_job("a.pwmx", bytes, l)),
+        },
+        Reader {
+            ext: "goo",
+            kind: Kind::Container,
+            read: |bytes, l| outcome(|| resin_file::read_named("a.goo", bytes, l)),
+        },
+        Reader {
+            ext: "ctb",
+            kind: Kind::Container,
+            read: |bytes, l| outcome(|| resin_file::read_named("a.ctb", bytes, l)),
+        },
+        Reader {
+            ext: "cbddlp",
+            kind: Kind::Container,
+            read: |bytes, l| outcome(|| resin_file::read_named("a.cbddlp", bytes, l)),
         },
         Reader {
             ext: "stl",
@@ -382,4 +397,63 @@ fn the_binary_g_code_originals_unpack_to_text_or_are_refused_and_never_a_panic()
         );
     }
     println!("bgcode unpacked: {unpacked} read, {refused} refused");
+}
+
+/// The resin files of the private folder, one extension at a time: how many are read (and their layers checked), how many are refused and why. A refusal is told by its code
+/// (`version`, `type`, `malformed`...) and the short hash of the file, never by its name.
+#[test]
+#[ignore = "necesita EH3D_CORPUS"]
+fn the_resin_originals_are_read_or_refused_with_a_code_and_never_a_panic() {
+    let Some(root) = corpus_root() else {
+        println!("SALTADO: EH3D_CORPUS no definido");
+        return;
+    };
+    let l = limits();
+    for ext in [
+        "goo", "ctb", "cbddlp", "photon", "pwmx", "phz", "fdg", "lys",
+    ] {
+        let (mut read, mut checked) = (0usize, 0usize);
+        let mut refused: BTreeMap<&'static str, usize> = BTreeMap::new();
+        for path in files_in(&root, "3dp", ext) {
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            let started = Instant::now();
+            let name = format!("a.{ext}");
+            let result = std::panic::catch_unwind(|| resin_file::read_named(&name, &bytes, &l));
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "{}",
+                label(Variant::Empty, &format!("{ext} slow"), &bytes)
+            );
+            match result {
+                Err(_) => panic!("{}", label(Variant::Empty, &format!("{ext} panic"), &bytes)),
+                Ok(Ok(info)) => {
+                    read += 1;
+                    // what a file that is read must be: every layer walked and the runs exactly its pixels
+                    assert_eq!(
+                        info.layers_checked,
+                        info.layer_count * info.level_sets as usize,
+                        "{}",
+                        label(Variant::Empty, &format!("{ext} layers"), &bytes)
+                    );
+                    checked += info.layers_checked;
+                }
+                Ok(Err(error)) => {
+                    let code = resin_file::refusal_kind(&error).unwrap_or(code_of(&error));
+                    *refused.entry(code).or_insert(0) += 1;
+                    println!("{ext} refused: {code} ({})", short_hash(&bytes));
+                }
+            }
+        }
+        let codes: Vec<String> = refused.iter().map(|(c, n)| format!("{c} {n}")).collect();
+        println!(
+            "resin {ext}: {read} read ({checked} layers walked), refused: {}",
+            if codes.is_empty() {
+                "none".to_string()
+            } else {
+                codes.join(", ")
+            }
+        );
+    }
 }
