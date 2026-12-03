@@ -1,6 +1,7 @@
 //! Which format a file is, and one function to read or write a mesh in any of them.
 
 use crate::error::FormatError;
+use crate::stl::ReadNote;
 use crate::{obj, stl, threemf};
 use p3dp_core::{Limits, Mesh};
 
@@ -73,6 +74,15 @@ pub fn read_mesh(
     name_hint: Option<&str>,
     limits: &Limits,
 ) -> Result<Mesh, FormatError> {
+    read_mesh_noted(bytes, name_hint, limits).map(|(mesh, _)| mesh)
+}
+
+/// Reads a mesh like `read_mesh`, and also says what the reader noticed in a file that it still read (a text STL with no `endsolid`).
+pub fn read_mesh_noted(
+    bytes: &[u8],
+    name_hint: Option<&str>,
+    limits: &Limits,
+) -> Result<(Mesh, Vec<ReadNote>), FormatError> {
     if bytes.len() as u64 > limits.max_file_bytes {
         return Err(FormatError::TooLarge {
             bytes: bytes.len() as u64,
@@ -86,13 +96,13 @@ pub fn read_mesh(
         FormatError::malformed("model", "the file is not an STL, an OBJ or a 3MF")
     })?;
     match format {
-        Format::Stl => stl::read(bytes, limits),
+        Format::Stl => stl::read_noted(bytes, limits),
         Format::Obj => {
             // a comment or a name in another encoding (Latin-1) must not refuse the model
             let text = String::from_utf8_lossy(bytes);
-            obj::read(&text, limits)
+            obj::read(&text, limits).map(|mesh| (mesh, Vec::new()))
         }
-        Format::ThreeMf => threemf::read(bytes, limits),
+        Format::ThreeMf => threemf::read(bytes, limits).map(|mesh| (mesh, Vec::new())),
     }
 }
 

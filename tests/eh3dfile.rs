@@ -218,6 +218,32 @@ fn an_imported_model_is_kept_with_a_report_and_is_the_part_of_the_bed() {
 }
 
 #[test]
+fn an_imported_text_stl_with_no_endsolid_is_kept_and_the_report_says_so() {
+    let dir = folder("endsolid");
+    let project = dir.join("job.eh3d");
+    let limits = Limits::default();
+    let cut = "solid t\n facet normal 0 0 0\n  outer loop\n   vertex 0 0 0\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\n";
+    let source = file(&dir, "cut.stl", cut.as_bytes());
+    let (report, _) =
+        eh3dfile::import_file(&project, &source, &Identity::default(), &limits).unwrap();
+    assert_eq!(report.not_read.len(), 1);
+    assert_eq!(report.not_read[0].item, "missing_endsolid");
+    assert_eq!(
+        report.not_read[0].reason.as_deref(),
+        Some("`endsolid` is missing: the file may be incomplete")
+    );
+    let held = eh3dfile::held(&project, &limits).unwrap();
+    assert_eq!(held.parts.len(), 1);
+    assert_eq!(held.files["origin/cut.stl"], cut.as_bytes());
+    // the same file with its closing word has nothing to say
+    let whole = file(&dir, "whole.stl", format!("{cut}endsolid t\n").as_bytes());
+    let other = dir.join("other.eh3d");
+    let (report, _) = eh3dfile::import_file(&other, &whole, &Identity::default(), &limits).unwrap();
+    assert!(report.not_read.is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_model_taken_from_cad_keeps_its_reference_until_the_part_is_gone() {
     let dir = folder("take");
     let project = dir.join("job.eh3d");

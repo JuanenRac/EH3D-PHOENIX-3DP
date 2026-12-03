@@ -33,6 +33,7 @@ use eh3d_dock::menu::{Chosen, DockAction, MenuBar, StdAction};
 use eh3d_printers::Level;
 use eh3d_view::server_gui;
 use p3dp_core::Mesh;
+use p3dp_formats::ReadNote;
 use p3dp_link::PrinterState;
 use p3dp_profiles::filament::{FilamentCatalog, FilamentProfile, Material, Nozzle};
 use p3dp_profiles::Technology;
@@ -359,14 +360,22 @@ impl App {
 
     // ---- what the person does
 
-    fn add_part(&mut self, name: &str, mesh: Mesh) {
+    fn add_part(&mut self, name: &str, mesh: Mesh, notes: Vec<ReadNote>) {
         let volume = self.volume();
         if self
             .studio
             .add_model(name, mesh, volume, &self.state.config)
             .is_some()
         {
-            self.state.status = Status::Loaded(name.to_string());
+            // the notes of the parts that are already on the bed stay while the bed is not emptied
+            let mut kept = self.state.model_notes.clone();
+            for note in &notes {
+                if !kept.contains(note) {
+                    kept.push(*note);
+                }
+            }
+            self.state.set_loaded(name, notes);
+            self.state.model_notes = kept;
         } else {
             self.state.status = Status::Problem(format!("{name}: the bed holds all it can"));
         }
@@ -379,9 +388,9 @@ impl App {
             self.suite_open(Path::new(&path));
             return;
         }
-        match self.state.read_model_file(&path) {
-            Ok((name, mesh)) => {
-                self.add_part(&name, mesh);
+        match self.state.read_model_file_noted(&path) {
+            Ok((name, mesh, notes)) => {
+                self.add_part(&name, mesh, notes);
                 self.recent_added.push(path);
             }
             Err(e) => self.state.status = Status::Problem(e),
@@ -592,7 +601,7 @@ impl App {
     }
 
     fn load_demo(&mut self) {
-        self.add_part(demo::DEMO_NAME, demo::goblet());
+        self.add_part(demo::DEMO_NAME, demo::goblet(), Vec::new());
     }
 
     /// The filament that is chosen, with the nozzle.
