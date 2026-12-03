@@ -38,3 +38,7 @@ Thumbs.db
 .idea/
 .vscode/
 window-pictures/
+
+# a private folder of sample files for the tests that read one (never committed)
+corpus_privado/
+*.sample.local

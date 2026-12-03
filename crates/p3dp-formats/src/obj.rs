@@ -10,6 +10,8 @@ fn bad(line: usize, reason: impl Into<String>) -> FormatError {
 /// Reads an OBJ file. An index that is zero or does not exist, a coordinate that is not finite and more vertices or triangles than the limits are errors that name the line.
 pub fn read(text: &str, limits: &Limits) -> Result<Mesh, FormatError> {
     let mut mesh = Mesh::new();
+    // a UTF-8 byte order mark would stick to the first word and the first vertex would be lost, and every face after it would point at the wrong corners
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for (i, raw) in text.lines().enumerate() {
         let ln = i + 1;
         let line = raw.split('#').next().unwrap_or("").trim();

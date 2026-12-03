@@ -301,7 +301,7 @@ fn layers_of(
     let Some((name, bytes)) = opened.program_file() else {
         return Err(format!("{file}: the project has no G-code"));
     };
-    if bytes.contains(&0) {
+    if bytes.contains(&0) || std::str::from_utf8(bytes).is_err() {
         return Err(format!("{name}: it is not a text file"));
     }
     let own = asked

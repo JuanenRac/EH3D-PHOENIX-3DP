@@ -795,7 +795,10 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
                 Err(e) => return Outcome::fail(format!("{gpath}: {e}")),
             }
         }
-        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Ok(b) => match program_text(&b) {
+            Ok((text, _)) => text.to_string(),
+            Err(why) => return Outcome::fail(format!("{gpath}: {why}")),
+        },
         Err(e) => return Outcome::fail(format!("{gpath}: {e}")),
     };
     let violations = check_program(&text, &limits);
@@ -1110,6 +1113,22 @@ impl Bed {
         }
         Ok((plate.merged()?, Some(Placement::Origin)))
     }
+}
+
+/// The text of a plain G-code program, and whether it began with a UTF-8 byte order mark (which is left out). A program that is empty, holds a NUL byte (UTF-16 does) or is not UTF-8
+/// (Latin-1 with an accent is not) is refused with the reason, and is never decoded halfway: a limit read from garbled text would be a limit that was not checked.
+fn program_text(bytes: &[u8]) -> Result<(&str, bool), &'static str> {
+    if bytes.is_empty() {
+        return Err("the file is empty");
+    }
+    if bytes.contains(&0) {
+        return Err("it is not a text file (it holds NUL bytes)");
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "it is not UTF-8 text")?;
+    Ok(match text.strip_prefix('\u{feff}') {
+        Some(rest) => (rest, true),
+        None => (text, false),
+    })
 }
 
 fn read_text(path: &str) -> Result<String, String> {
@@ -1686,18 +1705,24 @@ fn gcode_report(
     lang: Lang,
     thumb: &Thumb,
 ) -> Outcome {
-    let text = String::from_utf8_lossy(bytes);
+    let (text, had_mark) = match program_text(bytes) {
+        Ok(read) => read,
+        Err(why) => return Outcome::fail(format!("{file}: {why}")),
+    };
     let limits = config.scan_limits();
     let mut out = format!(
         "{file}: plain G-code, {} bytes, {} lines\n",
         bytes.len(),
         text.lines().count()
     );
-    let s = gcode_meta::summary(&text, &limits);
+    if had_mark {
+        out.push_str("warning: the file starts with a UTF-8 byte order mark, which was left out\n");
+    }
+    let s = gcode_meta::summary(text, &limits);
     for (k, v) in s.lines() {
         out.push_str(&format!("{k} = {v}\n"));
     }
-    let scan = gcode_meta::thumbnails(&text, &limits);
+    let scan = gcode_meta::thumbnails(text, &limits);
     for (i, t) in scan.thumbnails.iter().enumerate() {
         out.push_str(&report::thumbnail_line(
             i + 1,

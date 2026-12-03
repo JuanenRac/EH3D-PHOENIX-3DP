@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A plain G-code program that is not text is refused, not decoded halfway:** `project FILE.gcode`, `check-profile --gcode` and the program of a project (`project open`, `import`, `take`) refuse a file that is empty, holds a NUL byte (every UTF-16 file does) or is not UTF-8 (Latin-1 with an accent is not), with exit code 1 and the reason; a limit that was read from garbled text was a limit that was not checked. A UTF-8 byte order mark is left out and told as a warning. Host-tested only.
+- Fix the readers of models: an OBJ that begins with a UTF-8 byte order mark lost its first vertex, so every face pointed at the wrong corner, and an ASCII STL with a mark was refused as a damaged binary file. Both are now read as the text they are.
+- **Tests with damaged copies of every file the readers take:** the ten damaged copies of a small file (empty, cut, filled with NUL bytes, with garbage at the end, with a byte order mark, with CR LF, as UTF-16 of both orders, in Latin-1) are given to the readers of binary G-code, packages (3MF, resin layers), STL, OBJ, settings files and the comments of plain G-code, and to the command line; each must refuse with a code that is always the same or read, never panic or loop. Tests that read a private folder of real samples (named by `EH3D_CORPUS`, ignored and silent when it is missing) walk the same readers and show only the variant, a code and a short hash, never a file name; `corpus_privado/` and `*.sample.local` are ignored by git.
+
 ## [0.1.2] - Filament and retraction checks before a job is sent
 
 - **The speeds of a G-code program are checked:** `check-profile --gcode` tells every line whose feed rate (`F` of `G0`..`G3`, millimetres or inches as `G21` and `G20` say) or `SET_VELOCITY_LIMIT` goes past the top speed the maker states for the printer, a feed rate that is not a number or is below zero, and exits with 1; a printer whose maker states no top speed says so and judges nothing. Nothing is cut down or run. Host-tested only; the figures of the makers are not verified on a printer.
