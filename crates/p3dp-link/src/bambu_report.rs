@@ -1342,7 +1342,8 @@ mod tests {
                 }
                 _ => {
                     // garbage with the shape of a message
-                    bytes = rng.bytes(rng.below(300) as usize);
+                    let n = rng.below(300) as usize;
+                    bytes = rng.bytes(n);
                 }
             }
             let mut s = BambuState::new();
