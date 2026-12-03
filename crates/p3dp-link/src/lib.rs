@@ -4,7 +4,9 @@
 
 pub mod backoff;
 pub mod bambu;
+pub mod bambu_feed;
 pub mod bambu_lan;
+pub mod bambu_report;
 pub mod driver;
 pub mod error;
 pub mod ftps;
