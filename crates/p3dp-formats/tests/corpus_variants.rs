@@ -374,3 +374,48 @@ fn the_comments_of_a_plain_gcode_file_are_read_without_a_panic_from_every_copy()
     }
     timed(started);
 }
+
+/// A `.ctb` of version 2 made in the test: one layer of 8 by 4 pixels (a single pixel, a run of 7 and a run of 24) and no preview.
+fn resin_sample() -> Vec<u8> {
+    let mut b = vec![0u8; 0x70 + 36];
+    let mut put = |at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    put(0, 0x12FD_0086);
+    put(4, 2);
+    put(8, 80.0f32.to_bits());
+    put(12, 40.0f32.to_bits());
+    put(16, 100.0f32.to_bits());
+    put(0x20, 0.05f32.to_bits());
+    put(0x24, 2.0f32.to_bits());
+    put(0x28, 30.0f32.to_bits());
+    put(0x34, 8);
+    put(0x38, 4);
+    put(0x40, 0x70);
+    put(0x44, 1);
+    put(0x70, 0.05f32.to_bits());
+    put(0x70 + 4, 2.0f32.to_bits());
+    put(0x70 + 12, 0x70 + 36);
+    put(0x70 + 16, 5);
+    b.extend_from_slice(&[0x7F, 0xFF, 0x07, 0x80, 24]);
+    b
+}
+
+#[test]
+fn a_binary_resin_file_is_never_read_from_a_damaged_copy() {
+    let started = Instant::now();
+    let base = resin_sample();
+    let l = limits();
+    assert!(p3dp_formats::resin_file::read_named("a.ctb", &base, &l).is_ok());
+    for variant in ALL {
+        let copy = mutate(&base, variant);
+        let result = outcome(|| p3dp_formats::resin_file::read_named("a.ctb", &copy, &l));
+        assert_ne!(result, Outcome::Panic, "{}", label(variant, "panic", &base));
+        if BROKEN.contains(&variant) || SHIFTED.contains(&variant) {
+            assert!(
+                matches!(result, Outcome::Refused(_)),
+                "{}",
+                label(variant, "was read", &base)
+            );
+        }
+    }
+    timed(started);
+}

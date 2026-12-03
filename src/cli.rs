@@ -16,7 +16,7 @@ use p3dp_core::Mesh;
 use p3dp_formats::gcode3mf::{self, Checksum};
 use p3dp_formats::picture::PictureFormat;
 use p3dp_formats::project3mf::read_project;
-use p3dp_formats::{bgcode, bgcode_gcode, gcode_meta, resin, resin_control};
+use p3dp_formats::{bgcode, bgcode_gcode, gcode_meta, resin, resin_control, resin_file};
 use p3dp_formats::{write_mesh, Format};
 use p3dp_gcode::{
     check_accelerations, check_block, check_extrusion, check_program, check_speeds, pauses,
@@ -85,7 +85,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
   phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE]
   phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
-  phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1 [--thumbnail FILE] [--extract-gcode FILE] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
+  phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
   phoenix-3dp project list FILE.eh3d [--json]
   phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--name NAME] [--id ID]
   phoenix-3dp project layers FILE.eh3d [--layer N] [--printer ID]
@@ -112,7 +112,10 @@ of a printer of the Bambu family (G-code, checksum, picture and figures; its lay
 a package and takes its G-code or its picture out. With --report it also tells the material, its cost, the time and the layers. `resins` lists the resins and, with --part-ml, what a part of that
 volume takes. `check-profile --set` edits a copy of a profile (a limit past the figure of the maker is allowed and told) and --save writes it as a profile file. `project` reads the
 objects, plates and settings of a 3MF project saved by another program, the header and thumbnails of a binary G-code file, the figures and thumbnails in the comments of a plain
-G-code file, or the header of an open package of resin layers (.sl1) with an estimate of its time; all of it read only, and the closed formats of resin printers are refused with the reason.";
+G-code file, or the header of an open package of resin layers (.sl1) with an estimate of its time; all of it read only. The binary files of resin printers are read from the public
+descriptions of their formats with hard limits: .goo, .cbddlp and .ctb of version 2 give their header (the resolution, the size of a pixel, the layers, the exposures, the lift, the
+time and the resin the file says) after the runs of every layer were counted and the checksum or the cipher that the description documents was applied; .ctb of the versions 3, 4 and 5,
+.photon, .pwmx, .phz, .fdg and .lys are refused with exit code 1 and the words `unsupported format (version)` or `unsupported format (type)`.";
 
 /// `project list|save|import|open|take|extract`: a project of the suite (`.eh3d`). `--config` gives the limits and `--lang` is taken like in every command.
 fn suite_project(args: &[String]) -> Outcome {
@@ -2000,6 +2003,90 @@ fn resin_report(file: &str, bytes: &[u8], p: &Parsed, limits: &p3dp_core::Limits
     Outcome::ok(out)
 }
 
+/// The header of a binary file of resin layers (`.goo`, `.cbddlp` and `.ctb` of version 2): what it says about the job and what was checked in its layers. A file of another version or
+/// type is refused with exit code 1 and says which of the two it is.
+fn resin_file_report(file: &str, bytes: &[u8], limits: &p3dp_core::Limits) -> Outcome {
+    let info = match resin_file::read_named(file, bytes, limits) {
+        Ok(i) => i,
+        Err(e) => {
+            return Outcome::fail(match resin_file::refusal_kind(&e) {
+                Some(kind) => format!("{file}: unsupported format ({kind}): {e}"),
+                None => format!("{file}: {e}"),
+            })
+        }
+    };
+    let mut out = format!(
+        "{file}: a .{} file (version {}), {} layers of {} mm, {} by {} pixels{}\n",
+        info.format.name(),
+        info.version,
+        info.layer_count,
+        info.layer_height_mm,
+        info.resolution.0,
+        info.resolution.1,
+        if info.printer.is_empty() {
+            String::new()
+        } else {
+            format!(", printer {:?}", info.printer)
+        }
+    );
+    if let (Some((x, y, z)), Some((px, py))) = (info.platform_mm, info.pixel_size_um()) {
+        out.push_str(&format!(
+            "platform {x:.2} by {y:.2} by {z:.2} mm, a pixel of {px:.1} by {py:.1} micrometres, the part is {:.2} mm high\n",
+            info.height_mm()
+        ));
+    }
+    out.push_str(&format!(
+        "exposure {} s ({} s for the {} bottom layers)",
+        info.exposure_s, info.bottom_exposure_s, info.bottom_layers
+    ));
+    if let Some((lo, hi)) = info.exposure_range_s() {
+        out.push_str(&format!("; the table of layers uses {lo} to {hi} s"));
+    }
+    out.push('\n');
+    let mut moves = Vec::new();
+    if let Some(s) = info.light_off_s {
+        moves.push(format!("light off {s} s"));
+    }
+    if let Some(mm) = info.lift_mm {
+        moves.push(format!("lift {mm} mm"));
+    }
+    if let Some(v) = info.lift_speed_mm_min {
+        moves.push(format!("at {v} mm/min"));
+    }
+    if !moves.is_empty() {
+        out.push_str(&format!("{}\n", moves.join(", ")));
+    }
+    if let Some(s) = info.print_time_s {
+        out.push_str(&format!("the file says the print takes {s} s\n"));
+    }
+    if let Some(ml) = info.volume_ml {
+        out.push_str(&format!(
+            "the file says the job takes {ml:.2} ml of resin\n"
+        ));
+    }
+    out.push_str(&format!(
+        "checked: the runs of {} layers cover exactly the pixels of a layer{}{}{}\n",
+        info.layers_checked,
+        if info.checksums_verified > 0 {
+            format!(", {} checksums are right", info.checksums_verified)
+        } else {
+            String::new()
+        },
+        if info.encrypted {
+            ", the layers are ciphered with the key of the header"
+        } else {
+            ""
+        },
+        if info.level_sets > 1 {
+            format!(", {} levels of antialiasing", info.level_sets)
+        } else {
+            String::new()
+        }
+    ));
+    out.push_str("read only: the runs were counted, no layer was drawn and nothing was changed\n");
+    Outcome::ok(out)
+}
+
 fn project(args: &[String], env_lang: Option<&str>) -> Outcome {
     let p = match parse(
         args,
@@ -2053,6 +2140,9 @@ fn project(args: &[String], env_lang: Option<&str>) -> Outcome {
     }
     if ["gcode", "gco", "g"].contains(&ext.as_str()) {
         return gcode_report(file, &bytes, &state.config, state.lang, &thumb);
+    }
+    if resin_file::sniff(&bytes).is_some() || resin_file::is_resin_name(file) {
+        return resin_file_report(file, &bytes, &state.config.limits);
     }
     if resin::OPEN_EXTENSIONS.contains(&ext.as_str())
         || resin::CLOSED_EXTENSIONS.contains(&ext.as_str())
@@ -2976,14 +3066,84 @@ mod tests {
             run(&args(&format!("project {sl1} --light-power strong")), None).code,
             2
         );
-        // the same bytes under a closed name are refused with the reason
+        // the same bytes under the name of a binary resin file are refused: they are not the start of one
         let ctb = tmp("a.ctb");
         std::fs::copy(&sl1, &ctb).unwrap();
         let r = run(&args(&format!("project {ctb}")), None);
         assert_eq!(r.code, 1);
-        assert!(r.err.contains("not open"), "{}", r.err);
+        assert!(r.err.contains("not that of a .ctb file"), "{}", r.err);
         let _ = std::fs::remove_file(&sl1);
         let _ = std::fs::remove_file(&ctb);
+    }
+
+    /// A `.ctb` of version `version` with one layer of 8 by 4 pixels (a single pixel, a run of 7 and a run of 24).
+    fn small_ctb(version: u32) -> Vec<u8> {
+        let mut b = vec![0u8; 0x70 + 36];
+        let mut put = |at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        put(0, 0x12FD_0086);
+        put(4, version);
+        put(8, 80.0f32.to_bits());
+        put(12, 40.0f32.to_bits());
+        put(16, 100.0f32.to_bits());
+        put(0x20, 0.05f32.to_bits());
+        put(0x24, 2.0f32.to_bits());
+        put(0x28, 30.0f32.to_bits());
+        put(0x34, 8);
+        put(0x38, 4);
+        put(0x40, 0x70);
+        put(0x44, 1);
+        put(0x4C, 90);
+        put(0x70 + 12, 0x70 + 36);
+        put(0x70 + 16, 5);
+        put(0x70, 0.05f32.to_bits());
+        put(0x70 + 4, 2.0f32.to_bits());
+        b.extend_from_slice(&[0x7F, 0xFF, 0x07, 0x80, 24]);
+        b
+    }
+
+    #[test]
+    fn a_binary_resin_file_gives_its_header_and_the_ones_not_read_say_version_or_type() {
+        let path = tmp("small.ctb");
+        std::fs::write(&path, small_ctb(2)).unwrap();
+        let r = run(&args(&format!("project {path}")), None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(
+            r.out
+                .contains("a .ctb file (version 2), 1 layers of 0.05 mm, 8 by 4 pixels"),
+            "{}",
+            r.out
+        );
+        assert!(
+            r.out.contains("a pixel of 10000.0 by 10000.0 micrometres")
+                && r.out.contains("the file says the print takes 90 s")
+                && r.out
+                    .contains("the runs of 1 layers cover exactly the pixels")
+                && r.out.contains("no layer was drawn"),
+            "{}",
+            r.out
+        );
+        // a version that is not read says so, and keeps the exit code of a refusal
+        std::fs::write(&path, small_ctb(3)).unwrap();
+        let r = run(&args(&format!("project {path}")), None);
+        assert_eq!(r.code, 1);
+        assert!(
+            r.err.contains("unsupported format (version)") && r.err.contains("version 3"),
+            "{}",
+            r.err
+        );
+        // a type that is not read
+        let fdg = tmp("small.fdg");
+        std::fs::write(&fdg, [0u8; 32]).unwrap();
+        let r = run(&args(&format!("project {fdg}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("unsupported format (type)"), "{}", r.err);
+        // a file cut short is damaged, not unsupported
+        std::fs::write(&path, &small_ctb(2)[..100]).unwrap();
+        let r = run(&args(&format!("project {path}")), None);
+        assert_eq!(r.code, 1);
+        assert!(!r.err.contains("unsupported"), "{}", r.err);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&fdg);
     }
 
     #[test]
