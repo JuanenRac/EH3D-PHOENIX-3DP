@@ -511,6 +511,50 @@ fn the_command_checks_the_temperatures_of_the_gcode_of_a_project() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A binary G-code file made by hand: no checksum, one block of G-code that is neither compressed nor encoded.
+fn binary_gcode(program: &[u8]) -> Vec<u8> {
+    let mut f = b"GCDE".to_vec();
+    f.extend_from_slice(&1u32.to_le_bytes());
+    f.extend_from_slice(&0u16.to_le_bytes());
+    // block type 1 (G-code), compression 0, size, encoding 0 (plain), data
+    f.extend_from_slice(&1u16.to_le_bytes());
+    f.extend_from_slice(&0u16.to_le_bytes());
+    f.extend_from_slice(&(program.len() as u32).to_le_bytes());
+    f.extend_from_slice(&0u16.to_le_bytes());
+    f.extend_from_slice(program);
+    f
+}
+
+#[test]
+fn a_binary_g_code_file_is_imported_and_judged_like_a_plain_program() {
+    let dir = folder("bgcode");
+    let p = text(&dir.join("work.eh3d"));
+    let hot = file(&dir, "hot.bgcode", &binary_gcode(b"G28\nM104 S999\n"));
+    let go = |a: &[&str]| cli::run(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>(), None);
+    assert_eq!(
+        go(&["project", "save", &p, "--printer", "bambu-lab-a1"]).code,
+        0
+    );
+    let r = go(&["project", "import", &p, &text(&hot)]);
+    assert_eq!(r.code, 1, "{} {}", r.out, r.err);
+    assert!(r.out.contains("2 line(s)"), "{}", r.out);
+    let catalog = p3dp_profiles::Catalog::builtin().unwrap();
+    let a1 = catalog.find("bambu-lab-a1");
+    let review = eh3dfile::review("x.bgcode", &binary_gcode(b"M104 S999\n"), a1);
+    assert!(matches!(
+        review.heat,
+        eh3dfile::Heat::Checked { ref violations, .. } if violations.len() == 1
+    ));
+    // a file cut short is refused and the project keeps what it had
+    let mut cut = binary_gcode(b"G28\n");
+    cut.truncate(cut.len() - 2);
+    let cut = file(&dir, "cut.bgcode", &cut);
+    let before = fs::read(&p).unwrap();
+    assert_ne!(go(&["project", "import", &p, &text(&cut)]).code, 0);
+    assert_eq!(fs::read(&p).unwrap(), before);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_program_that_is_not_text_is_not_said_to_be_checked() {
     let catalog = p3dp_profiles::Catalog::builtin().unwrap();
