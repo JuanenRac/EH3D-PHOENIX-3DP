@@ -772,7 +772,9 @@ impl App {
         let id = self.state.printer_id.clone();
         let volume = self.volume();
         if self.suite.motion.as_ref().is_none_or(|(of, _)| *of != id) {
-            let text = String::from_utf8_lossy(bytes);
+            // a program that cannot be read has no layers to draw; the section above says why it was not judged
+            let text =
+                eh3dfile::program_text_of(bytes, &p3dp_core::Limits::default()).unwrap_or_default();
             self.suite.motion = Some((id, read_motion(&text, Some(volume))));
         }
         let Some((_, motion)) = &self.suite.motion else {

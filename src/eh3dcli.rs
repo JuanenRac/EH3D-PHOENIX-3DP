@@ -301,14 +301,12 @@ fn layers_of(
     let Some((name, bytes)) = opened.program_file() else {
         return Err(format!("{file}: the project has no G-code"));
     };
-    if bytes.contains(&0) || std::str::from_utf8(bytes).is_err() {
-        return Err(format!("{name}: it is not a text file"));
-    }
+    let text = eh3dfile::program_text_of(bytes, limits).map_err(|e| format!("{name}: {e}"))?;
     let own = asked
         .cloned()
         .or_else(|| opened.printer.as_deref().and_then(|id| printer_of(id).ok()))
         .map(|p| with_profile(done, p, opened.profile.as_ref()));
-    let motion = read_motion(&String::from_utf8_lossy(bytes), own.map(|p| p.volume_mm));
+    let motion = read_motion(&text, own.map(|p| p.volume_mm));
     if let Some(n) = only {
         if n == 0 || n > motion.layers.len() {
             return Err(format!("--layer is from 1 to {}", motion.layers.len()));
@@ -392,8 +390,8 @@ fn contents_of(args: &mut Vec<String>, limits: &Limits) -> Result<Contents, Stri
     }
     if let Some(file) = &program {
         let name = name_of(file)?;
-        if !eh3dfile::is_program(&name) {
-            return Err(format!("{file}: --gcode takes a .gcode program"));
+        if !eh3dfile::is_work_program(&name) {
+            return Err(format!("{file}: --gcode takes a .gcode or .bgcode program"));
         }
         contents.program = Some(Held {
             name,
@@ -520,7 +518,7 @@ fn job(mut args: Vec<String>, limits: &Limits) -> Result<Done, String> {
                 report.source.name
             ));
             done.code = i32::from(!report.not_read.is_empty());
-            if eh3dfile::is_program(&report.source.name) {
+            if eh3dfile::is_work_program(&report.source.name) {
                 check_program_of(&mut done, &file, asked.as_ref(), limits)?;
             }
         }
@@ -591,7 +589,7 @@ fn job(mut args: Vec<String>, limits: &Limits) -> Result<Done, String> {
             let (target, said) = eh3dfile::take(Path::new(&file), &branch, &name, limits)?;
             notes(&mut done, &said);
             done.out = format!("{branch}/{name} was taken into {BRANCH}/{target}\n");
-            if eh3dfile::is_program(&name) {
+            if eh3dfile::is_work_program(&name) {
                 check_program_of(&mut done, &file, asked.as_ref(), limits)?;
             }
         }

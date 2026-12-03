@@ -5,6 +5,7 @@
 //! takes from another branch is a copy with a reference that remembers the content hash and the format of its source, so that a later change of the source is told as out of date. Every
 //! other branch, known or not, keeps its bytes. Nothing in a project is run and nothing here is sent to a printer.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -16,6 +17,7 @@ use eh3d_project::meta::ConversionReport;
 use p3dp_core::{Limits, Mesh};
 use p3dp_formats::project3mf::read_project;
 use p3dp_formats::threemf::{self, Meta};
+use p3dp_formats::{bgcode, bgcode_gcode};
 use p3dp_formats::{read_mesh_noted, ReadNote};
 use p3dp_gcode::template::{MAX_LINES, MAX_LINE_CHARS};
 use p3dp_gcode::{
@@ -167,6 +169,25 @@ pub fn is_program(name: &str) -> bool {
     matches!(extension_of(name).as_str(), "gcode" | "gco" | "g")
 }
 
+/// Whether a name can be the G-code of a work: a plain program or a binary G-code file. The blocks of the person stay plain text only.
+pub fn is_work_program(name: &str) -> bool {
+    is_program(name) || extension_of(name) == "bgcode"
+}
+
+/// The text of the G-code of a work. A binary G-code file is unpacked; a plain program has to be UTF-8 without NUL bytes. A file that cannot be read this way is refused with
+/// the reason, never decoded halfway.
+pub fn program_text_of<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Cow<'a, str>, String> {
+    if bgcode::is_bgcode(bytes) {
+        return bgcode_gcode::read_gcode(bytes, limits)
+            .map(Cow::Owned)
+            .map_err(|e| e.to_string());
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(text) if !bytes.contains(&0) => Ok(Cow::Borrowed(text)),
+        _ => Err("it is not a text file".to_string()),
+    }
+}
+
 /// Reads a model with the limits of the program; one that cannot be printed from is refused with the reason.
 pub fn mesh_of(name: &str, bytes: &[u8], limits: &Limits) -> Result<Mesh, String> {
     mesh_of_noted(name, bytes, limits).map(|(mesh, _)| mesh)
@@ -271,9 +292,11 @@ pub struct Review {
 /// Counts the lines of a program, compares its temperatures with the limits of a printer, its feed rates and accelerations with what the maker states and its moves with the build
 /// volume, and lists the commands that act on the machine.
 pub fn review(name: &str, bytes: &[u8], printer: Option<&PrinterProfile>) -> Review {
-    let text = String::from_utf8_lossy(bytes);
-    // a program that holds a NUL byte (UTF-16 does) or is not UTF-8 is not judged: a limit read from garbled text would be a limit that was not checked
-    let is_text = !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok();
+    // a program that holds a NUL byte (UTF-16 does), is not UTF-8 or is a binary G-code file that cannot be unpacked is not judged: a limit read from garbled text would be a
+    // limit that was not checked
+    let read = program_text_of(bytes, &Limits::default());
+    let is_text = read.is_ok();
+    let text = read.unwrap_or_default();
     let heat = if !is_text {
         Heat::NotText
     } else if let Some((printer, limits)) =
@@ -823,13 +846,21 @@ fn convert(
             ));
         }
         (extension_of(name), Some(mesh))
-    } else if is_program(name) {
-        let lines = String::from_utf8_lossy(bytes).lines().count();
+    } else if is_work_program(name) {
+        let binary = bgcode::is_bgcode(bytes);
+        let lines = if binary {
+            program_text_of(bytes, limits)
+                .map_err(|e| format!("{name}: {e}"))?
+                .lines()
+                .count()
+        } else {
+            String::from_utf8_lossy(bytes).lines().count()
+        };
         if lines == 0 {
             return Err(format!("{name}: it is empty"));
         }
         read.push(counted("lines", lines, None));
-        ("gcode".to_string(), None)
+        (if binary { "bgcode" } else { "gcode" }.to_string(), None)
     } else {
         return Err(format!(
             "{name}: it is not an STL, an OBJ, a 3MF model or a G-code program"
@@ -886,7 +917,7 @@ pub fn import_file(
 
 /// What kind of thing a file taken from another branch is.
 fn artifact_of(name: &str) -> &'static str {
-    if is_program(name) {
+    if is_work_program(name) {
         "toolpath"
     } else if is_model(name) || matches!(extension_of(name).as_str(), "step" | "stp") {
         "mesh3d"
