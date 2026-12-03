@@ -13,12 +13,12 @@
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.1.3-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
-  <img src="https://img.shields.io/badge/Tests-1418-4CAF50.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1438-4CAF50.svg" alt="Tests">
 </p>
 
 ---
 
-**Contrôle d'honnêteté - ce qui fonctionne vraiment aujourd'hui :** un espace de travail Rust de huit bibliothèques et un programme en ligne de commande (`phoenix-3dp`) avec 1418 tests qui s'exécutent sur un ordinateur. Il lit et vérifie des modèles STL, OBJ et 3MF, contient un catalogue de 120 profils d'imprimante construits à partir de données publiques (aucun essayé sur une machine), écrit du G-code pour les dialectes Marlin, Klipper, RepRapFirmware et Bambu avec des limites de température qui refusent une valeur au lieu de la rogner, et pilote des imprimantes Moonraker et OctoPrint et le serveur EH3D, mais seulement contre des simulateurs (en mémoire et sur un socket de cet ordinateur). Il découpe un modèle fermé en couches planes avec des périmètres, un remplissage rectiligne et des peaux pleines (un petit trancheur avec remplissage en grille et en gyroïde, ponts, supports simples, coutures, largeur variable, levée en déplacement, jupe, bordure ou radeau, mode vase, couches courtes ralenties, rétraction qui suit le déplacement et une estimation du temps avec accélération ; plusieurs matériaux par hauteur avec une tour de purge, le lissage du dessus, l'avance de pression, des couches dont la hauteur suit la forme, une première couche rentrée contre le pied d'éléphant et une limite du débit, mais pas encore de peinture des couleurs) ; la fenêtre, le cadre ancrable de la suite avec cinq espaces de travail (compilée avec `--features gui`), n'a pas été vue sur un écran par une personne ; rien n'a tourné sur une vraie imprimante.
+**Contrôle d'honnêteté - ce qui fonctionne vraiment aujourd'hui :** un espace de travail Rust de huit bibliothèques et un programme en ligne de commande (`phoenix-3dp`) avec 1438 tests qui s'exécutent sur un ordinateur. Il lit et vérifie des modèles STL, OBJ et 3MF, contient un catalogue de 120 profils d'imprimante construits à partir de données publiques (aucun essayé sur une machine), écrit du G-code pour les dialectes Marlin, Klipper, RepRapFirmware et Bambu avec des limites de température qui refusent une valeur au lieu de la rogner, et pilote des imprimantes Moonraker et OctoPrint et le serveur EH3D, mais seulement contre des simulateurs (en mémoire et sur un socket de cet ordinateur). Il découpe un modèle fermé en couches planes avec des périmètres, un remplissage rectiligne et des peaux pleines (un petit trancheur avec remplissage en grille et en gyroïde, ponts, supports simples, coutures, largeur variable, levée en déplacement, jupe, bordure ou radeau, mode vase, couches courtes ralenties, rétraction qui suit le déplacement et une estimation du temps avec accélération ; plusieurs matériaux par hauteur avec une tour de purge, le lissage du dessus, l'avance de pression, des couches dont la hauteur suit la forme, une première couche rentrée contre le pied d'éléphant et une limite du débit, mais pas encore de peinture des couleurs) ; la fenêtre, le cadre ancrable de la suite avec cinq espaces de travail (compilée avec `--features gui`), n'a pas été vue sur un écran par une personne ; rien n'a tourné sur une vraie imprimante.
 
 ---
 
@@ -33,7 +33,7 @@
 |---|---|
 | Version | `0.1.3` |
 | Maturité | Fonctionnel |
-| Tests | 1418 |
+| Tests | 1438 |
 | Pile technique | Rust |
 | Sur du matériel réel | Pas essayé : rien de tout cela n'a tourné sur une imprimante, pas même sur une Bambu Lab A1 ou une P1S. |
 
@@ -51,11 +51,11 @@ Chaque ligne est une partie de ce dépôt et le feu dit où elle en est aujourd'
 | Modèles et fichiers | 🟡 | STL (texte et binaire), OBJ et 3MF de base sont lus avec des limites de taille et des refus qui disent ce qu'ils ont trouvé ; le paquet 3MF propre, le STL binaire, l'OBJ et le fichier de G-code sont écrits ; des projets 3MF d'autres programmes on lit les objets, les plateaux et quelques réglages (lecture seule) ; vérifié avec des tests de fuzzing, pas avec une collection de vrais fichiers d'autres programmes. |
 | Profils d'imprimante | 🟠 | 120 modèles à partir de données publiques (volume, buses, dialecte, modes de connexion, limites du fabricant pour les 46 premiers, dont les Bambu Lab A1 et P1S, et limites prudentes du programme pour les autres, qui le disent ; les filaments de la base de données des matériaux d'impression de la suite (477, les profils génériques et ceux que publient les fabricants) vérifiés contre l'imprimante et la buse, sept résines de la même base et des modifications d'un profil qui disent ce qui a changé) ; tous disent `verified = false`, car aucun n'a été essayé sur une machine. |
 | G-code | 🟡 | écrivains pour les quatre dialectes avec un début et une fin sûrs ; une température au-dessus de la limite est refusée et rien n'est écrit ; un vérificateur trouve les lignes d'un programme qui dépassent une limite ; jamais exécuté sur une imprimante. |
-| Pilotes d'imprimante | 🟠 | Moonraker et OctoPrint sur un transport, essayés seulement contre des simulateurs de leurs protocoles ; le pilote Bambu LAN autonome lit l'état et met en pause, reprend et arrête une impression sur un canal sécurisé au certificat épinglé, essayé seulement contre une imprimante faite en mémoire (il n'existe pas encore de connecteur TLS, donc il ne se connecte pas). |
+| Pilotes d'imprimante | 🟠 | Moonraker et OctoPrint sur un transport, essayés seulement contre des simulateurs de leurs protocoles ; le pilote Bambu LAN autonome lit l'état et met en pause, reprend et arrête une impression sur un canal sécurisé au certificat épinglé, essayé seulement contre une imprimante faite en mémoire (il n'existe pas encore de connecteur TLS, donc il ne se connecte pas). L'état d'une Bambu Lab est lu dans les messages de son rapport (une imprimante simulée ou un fichier de capture), en lecture seule et avec des limites strictes, et affiché dans cinq panneaux et par `bambu-state` ; rien n'est lu sur une imprimante. |
 | Liaison avec le serveur | 🟠 | les réglages de la liaison et un client du greffon d'imprimantes du serveur au-dessus du client commun de la suite (connexion, renouvellement, nouvelles tentatives, erreurs en huit langues), essayé contre un serveur en mémoire ; jamais contre le vrai serveur. |
 | Trancheur | 🟡 | couches planes d'un maillage fermé, périmètres, remplissage rectiligne, en grille ou en gyroïde, peaux pleines, ponts, supports simples, coutures, largeur variable, G-code par dialecte, un aperçu par couches sous forme de données et une estimation du temps avec accélération ; vérifié par des propriétés sur des formes à graine fixe (le plastique déposé est le volume de la pièce, rien ne sort du plateau, aucune température ne dépasse une limite) ; aucune impression n'en est sortie sur une imprimante. |
 | Ligne de commande | 🟡 | `phoenix-3dp` (`printers`, `info`, `check-profile`, `convert`, `filaments`, `resins`, `slice`, `project`, `version`) exécute les fonctions des bibliothèques et affiche le résultat ; chaque erreur revient sous forme de message et d'un code de sortie non nul. |
-| Tests | 🟡 | 1418 tests réussissent (`cargo test --workspace`), avec des cas normaux, des cas limites, des entrées abîmées et une graine fixe là où il y a du hasard. |
+| Tests | 🟡 | 1438 tests réussissent (`cargo test --workspace`), avec des cas normaux, des cas limites, des entrées abîmées et une graine fixe là où il y a du hasard. |
 | Sécurité | 🟡 | Rust sûr et simple (`forbid(unsafe_code)`) : une limite est un refus et jamais une coupe ; le jeton ne s'affiche jamais ; rien ne panique sur les fichiers reçus ; pas de revue indépendante. |
 | Fenêtre | 🟠 | Écrite avec `--features gui` comme le cadre ancrable de la suite, avec cinq espaces de travail (Préparer, Réviser, Exécuter, Configurer et Compact) dont les panneaux peuvent être retirés, remis, déplacés, groupés en onglets, flottants et repliés, et une barre de menus : listes d'imprimantes et de filaments avec filtres, le plan par couches avec un curseur, la file du serveur avec un démarrage qui demande une confirmation, un arrêt d'urgence, des raccourcis modifiables, un mode image (`--shot`), une vue 3D du plateau avec les pièces en volumes ombrés, un panneau de pièces avec orienter auto et disposer, la découpe en arrière-plan avec estimations, des limites de température modifiables et un aspect sombre et un aspect clair ; la disposition est gardée dans le fichier de réglages ; la logique est testée sans écran et le README montre des photos de la fenêtre, prises par le programme lui-même sur un écran virtuel, et des dessins des espaces de travail faits à partir du modèle ; personne n'a utilisé la fenêtre sur un écran réel. |
 | Matériel réel | 🔴 | Pas essayé : rien de tout cela n'a tourné sur une imprimante, pas même sur une Bambu Lab A1 ou une P1S. |
@@ -183,6 +183,7 @@ phoenix-3dp check-profile ID [--gcode FILE]
 phoenix-3dp check-profile --file PROFILE [--gcode FILE]
 phoenix-3dp check-profile ID|--file PROFILE --set "key=value;key=value" [--save FILE] [--force]
 phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
+phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
 phoenix-3dp convert IN OUT [--printer ID] [--force]
 phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
 phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
@@ -218,7 +219,7 @@ cargo run --release --features gui -- gui   # the window
 
 ## 🧪 Tests
 
-La suite compte 1418 tests (`cargo test --workspace`, exécutés sous Windows et Linux dans la CI), avec une graine fixe là où il y a du hasard. Ils vérifient les cas normaux, les cas limites et les entrées abîmées : des fichiers coupés, du bruit et des en-têtes hostiles ne font jamais paniquer, et aucune température d'aucune imprimante du catalogue ne dépasse sa limite. La CI exécute aussi `cargo fmt --all --check`, `cargo clippy` avec les avertissements en erreurs et `python -I tools/ci_validate.py`.
+La suite compte 1438 tests (`cargo test --workspace`, exécutés sous Windows et Linux dans la CI), avec une graine fixe là où il y a du hasard. Ils vérifient les cas normaux, les cas limites et les entrées abîmées : des fichiers coupés, du bruit et des en-têtes hostiles ne font jamais paniquer, et aucune température d'aucune imprimante du catalogue ne dépasse sa limite. La CI exécute aussi `cargo fmt --all --check`, `cargo clippy` avec les avertissements en erreurs et `python -I tools/ci_validate.py`.
 
 ## 🏗️ Compilation et publication
 
@@ -252,6 +253,7 @@ EH3D-PHOENIX-3DP/
 │   ├── eh3dcli.rs                               les commandes d'un projet de la suite
 │   ├── gui/suite.rs                             la fenêtre du projet de la suite
 │   ├── app_state.rs                             l'état de la fenêtre sans fenêtre : onglets, imprimante, modèle, rapports, appareil simulé
+│   ├── bambu_view.rs                            panneaux Bambu Lab en lecture seule : état, températures, AMS, erreurs
 │   ├── config.rs                                le fichier de réglages : limites, liaison serveur, langue, imprimante par défaut, prix, rapport et file
 │   ├── demo.rs                                  le modèle de démonstration pour les images : une coupe tournée à partir de quelques rayons
 │   ├── device.rs                                les imprimantes du serveur, la file et ses règles, un démarrage confirmé, l'arrêt d'urgence
@@ -289,7 +291,8 @@ EH3D-PHOENIX-3DP/
 │   ├── job-safe.gcode                           un programme qui respecte les limites de ce profil
 │   ├── job-too-hot.gcode                        un programme qui les dépasse sur deux lignes
 │   ├── start-prime-line.gcode                   un exemple de vos lignes de début
-│   └── end-park.gcode                           un exemple de vos lignes de fin
+│   ├── end-park.gcode                           un exemple de vos lignes de fin
+│   └── bambu-capture.json                       une capture de messages d'une Bambu Lab, écrite à la main
 ├── docs/
 │   ├── REQUIREMENTS.md                          le registre des exigences : état, preuve et test de chacune
 │   ├── SCOPE.md                                 à quoi il sert, ce qu'il ne fera pas et ce qu'il ne décide jamais

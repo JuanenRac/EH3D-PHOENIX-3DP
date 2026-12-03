@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod app_state;
+pub mod bambu_view;
 pub mod cli;
 pub mod config;
 pub mod demo;

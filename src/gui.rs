@@ -6,6 +6,7 @@
 //! This file only draws and passes on what the person does. It has not been built or looked at on a screen yet: the part that can be checked without one is checked in those modules.
 
 use crate::app_state::{demo_device, AppState, Status, Tab};
+use crate::bambu_view::{self, Panel as BambuPanel, Tone, W as BambuWord};
 use crate::config::AppConfig;
 use crate::demo;
 use crate::device::{self, DevicePanel, Done};
@@ -269,6 +270,10 @@ struct App {
     suite: suite::SuiteState,
     /// The panel of the attachments of that project.
     attachments: AttachPanel,
+    /// What the panels of the Bambu Lab printer have read (a made-up printer or a capture of messages; nothing is read from a printer).
+    bambu: bambu_view::Session,
+    /// The path of the capture file being typed.
+    bambu_path: String,
 }
 
 impl App {
@@ -304,6 +309,8 @@ impl App {
         App {
             suite: suite::SuiteState::default(),
             attachments,
+            bambu: bambu_view::Session::new(),
+            bambu_path: String::new(),
             look: state.config.theme.palette(),
             config_path: args.config.clone(),
             filaments: FilamentCatalog::builtin().unwrap_or(FilamentCatalog {
@@ -1608,6 +1615,86 @@ impl App {
         self.page(ui, |a, ui| a.device_centre(ui));
     }
 
+    fn panel_bambu_status(&mut self, ui: &mut egui::Ui) {
+        self.panel_bambu(ui, BambuPanel::Status);
+    }
+
+    fn panel_bambu_temps(&mut self, ui: &mut egui::Ui) {
+        self.panel_bambu(ui, BambuPanel::Temperatures);
+    }
+
+    fn panel_bambu_progress(&mut self, ui: &mut egui::Ui) {
+        self.panel_bambu(ui, BambuPanel::Progress);
+    }
+
+    fn panel_bambu_ams(&mut self, ui: &mut egui::Ui) {
+        self.panel_bambu(ui, BambuPanel::Ams);
+    }
+
+    fn panel_bambu_errors(&mut self, ui: &mut egui::Ui) {
+        self.panel_bambu(ui, BambuPanel::Errors);
+    }
+
+    /// The colour of a line of the Bambu panels.
+    fn tone_color(&self, tone: Tone) -> Color32 {
+        match tone {
+            Tone::Normal => col(self.look.text),
+            Tone::Dim => col(self.look.dim),
+            Tone::Good => col(self.look.good),
+            Tone::Warn => Color32::from_rgb(230, 170, 50),
+            Tone::Bad => col(self.look.danger),
+        }
+    }
+
+    /// One of the five panels of the Bambu Lab printer: the lines of its view, read only. The first one also has what feeds them: a made-up printer and a capture file.
+    fn panel_bambu(&mut self, ui: &mut egui::Ui, which: BambuPanel) {
+        self.page(ui, |a, ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(panels::bambu_panel_id(which))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let lang = a.lang();
+                    a.banner(ui, BambuWord::ReadOnly.tr(lang));
+                    ui.add_space(6.0);
+                    if which == BambuPanel::Status {
+                        a.bambu_controls(ui);
+                    }
+                    let lines = bambu_view::lines(which, &a.bambu.state, a.bambu.source, lang);
+                    for l in lines {
+                        ui.label(egui::RichText::new(l.text).color(a.tone_color(l.tone)));
+                    }
+                });
+        });
+    }
+
+    /// The buttons that feed the Bambu panels: the next message of the made-up printer, starting it again, and the capture file.
+    fn bambu_controls(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(BambuWord::BtnStep.tr(lang)).clicked() {
+                self.bambu.step();
+            }
+            if ui.button(BambuWord::BtnRestart.tr(lang)).clicked() {
+                self.bambu.start_simulator();
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.bambu_path)
+                    .hint_text(BambuWord::HintCapturePath.tr(lang))
+                    .desired_width(panels::path_field_width(ui.available_width(), 110.0)),
+            );
+            if ui.button(BambuWord::BtnCapture.tr(lang)).clicked() {
+                let path = self.bambu_path.trim().to_string();
+                self.bambu.read_capture(&path);
+            }
+        });
+        if let Some(note) = &self.bambu.note {
+            ui.label(egui::RichText::new(note.text(lang)).color(col(self.look.dim)));
+        }
+        ui.add_space(6.0);
+    }
+
     fn panel_queue(&mut self, ui: &mut egui::Ui) {
         self.ensure_device_read();
         self.scrolled(ui, "queue_scroll", |a, ui| a.queue_section(ui));
@@ -2842,7 +2929,7 @@ impl Shell {
         let lang = app.lang();
         let app = Rc::new(RefCell::new(app));
         let mut dock = Dock::new(panels::defs(), panels::workspaces());
-        let draw: [(&str, PanelDraw); 13] = [
+        let draw: [(&str, PanelDraw); 18] = [
             (pid::VIEW3D, App::panel_view3d),
             (pid::OBJECTS, App::panel_objects),
             (pid::PRINT_SETTINGS, App::panel_print_settings),
@@ -2856,6 +2943,11 @@ impl Shell {
             (pid::QUEUE, App::panel_queue),
             (pid::PROJECT, App::panel_project),
             (pid::ATTACHMENTS, App::panel_attachments),
+            (pid::BAMBU_STATUS, App::panel_bambu_status),
+            (pid::BAMBU_TEMPS, App::panel_bambu_temps),
+            (pid::BAMBU_PROGRESS, App::panel_bambu_progress),
+            (pid::BAMBU_AMS, App::panel_bambu_ams),
+            (pid::BAMBU_ERRORS, App::panel_bambu_errors),
         ];
         for (name, f) in draw {
             let a = app.clone();
