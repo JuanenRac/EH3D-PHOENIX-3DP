@@ -7,7 +7,7 @@ use p3dp_core::rng::Rng;
 use p3dp_core::{Limits, Mesh};
 use p3dp_formats::bgcode::{self, BlockKind, Checksum, Compression};
 use p3dp_formats::crc32::crc32;
-use p3dp_formats::detect::{read_mesh, write_mesh, Format};
+use p3dp_formats::detect::{read_mesh, read_mesh_noted, write_mesh, Format};
 use p3dp_formats::gcode_meta::{self, ScanLimits};
 use p3dp_formats::inflate::inflate;
 use p3dp_formats::picture::PictureFormat;
@@ -440,6 +440,22 @@ fn a_text_stl_is_read_with_any_indentation_case_and_line_end() {
         .replace("vertex", "VERTEX")
         .replace("solid", "SOLID");
     assert_eq!(stl::read(upper.as_bytes(), &limits()).unwrap(), mesh);
+}
+
+#[test]
+fn a_text_stl_with_no_endsolid_is_read_and_the_model_says_so() {
+    let cut = TEXT_TRI.replace("endsolid x\n", "");
+    let (mesh, notes) = read_mesh_noted(cut.as_bytes(), Some("a.stl"), &limits()).unwrap();
+    assert_eq!(mesh.triangles.len(), 1);
+    assert_eq!(notes, [stl::ReadNote::MissingEndsolid]);
+    assert_eq!(
+        read_mesh(cut.as_bytes(), Some("a.stl"), &limits()).unwrap(),
+        mesh
+    );
+    let (_, whole) = read_mesh_noted(TEXT_TRI.as_bytes(), Some("a.stl"), &limits()).unwrap();
+    assert!(whole.is_empty());
+    let (_, binary) = read_mesh_noted(&stl_bytes(&[TRI]), None, &limits()).unwrap();
+    assert!(binary.is_empty());
 }
 
 #[test]

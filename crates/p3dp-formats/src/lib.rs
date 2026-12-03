@@ -24,5 +24,6 @@ pub mod threemf;
 pub mod xml;
 pub mod zip;
 
-pub use detect::{read_mesh, write_mesh, Format};
+pub use detect::{read_mesh, read_mesh_noted, write_mesh, Format};
 pub use error::FormatError;
+pub use stl::ReadNote;

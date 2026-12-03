@@ -7,12 +7,43 @@ fn bad(reason: impl Into<String>) -> FormatError {
     FormatError::malformed("stl", reason)
 }
 
+/// Something a reader noticed in a file that it still read: the model is kept and the person is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadNote {
+    /// A text STL that has no `endsolid` after its last vertex: it may have been cut, and the model may be smaller than it was.
+    MissingEndsolid,
+}
+
+impl ReadNote {
+    /// A short name that never changes, for a program that reads the output.
+    pub fn code(self) -> &'static str {
+        match self {
+            ReadNote::MissingEndsolid => "missing_endsolid",
+        }
+    }
+}
+
+impl std::fmt::Display for ReadNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ReadNote::MissingEndsolid => {
+                f.write_str("`endsolid` is missing: the file may be incomplete")
+            }
+        }
+    }
+}
+
 /// Reads an STL file. The number of triangles is checked against the limit before anything is allocated; a value that is not finite is an error.
 pub fn read(bytes: &[u8], limits: &Limits) -> Result<Mesh, FormatError> {
+    read_noted(bytes, limits).map(|(mesh, _)| mesh)
+}
+
+/// Reads an STL file like `read`, and also says what it noticed: a text file with no `endsolid` is read as far as it goes and carries `ReadNote::MissingEndsolid`.
+pub fn read_noted(bytes: &[u8], limits: &Limits) -> Result<(Mesh, Vec<ReadNote>), FormatError> {
     if bytes.len() >= 84 {
         let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
         if 84usize.checked_add(n.saturating_mul(50)) == Some(bytes.len()) {
-            return read_binary(bytes, n, limits);
+            return Ok((read_binary(bytes, n, limits)?, Vec::new()));
         }
     }
     let head = &bytes[..bytes.len().min(512)];
@@ -24,7 +55,13 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Mesh, FormatError> {
     if looks_ascii {
         // only the words `vertex` and the numbers count: a name in another encoding (Latin-1) must not refuse the file
         let text = String::from_utf8_lossy(bytes);
-        return read_ascii(&text, limits);
+        let (mesh, ended) = read_ascii(&text, limits)?;
+        let notes = if ended {
+            Vec::new()
+        } else {
+            vec![ReadNote::MissingEndsolid]
+        };
+        return Ok((mesh, notes));
     }
     if bytes.len() < 84 {
         return Err(bad("the file is too short to be an STL"));
@@ -65,11 +102,16 @@ fn read_binary(bytes: &[u8], n: usize, limits: &Limits) -> Result<Mesh, FormatEr
     Ok(Mesh::from_soup(&soup, limits)?)
 }
 
-fn read_ascii(text: &str, limits: &Limits) -> Result<Mesh, FormatError> {
+/// Reads the text form; the second value says whether `endsolid` came after the last vertex.
+fn read_ascii(text: &str, limits: &Limits) -> Result<(Mesh, bool), FormatError> {
     let mut words = text.split_ascii_whitespace();
     let mut corners: Vec<[f64; 3]> = Vec::new();
+    let mut ended = false;
     while let Some(w) = words.next() {
-        if w.eq_ignore_ascii_case("vertex") {
+        if w.eq_ignore_ascii_case("endsolid") {
+            ended = true;
+        } else if w.eq_ignore_ascii_case("vertex") {
+            ended = false;
             let mut c = [0.0f64; 3];
             for slot in &mut c {
                 let t = words.next().ok_or_else(|| bad("a vertex is cut short"))?;
@@ -98,7 +140,7 @@ fn read_ascii(text: &str, limits: &Limits) -> Result<Mesh, FormatError> {
         )));
     }
     let soup: Vec<[[f64; 3]; 3]> = triangles.to_vec();
-    Ok(Mesh::from_soup(&soup, limits)?)
+    Ok((Mesh::from_soup(&soup, limits)?, ended))
 }
 
 /// Writes a binary STL (the coordinates are single precision, as the format says; the normals are worked out).
@@ -156,6 +198,96 @@ mod tests {
         assert_eq!(m.triangles.len(), 2);
         assert_eq!(m.vertices.len(), 4);
         assert_eq!(m.size_mm(), Some([10.0, 10.0, 0.0]));
+    }
+
+    fn without_endsolid() -> String {
+        ASCII.replace("endsolid cube\n", "")
+    }
+
+    #[test]
+    fn a_text_file_with_its_endsolid_is_read_without_a_note() {
+        let (m, notes) = read_noted(ASCII.as_bytes(), &Limits::default()).unwrap();
+        assert_eq!(m.triangles.len(), 2);
+        assert!(notes.is_empty());
+        let upper = ASCII.replace("endsolid", "ENDSOLID");
+        assert!(read_noted(upper.as_bytes(), &Limits::default())
+            .unwrap()
+            .1
+            .is_empty());
+        let bare = ASCII.replace("endsolid cube\n", "endsolid");
+        assert!(read_noted(bare.as_bytes(), &Limits::default())
+            .unwrap()
+            .1
+            .is_empty());
+    }
+
+    #[test]
+    fn a_text_file_cut_after_a_whole_triangle_is_read_and_carries_a_note() {
+        let cut = without_endsolid();
+        let (m, notes) = read_noted(cut.as_bytes(), &Limits::default()).unwrap();
+        assert_eq!(m.triangles.len(), 2);
+        assert_eq!(notes, [ReadNote::MissingEndsolid]);
+        // the same model, with or without the closing word
+        let (whole, _) = read_noted(ASCII.as_bytes(), &Limits::default()).unwrap();
+        assert_eq!(m, whole);
+        // a cut after the third vertex of a triangle, before its `endloop`, is read too and told
+        let at_vertex = ASCII
+            .split("endloop")
+            .next()
+            .map(str::to_owned)
+            .unwrap_or_default();
+        let (one, notes) = read_noted(at_vertex.as_bytes(), &Limits::default()).unwrap();
+        assert_eq!(one.triangles.len(), 1);
+        assert_eq!(notes, [ReadNote::MissingEndsolid]);
+    }
+
+    #[test]
+    fn a_text_file_cut_inside_a_triangle_is_still_refused() {
+        let mut cut = without_endsolid();
+        let at = cut.rfind("vertex 10 0 0").unwrap();
+        cut.truncate(at + "vertex 10 0".len());
+        assert!(read_noted(cut.as_bytes(), &Limits::default()).is_err());
+        cut.truncate(cut.rfind("vertex 10").unwrap());
+        assert!(read_noted(cut.as_bytes(), &Limits::default()).is_err());
+    }
+
+    #[test]
+    fn the_note_does_not_depend_on_spaces_line_ends_or_a_byte_order_mark() {
+        for with_end in [true, false] {
+            let base = if with_end {
+                ASCII.to_string()
+            } else {
+                without_endsolid()
+            };
+            let crlf = base.replace('\n', "\r\n");
+            let spaced = base.replace('\n', "  \n\t");
+            let mut marked = vec![0xEF, 0xBB, 0xBF];
+            marked.extend_from_slice(base.as_bytes());
+            let plain = read_noted(base.as_bytes(), &Limits::default()).unwrap();
+            for copy in [crlf.into_bytes(), spaced.into_bytes(), marked] {
+                let got = read_noted(&copy, &Limits::default()).unwrap();
+                assert_eq!(got.0, plain.0);
+                assert_eq!(got.1, plain.1);
+            }
+            assert_eq!(plain.1.is_empty(), with_end);
+        }
+    }
+
+    #[test]
+    fn a_binary_file_never_carries_the_note() {
+        let b = write_binary(&cube(5.0)).unwrap();
+        let (m, notes) = read_noted(&b, &Limits::default()).unwrap();
+        assert_eq!(m.triangles.len(), 12);
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn the_note_has_a_stable_code_and_text() {
+        assert_eq!(ReadNote::MissingEndsolid.code(), "missing_endsolid");
+        assert_eq!(
+            ReadNote::MissingEndsolid.to_string(),
+            "`endsolid` is missing: the file may be incomplete"
+        );
     }
 
     #[test]

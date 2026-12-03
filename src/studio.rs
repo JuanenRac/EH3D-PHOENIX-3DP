@@ -333,6 +333,7 @@ impl Studio {
             Err(_) => {
                 state.model = None;
                 state.model_name.clear();
+                state.model_notes.clear();
             }
         }
     }

@@ -15,8 +15,8 @@ use eh3d_project::appbranch::{
 use eh3d_project::meta::ConversionReport;
 use p3dp_core::{Limits, Mesh};
 use p3dp_formats::project3mf::read_project;
-use p3dp_formats::read_mesh;
 use p3dp_formats::threemf::{self, Meta};
+use p3dp_formats::{read_mesh_noted, ReadNote};
 use p3dp_gcode::template::{MAX_LINES, MAX_LINE_CHARS};
 use p3dp_gcode::{
     check_accelerations, check_extrusion, check_program, check_speeds, pauses, read_motion,
@@ -169,12 +169,21 @@ pub fn is_program(name: &str) -> bool {
 
 /// Reads a model with the limits of the program; one that cannot be printed from is refused with the reason.
 pub fn mesh_of(name: &str, bytes: &[u8], limits: &Limits) -> Result<Mesh, String> {
-    let mesh =
-        read_mesh(bytes, Some(base_name(name)), limits).map_err(|e| format!("{name}: {e}"))?;
+    mesh_of_noted(name, bytes, limits).map(|(mesh, _)| mesh)
+}
+
+/// Reads a model like `mesh_of` and also returns what the reader noticed in a file that it still read.
+pub fn mesh_of_noted(
+    name: &str,
+    bytes: &[u8],
+    limits: &Limits,
+) -> Result<(Mesh, Vec<ReadNote>), String> {
+    let (mesh, notes) = read_mesh_noted(bytes, Some(base_name(name)), limits)
+        .map_err(|e| format!("{name}: {e}"))?;
     if let Some(e) = mesh.validate(limits).errors().next() {
         return Err(format!("{name}: {e}"));
     }
-    Ok(mesh)
+    Ok((mesh, notes))
 }
 
 impl Opened {
@@ -783,9 +792,13 @@ fn convert(
     let mut not_read = Vec::new();
     let mut export_losses = Vec::new();
     let (format, mesh) = if is_model(name) {
-        let mesh = mesh_of(name, bytes, limits)?;
+        let (mesh, notes) = mesh_of_noted(name, bytes, limits)?;
         read.push(counted("triangles", mesh.triangles.len(), None));
         read.push(counted("vertices", mesh.vertices.len(), None));
+        // what the reader noticed goes to the report: the model is kept as far as it was read
+        for note in notes {
+            not_read.push(counted(note.code(), 1, Some(&note.to_string())));
+        }
         if extension_of(name) == "3mf" {
             if let Ok(info) = read_project(bytes, limits) {
                 if !info.plates.is_empty() {

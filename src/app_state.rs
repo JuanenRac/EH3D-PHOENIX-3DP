@@ -9,7 +9,7 @@ use p3dp_core::mesh::Issue;
 use p3dp_core::Mesh;
 use p3dp_core::Secret;
 use p3dp_formats::project3mf::{read_project, ProjectInfo};
-use p3dp_formats::read_mesh;
+use p3dp_formats::{read_mesh_noted, ReadNote};
 use p3dp_link::moonraker::MoonrakerDriver;
 use p3dp_link::sim::{SimCore, SimMoonraker};
 use p3dp_link::{Command, LinkError, PrinterDriver, PrinterState};
@@ -87,7 +87,16 @@ pub enum Status {
     Saved(String),
     /// The G-code was written to this file.
     Exported(String),
+    /// The model was loaded, and the reader noticed something that a person should know (the name of the file and what).
+    Warned(String, ReadNote),
     Problem(String),
+}
+
+/// The text of a note of the readers, in a language.
+pub fn note_text(note: ReadNote, lang: Lang) -> String {
+    match note {
+        ReadNote::MissingEndsolid => Msg::ReadMissingEndsolid.tr(lang).to_string(),
+    }
 }
 
 impl Status {
@@ -97,6 +106,11 @@ impl Status {
             Status::Loaded(n) => fill(Msg::Loaded.tr(lang), &[n]),
             Status::Saved(n) => fill(Msg::Saved.tr(lang), &[n]),
             Status::Exported(n) => fill(Msg::Exported.tr(lang), &[n]),
+            Status::Warned(n, note) => format!(
+                "{} - {}",
+                fill(Msg::Loaded.tr(lang), &[n]),
+                note_text(*note, lang)
+            ),
             Status::Problem(p) => fill(Msg::Problem.tr(lang), &[p]),
         }
     }
@@ -115,6 +129,8 @@ pub struct AppState {
     pub printer_id: String,
     pub model: Option<Mesh>,
     pub model_name: String,
+    /// What the readers noticed in the model that was loaded (a text STL with no `endsolid`): the model is kept and these are told in the report.
+    pub model_notes: Vec<ReadNote>,
     pub status: Status,
     pub camera: Camera,
     /// What a project of another program says of itself (read only), with the name of the file.
@@ -138,6 +154,7 @@ impl AppState {
             printer_id,
             model: None,
             model_name: String::new(),
+            model_notes: Vec::new(),
             status: Status::None,
             camera: Camera::default(),
             project_info: None,
@@ -161,16 +178,35 @@ impl AppState {
 
     /// Reads a model from bytes and checks it, and changes nothing. The answer for a model that cannot be used is the reason.
     pub fn read_model(&self, bytes: &[u8], name: &str) -> Result<Mesh, String> {
-        let mesh = read_mesh(bytes, Some(name), &self.config.limits).map_err(|e| e.to_string())?;
+        self.read_model_noted(bytes, name).map(|(mesh, _)| mesh)
+    }
+
+    /// Reads a model like `read_model` and also returns what the reader noticed in a file that it still read.
+    pub fn read_model_noted(
+        &self,
+        bytes: &[u8],
+        name: &str,
+    ) -> Result<(Mesh, Vec<ReadNote>), String> {
+        let (mesh, notes) =
+            read_mesh_noted(bytes, Some(name), &self.config.limits).map_err(|e| e.to_string())?;
         let issues = mesh.validate(&self.config.limits);
         if let Some(e) = issues.errors().next() {
             return Err(e.to_string());
         }
-        Ok(mesh)
+        Ok((mesh, notes))
     }
 
     /// Reads a model from a file (the size is checked before the file is read) and returns it with the name of the file; nothing is changed.
     pub fn read_model_file(&self, path: &str) -> Result<(String, Mesh), String> {
+        self.read_model_file_noted(path)
+            .map(|(name, mesh, _)| (name, mesh))
+    }
+
+    /// Reads a model from a file like `read_model_file` and also returns what the reader noticed in it.
+    pub fn read_model_file_noted(
+        &self,
+        path: &str,
+    ) -> Result<(String, Mesh, Vec<ReadNote>), String> {
         let limit = self.config.limits.max_file_bytes;
         let size = std::fs::metadata(path)
             .map_err(|e| format!("{path}: {e}"))?
@@ -184,17 +220,17 @@ impl AppState {
         let name = std::path::Path::new(path)
             .file_name()
             .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
-        let mesh = self.read_model(&bytes, &name)?;
-        Ok((name, mesh))
+        let (mesh, notes) = self.read_model_noted(&bytes, &name)?;
+        Ok((name, mesh, notes))
     }
 
     /// Loads a model from bytes. A model that cannot be read leaves the one that was loaded where it was and says why.
     pub fn load_model(&mut self, bytes: &[u8], name: &str) -> bool {
-        match self.read_model(bytes, name) {
-            Ok(mesh) => {
+        match self.read_model_noted(bytes, name) {
+            Ok((mesh, notes)) => {
                 self.model = Some(mesh);
                 self.model_name = name.to_string();
-                self.status = Status::Loaded(name.to_string());
+                self.set_loaded(name, notes);
                 true
             }
             Err(e) => {
@@ -202,6 +238,15 @@ impl AppState {
                 false
             }
         }
+    }
+
+    /// Says that a model was loaded: the notes of the reader are kept for the report and the first one is shown beside the name.
+    pub fn set_loaded(&mut self, name: &str, notes: Vec<ReadNote>) {
+        self.status = match notes.first() {
+            Some(note) => Status::Warned(name.to_string(), *note),
+            None => Status::Loaded(name.to_string()),
+        };
+        self.model_notes = notes;
     }
 
     /// Loads a model from a file. The size is checked before the file is read.
@@ -341,6 +386,9 @@ impl AppState {
         if let Some(p) = self.printer() {
             let msg = if p.fits(m) { Msg::FitsYes } else { Msg::FitsNo };
             out.push(msg.tr(lang).to_string());
+        }
+        for note in &self.model_notes {
+            out.push(note_text(*note, lang));
         }
         for i in m.validate(&self.config.limits).issues {
             match i {
@@ -591,6 +639,33 @@ mod tests {
         let bytes = write_mesh(&c, Format::Obj, "").unwrap();
         assert!(s.load_model(&bytes, "open.obj"));
         assert!(s.model_report().join("\n").contains("not watertight"));
+    }
+
+    #[test]
+    fn a_text_stl_with_no_endsolid_is_loaded_and_the_report_and_the_status_say_so() {
+        let text = "solid t\n facet normal 0 0 0\n  outer loop\n   vertex 0 0 0\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\n";
+        for lang in Lang::ALL {
+            let mut s = state();
+            s.lang = lang;
+            let note = Msg::ReadMissingEndsolid.tr(lang);
+            assert!(s.load_model(text.as_bytes(), "cut.stl"));
+            assert_eq!(s.model.as_ref().unwrap().triangles.len(), 1);
+            assert_eq!(s.model_notes, [ReadNote::MissingEndsolid]);
+            assert!(
+                s.model_report().iter().any(|l| l == note),
+                "{}",
+                lang.code()
+            );
+            let status = s.status.text(lang);
+            assert!(status.contains("cut.stl") && status.contains(note));
+            assert!(!s.status.is_problem());
+            // the next model starts clean
+            let whole = format!("{text}endsolid t\n");
+            assert!(s.load_model(whole.as_bytes(), "whole.stl"));
+            assert!(s.model_notes.is_empty());
+            assert!(!s.model_report().iter().any(|l| l == note));
+            assert_eq!(s.status, Status::Loaded("whole.stl".to_string()));
+        }
     }
 
     #[test]

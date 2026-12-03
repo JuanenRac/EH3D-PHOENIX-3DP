@@ -2257,6 +2257,41 @@ mod tests {
     }
 
     #[test]
+    fn info_tells_a_text_stl_with_no_endsolid_and_exits_with_0() {
+        let text = "solid t\n facet normal 0 0 0\n  outer loop\n   vertex 0 0 0\n   vertex 1 0 0\n   vertex 0 1 0\n  endloop\n endfacet\n";
+        let cut = tmp("cut_end.stl");
+        std::fs::write(&cut, text).unwrap();
+        let whole = tmp("whole_end.stl");
+        std::fs::write(&whole, format!("{text}endsolid t\n")).unwrap();
+        let r = run(&["info".to_string(), cut.clone()], None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(r.out.contains("Triangles: 1"), "{}", r.out);
+        assert!(
+            r.out
+                .contains("`endsolid` is missing: the file may be incomplete"),
+            "{}",
+            r.out
+        );
+        let es = run(
+            &[
+                "info".to_string(),
+                cut.clone(),
+                "--lang".to_string(),
+                "es".to_string(),
+            ],
+            None,
+        );
+        assert!(es
+            .out
+            .contains("falta `endsolid`: el fichero puede estar incompleto"));
+        let ok = run(&["info".to_string(), whole.clone()], None);
+        assert_eq!(ok.code, 0, "{}", ok.err);
+        assert!(!ok.out.contains("endsolid"), "{}", ok.out);
+        let _ = std::fs::remove_file(&cut);
+        let _ = std::fs::remove_file(&whole);
+    }
+
+    #[test]
     fn check_profile_by_id_and_by_file() {
         let r = run(&args("check-profile prusa-core-one"), None);
         assert_eq!(r.code, 0);
