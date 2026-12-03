@@ -1718,11 +1718,11 @@ fn gcode_report(
     if had_mark {
         out.push_str("warning: the file starts with a UTF-8 byte order mark, which was left out\n");
     }
-    let s = gcode_meta::summary(&text, &limits);
+    let s = gcode_meta::summary(text, &limits);
     for (k, v) in s.lines() {
         out.push_str(&format!("{k} = {v}\n"));
     }
-    let scan = gcode_meta::thumbnails(&text, &limits);
+    let scan = gcode_meta::thumbnails(text, &limits);
     for (i, t) in scan.thumbnails.iter().enumerate() {
         out.push_str(&report::thumbnail_line(
             i + 1,
