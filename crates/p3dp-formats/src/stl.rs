@@ -17,6 +17,7 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Mesh, FormatError> {
     }
     let head = &bytes[..bytes.len().min(512)];
     let looks_ascii = String::from_utf8_lossy(head)
+        .trim_start_matches('\u{feff}')
         .trim_start()
         .to_ascii_lowercase()
         .starts_with("solid");

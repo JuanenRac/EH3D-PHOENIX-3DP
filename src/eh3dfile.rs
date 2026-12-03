@@ -263,7 +263,9 @@ pub struct Review {
 /// volume, and lists the commands that act on the machine.
 pub fn review(name: &str, bytes: &[u8], printer: Option<&PrinterProfile>) -> Review {
     let text = String::from_utf8_lossy(bytes);
-    let heat = if bytes.contains(&0) {
+    // a program that holds a NUL byte (UTF-16 does) or is not UTF-8 is not judged: a limit read from garbled text would be a limit that was not checked
+    let is_text = !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok();
+    let heat = if !is_text {
         Heat::NotText
     } else if let Some((printer, limits)) =
         printer.and_then(|p| p.limits.map(|l| (p.id.clone(), l)))
@@ -275,7 +277,6 @@ pub fn review(name: &str, bytes: &[u8], printer: Option<&PrinterProfile>) -> Rev
     } else {
         Heat::NoPrinter
     };
-    let is_text = !bytes.contains(&0);
     let volume = match &heat {
         Heat::Checked { .. } => printer.map(|p| p.volume_mm),
         _ => None,

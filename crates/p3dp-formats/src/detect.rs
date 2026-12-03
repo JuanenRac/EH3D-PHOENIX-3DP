@@ -35,7 +35,8 @@ impl Format {
             return Some(Format::ThreeMf);
         }
         let head = String::from_utf8_lossy(&bytes[..bytes.len().min(256)]).to_ascii_lowercase();
-        let head = head.trim_start();
+        // a UTF-8 byte order mark in front of the text (an editor of Windows puts it there) does not hide the word
+        let head = head.trim_start_matches('\u{feff}').trim_start();
         if head.starts_with("solid") {
             return Some(Format::Stl);
         }
