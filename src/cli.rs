@@ -79,6 +79,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp check-profile ID [--gcode FILE]
   phoenix-3dp check-profile --file PROFILE [--gcode FILE]
   phoenix-3dp check-profile ID|--file PROFILE --set \"key=value;key=value\" [--save FILE] [--force]
+  phoenix-3dp mesh FILE [--max-range MM] [--max-step MM]
   phoenix-3dp convert IN OUT [--printer ID] [--force]
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
@@ -216,6 +217,7 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         "convert" => convert(rest, env_lang),
         "filaments" => filaments(rest, env_lang),
         "resins" => resins(rest, env_lang),
+        "mesh" => mesh_check(rest),
         "fit" => fit_job(rest, env_lang),
         "slice" => slice(rest, env_lang),
         "project"
@@ -495,6 +497,77 @@ fn filaments(args: &[String], env_lang: Option<&str>) -> Outcome {
 }
 
 /// The resins of the program; with a printer, only if it is a resin printer; with a volume, what a part of that volume takes.
+/// `mesh FILE`: the map of the bed in the text that Klipper saves or Marlin prints, with its figures and what goes past the limits (exit code 1).
+fn mesh_check(args: &[String]) -> Outcome {
+    let p = match parse(args, &["max-range", "max-step"], &[]) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    let [file] = p.positional.as_slice() else {
+        return Outcome::usage("mesh takes one file");
+    };
+    let mut limits = p3dp_gcode::MeshLimits::default();
+    for (name, slot) in [
+        ("max-range", &mut limits.max_range_mm),
+        ("max-step", &mut limits.max_step_mm),
+    ] {
+        if let Some(v) = p.flags.get(name) {
+            match v.parse::<f64>() {
+                Ok(x) if x.is_finite() && x >= 0.0 => *slot = x,
+                _ => {
+                    return Outcome::usage(&format!("--{name} takes a number of millimetres"));
+                }
+            }
+        }
+    }
+    let bytes = match read_limited(file, 8 << 20) {
+        Ok(b) => b,
+        Err(e) => return Outcome::fail(e),
+    };
+    let meshes = match p3dp_gcode::mesh::parse(&String::from_utf8_lossy(&bytes)) {
+        Ok(m) => m,
+        Err(e) => return Outcome::fail(format!("{file}: {e}")),
+    };
+    let mut out = String::new();
+    let mut problems = 0usize;
+    for m in &meshes {
+        let s = m.stats();
+        out.push_str(&format!(
+            "{file}: map {:?} ({}), {} rows by {} columns, {} points\n",
+            m.name,
+            match m.source {
+                p3dp_gcode::MeshSource::Klipper => "Klipper",
+                p3dp_gcode::MeshSource::Marlin => "Marlin",
+            },
+            s.rows,
+            s.columns,
+            s.points
+        ));
+        out.push_str(&format!(
+            "  lowest {:.3} mm, highest {:.3} mm, range {:.3} mm, mean {:.3} mm, deviation {:.3} mm\n",
+            s.min_mm, s.max_mm, s.range_mm, s.mean_mm, s.std_dev_mm
+        ));
+        out.push_str(&format!(
+            "  largest step between neighbours {:.3} mm at row {}, column {}\n",
+            s.max_step_mm, s.step_at.0, s.step_at.1
+        ));
+        for problem in m.judge(&limits) {
+            problems += 1;
+            out.push_str(&format!("  {problem}\n"));
+        }
+    }
+    out.push_str("read only: nothing was sent to a printer; the limits are of common sense, not figures of a maker\n");
+    Outcome {
+        code: i32::from(problems > 0),
+        out,
+        err: if problems > 0 {
+            format!("{problems} problem(s) with the bed\n")
+        } else {
+            String::new()
+        },
+    }
+}
+
 fn resins(args: &[String], env_lang: Option<&str>) -> Outcome {
     let p = match parse(args, &["kind", "printer", "part-ml", "config", "lang"], &[]) {
         Ok(p) => p,
@@ -3318,6 +3391,31 @@ mod tests {
             .code,
             2
         );
+    }
+
+    #[test]
+    fn the_map_of_the_bed_is_told_and_judged_by_the_command_mesh() {
+        let flat = "[bed_mesh default]\npoints =\n  0.01, 0.02, 0.01\n  0.00, 0.01, 0.02\n  0.01, 0.00, 0.01\n";
+        let path = tmp("m.cfg");
+        std::fs::write(&path, flat).unwrap();
+        let r = run(&args(&format!("mesh {path}")), None);
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(r.out.contains("3 rows by 3 columns") && r.out.contains("range 0.020 mm"));
+        // a limit that is tighter than the bed
+        let r = run(&args(&format!("mesh {path} --max-range 0.01")), None);
+        assert_eq!(r.code, 1, "{}", r.out);
+        assert!(r.out.contains("varies by"), "{}", r.out);
+        // a bad figure and a text that holds no map
+        assert_eq!(
+            run(&args(&format!("mesh {path} --max-step far")), None).code,
+            2
+        );
+        assert_eq!(run(&args("mesh"), None).code, 2);
+        std::fs::write(&path, "G28\n").unwrap();
+        let r = run(&args(&format!("mesh {path}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("no map of the bed"), "{}", r.err);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

@@ -91,6 +91,7 @@ fn the_readmes_show_only_commands_the_program_has() {
         "fit",
         "filaments",
         "resins",
+        "mesh",
         "project",
         "version",
         "gui",
