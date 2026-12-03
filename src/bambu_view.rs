@@ -75,11 +75,16 @@ pub enum W {
     HintCapturePath,
     NoMoreMessages,
     CaptureFailed,
+    FanHeatbreak,
+    LblStage,
+    LblNozzleType,
+    LblFirmware,
+    LblExternal,
 }
 
 impl W {
     /// Every word, in the order of the enum.
-    pub const ALL: [W; 61] = [
+    pub const ALL: [W; 66] = [
         W::TitleStatus,
         W::TitleTemps,
         W::TitleProgress,
@@ -141,6 +146,11 @@ impl W {
         W::HintCapturePath,
         W::NoMoreMessages,
         W::CaptureFailed,
+        W::FanHeatbreak,
+        W::LblStage,
+        W::LblNozzleType,
+        W::LblFirmware,
+        W::LblExternal,
     ];
 
     /// The number of `{}` the word has places for.
@@ -237,6 +247,11 @@ impl W {
             W::HintCapturePath => ["Path of a capture file", "Ruta de un archivo de captura", "Pfad einer Aufzeichnungsdatei", "Chemin d'un fichier de capture", "Percorso di un file di cattura", "記録ファイルのパス", "记录文件的路径", "Caminho de um ficheiro de captura"],
             W::NoMoreMessages => ["No more messages.", "No hay más mensajes.", "Keine weiteren Nachrichten.", "Plus aucun message.", "Nessun altro messaggio.", "これ以上メッセージはありません。", "没有更多消息。", "Não há mais mensagens."],
             W::CaptureFailed => ["The capture could not be read: {}", "No se pudo leer la captura: {}", "Die Aufzeichnung konnte nicht gelesen werden: {}", "La capture n'a pas pu être lue : {}", "Non è stato possibile leggere la cattura: {}", "記録を読み取れませんでした：{}", "无法读取记录：{}", "Não foi possível ler a captura: {}"],
+            W::FanHeatbreak => ["heat sink", "disipador", "Kühlkörper", "dissipateur", "dissipatore", "ヒートシンク", "散热器", "dissipador"],
+            W::LblStage => ["Stage code", "Código de fase", "Phasencode", "Code de phase", "Codice di fase", "段階コード", "阶段代码", "Código de fase"],
+            W::LblNozzleType => ["Nozzle type", "Tipo de boquilla", "Düsentyp", "Type de buse", "Tipo di ugello", "ノズルの種類", "喷嘴类型", "Tipo de bico"],
+            W::LblFirmware => ["Firmware", "Firmware", "Firmware", "Micrologiciel", "Firmware", "ファームウェア", "固件", "Firmware"],
+            W::LblExternal => ["External spool", "Bobina externa", "Externe Spule", "Bobine externe", "Bobina esterna", "外部スプール", "外挂料盘", "Bobina externa"],
         }
     }
 
@@ -450,6 +465,7 @@ fn status_lines(s: &BambuState, source: Option<Evidence>, lang: Lang) -> Vec<Lin
         (W::FanPart, s.part_fan_pct),
         (W::FanAux, s.aux_fan_pct),
         (W::FanChamber, s.chamber_fan_pct),
+        (W::FanHeatbreak, s.heatbreak_fan_pct),
     ]
     .into_iter()
     .filter_map(|(w, p)| p.map(|p| format!("{} {p} %", w.tr(lang))))
@@ -483,6 +499,19 @@ fn status_lines(s: &BambuState, source: Option<Evidence>, lang: Lang) -> Vec<Lin
             Tone::Normal,
         ));
     }
+    if let Some(code) = s.stage_code {
+        v.push(Line::new(
+            format!("{}: {code}", W::LblStage.tr(lang)),
+            Tone::Dim,
+        ));
+    }
+    for m in &s.modules {
+        let version = m.sw_ver.as_deref().unwrap_or(W::Unknown.tr(lang));
+        v.push(Line::new(
+            format!("{}: {} {version}", W::LblFirmware.tr(lang), m.name),
+            Tone::Dim,
+        ));
+    }
     v
 }
 
@@ -501,6 +530,12 @@ fn temperature_lines(s: &BambuState, lang: Lang) -> Vec<Line> {
         v.push(Line::new(
             fill(W::NozzleDiameter.tr(lang), &[&num(d)]),
             Tone::Normal,
+        ));
+    }
+    if let Some(kind) = &s.nozzle_type {
+        v.push(Line::new(
+            format!("{}: {kind}", W::LblNozzleType.tr(lang)),
+            Tone::Dim,
         ));
     }
     if v.is_empty() {
@@ -600,6 +635,19 @@ fn ams_lines(s: &BambuState, lang: Lang) -> Vec<Line> {
         }
         Some(ActiveTray::None) => v.push(Line::new(W::NoFilament.tr(lang).to_string(), Tone::Dim)),
         _ => {}
+    }
+    // a spool outside the AMS is shown only when the printer says what it is made of
+    if let Some(t) = &s.external_spool {
+        if let Some(material) = &t.material {
+            let mut parts = vec![material.clone()];
+            if let Some(c) = &t.color {
+                parts.push(format!("#{c}"));
+            }
+            v.push(Line::new(
+                format!("{}: {}", W::LblExternal.tr(lang), parts.join(", ")),
+                Tone::Normal,
+            ));
+        }
     }
     v
 }
@@ -827,8 +875,34 @@ mod tests {
             }
             assert_eq!(w.text8().0.len(), 8);
         }
-        // the list is the whole enum: the match of the texts has an arm for each of the 61 words
-        assert_eq!(W::ALL.len(), 61);
+        // the list is the whole enum: the match of the texts has an arm for each of the 66 words
+        assert_eq!(W::ALL.len(), 66);
+    }
+
+    #[test]
+    fn the_firmware_the_stage_and_the_external_spool_are_shown() {
+        let mut s = BambuState::new();
+        let limits = ReportLimits::default();
+        s.apply_text(
+            r#"{"print":{"stg_cur":2,"heatbreak_fan_speed":"15","nozzle_type":"brass","vt_tray":{"tray_type":"PETG","tray_color":"010203"}}}"#,
+            &limits,
+        )
+        .unwrap();
+        s.apply_text(
+            r#"{"info":{"command":"get_version","module":[{"name":"ota","sw_ver":"09.08"}]}}"#,
+            &limits,
+        )
+        .unwrap();
+        let text = render(&s, None, Lang::En, None);
+        for want in [
+            "Fans: heat sink 100 %",
+            "Stage code: 2",
+            "Firmware: ota 09.08",
+            "Nozzle type: brass",
+            "External spool: PETG, #010203",
+        ] {
+            assert!(text.contains(want), "{want} in {text}");
+        }
     }
 
     #[test]

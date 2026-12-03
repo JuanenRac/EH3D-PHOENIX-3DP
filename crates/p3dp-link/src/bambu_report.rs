@@ -3,17 +3,22 @@
 //!
 //! The shape of the `print` object of those messages is taken from the public description of the local protocol (the field names and what each means), not from the code of any
 //! other program: `gcode_state`, `nozzle_temper`, `nozzle_target_temper`, `bed_temper`, `bed_target_temper`, `chamber_temper`, `mc_percent`, `mc_remaining_time` (minutes),
-//! `layer_num`, `total_layer_num`, `subtask_name`, `spd_lvl`, the fan steps (`cooling_fan_speed`, `big_fan1_speed`, `big_fan2_speed`, 0 to 15), `wifi_signal` (like `-45dBm`),
-//! `lights_report`, `print_error`, `hms` (pairs `attr` and `code`) and the `ams` object (units, trays and `tray_now`). Several numbers come as text and are accepted both ways.
+//! `layer_num`, `total_layer_num`, `subtask_name`, `spd_lvl`, the fan steps (`cooling_fan_speed`, `big_fan1_speed`, `big_fan2_speed`, `heatbreak_fan_speed`, 0 to 15, never a
+//! percentage), `fan_gear` (the PWM of the fans packed in one number, a byte each), `wifi_signal` (like `-45dBm`), `lights_report`, `print_error`, `stg_cur`, `nozzle_type`,
+//! `hms` (pairs `attr` and `code`), the `ams` object (units, trays and `tray_now`) and `vt_tray` (the spool outside the AMS). The answer `info.get_version` gives the modules of the
+//! printer and their firmware; its serial numbers are never kept. Several numbers come as text and are accepted both ways.
 //!
 //! The reader is held to hard limits (the size of a message, the number of values, the depth, the length of a text, the units, trays and errors it keeps), never panics, gives every
 //! failure a stable code, ignores the fields it does not know (and counts them) and drops a value that is out of range or of the wrong kind (and says which one) instead of
-//! cutting it down. A message that cannot be read changes nothing. Nothing here has read a message of a real printer: the tests use messages written by hand.
+//! cutting it down. A message that cannot be read changes nothing. The tests use messages written by hand; their shape (keys and kinds) was compared with reports of one real printer.
 
 use crate::bambu::map_gcode_state;
 use crate::types::{Family, JobInfo, JobState, PrinterState, Temperature};
 use p3dp_core::json::{self, Value};
 use p3dp_core::machine::Zone;
+
+/// The most modules of the answer about the versions that are accepted.
+const MAX_MODULES: usize = 24;
 
 /// The hard limits of the reader of one message. Each default is conservative: a report of a printer with four AMS units is a few kilobytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,7 +128,9 @@ impl std::error::Error for ReportError {}
 pub enum MessageKind {
     /// A report with a `print` object: the state was updated with it.
     Status,
-    /// Another message of the printer (a reply, the versions, the system): nothing was updated.
+    /// The answer about the versions: the list of modules was updated.
+    Versions,
+    /// Another message of the printer (a reply, the system): nothing was updated.
     Other,
 }
 
@@ -292,6 +299,31 @@ impl Hms {
     }
 }
 
+/// The PWM of the fans as `fan_gear` packs them, 0 to 255 each: the part fan in the low byte, then the auxiliary and the chamber fan. Only the low byte was seen to move on a
+/// real printer; the order of the other two is the one of the public description.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FanPwm {
+    pub part: u8,
+    pub aux: u8,
+    pub chamber: u8,
+}
+
+impl FanPwm {
+    fn unpack(packed: u32) -> FanPwm {
+        let [part, aux, chamber, _] = packed.to_le_bytes();
+        FanPwm { part, aux, chamber }
+    }
+}
+
+/// One module of the printer as the answer about the versions names it. Its serial number is not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Module {
+    /// The name of the module, or its hardware code when the message gives no name.
+    pub name: String,
+    pub hw_ver: Option<String>,
+    pub sw_ver: Option<String>,
+}
+
 /// The state of one Bambu printer, built from the messages of its report. A field that no message has said is `None` (or empty), so a screen can tell «unknown» from «zero».
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct BambuState {
@@ -315,6 +347,18 @@ pub struct BambuState {
     pub part_fan_pct: Option<u8>,
     pub aux_fan_pct: Option<u8>,
     pub chamber_fan_pct: Option<u8>,
+    /// The fan of the heat sink of the nozzle.
+    pub heatbreak_fan_pct: Option<u8>,
+    /// The PWM of the fans, when `fan_gear` was said.
+    pub fan_pwm: Option<FanPwm>,
+    /// The number of the stage of the work (`stg_cur`); the program gives it no name.
+    pub stage_code: Option<i32>,
+    /// The kind of nozzle as the printer says it (`hardened_steel`...).
+    pub nozzle_type: Option<String>,
+    /// The spool outside the AMS (`vt_tray`).
+    pub external_spool: Option<Tray>,
+    /// The modules and their firmware, from the answer about the versions.
+    pub modules: Vec<Module>,
     /// The strength of the wifi in dBm (negative).
     pub wifi_dbm: Option<i32>,
     pub lights: Vec<Light>,
@@ -496,7 +540,7 @@ impl BambuState {
             return Err(ReportError::NotAnObject);
         };
         let Some(print) = message.get("print") else {
-            return Ok(ApplyOutcome::new(MessageKind::Other));
+            return Ok(self.apply_info(message));
         };
         let Value::Obj(members) = print else {
             return Err(ReportError::BadPrint);
@@ -511,6 +555,50 @@ impl BambuState {
         }
         self.reports += 1;
         Ok(out)
+    }
+
+    /// The answer to `info.get_version`. Any other message, or an answer with no module, changes nothing.
+    fn apply_info(&mut self, message: &Value) -> ApplyOutcome {
+        let other = ApplyOutcome::new(MessageKind::Other);
+        let Some(info) = message.get("info") else {
+            return other;
+        };
+        if info.get("command").and_then(Value::as_str) != Some("get_version") {
+            return other;
+        }
+        let Some(items) = info.get("module").and_then(Value::as_array) else {
+            return other;
+        };
+        if items.is_empty() {
+            return other;
+        }
+        let mut out = ApplyOutcome::new(MessageKind::Versions);
+        if items.len() > MAX_MODULES {
+            out.reject("info.module");
+            return out;
+        }
+        let mut modules = Vec::new();
+        for item in items {
+            let get = |key: &str| {
+                item.get(key)
+                    .and_then(|v| text(v, 32))
+                    .filter(|s| !s.is_empty())
+            };
+            let hw_ver = get("hw_ver");
+            match get("name").or_else(|| hw_ver.clone()) {
+                Some(name) => {
+                    modules.push(Module {
+                        name,
+                        hw_ver,
+                        sw_ver: get("sw_ver"),
+                    });
+                    out.applied += 1;
+                }
+                None => out.reject("info.module"),
+            }
+        }
+        self.modules = modules;
+        out
     }
 
     fn apply_field(&mut self, key: &str, v: &Value, limits: &ReportLimits) -> Field {
@@ -569,6 +657,29 @@ impl BambuState {
             "cooling_fan_speed" => set_fan(&mut self.part_fan_pct, v),
             "big_fan1_speed" => set_fan(&mut self.aux_fan_pct, v),
             "big_fan2_speed" => set_fan(&mut self.chamber_fan_pct, v),
+            "heatbreak_fan_speed" => set_fan(&mut self.heatbreak_fan_pct, v),
+            "fan_gear" => match whole(v, 0.0, f64::from(0x00FF_FFFF_u32)) {
+                Some(n) => {
+                    self.fan_pwm = Some(FanPwm::unpack(n as u32));
+                    true
+                }
+                None => false,
+            },
+            "stg_cur" => match ranged(v, -1.0, 1000.0).filter(|n| n.fract() == 0.0) {
+                Some(n) => {
+                    self.stage_code = Some(n as i32);
+                    true
+                }
+                None => false,
+            },
+            "nozzle_type" => match text(v, 32) {
+                Some(kind) => {
+                    self.nozzle_type = if kind.is_empty() { None } else { Some(kind) };
+                    true
+                }
+                None => false,
+            },
+            "vt_tray" => self.set_external(v),
             "wifi_signal" => match ranged(v, -127.0, 0.0) {
                 Some(n) => {
                     self.wifi_dbm = Some(n.round() as i32);
@@ -648,6 +759,14 @@ impl BambuState {
         // the entries that can be read are kept even when one of them cannot
         self.hms = list;
         whole_list
+    }
+
+    fn set_external(&mut self, v: &Value) -> bool {
+        if !matches!(v, Value::Obj(_)) {
+            return false;
+        }
+        let spool = self.external_spool.get_or_insert_with(|| empty_tray(254));
+        fill_tray(spool, v)
     }
 
     fn set_ams(&mut self, v: &Value, limits: &ReportLimits) -> bool {
@@ -808,18 +927,26 @@ fn set_tray(unit: &mut AmsUnit, tray: &Value, limits: &ReportLimits) -> bool {
     let at = match unit.trays.iter().position(|t| t.id == id) {
         Some(at) => at,
         None => {
-            unit.trays.push(Tray {
-                id,
-                material: None,
-                color: None,
-                remain_pct: None,
-                brand: None,
-            });
+            unit.trays.push(empty_tray(id));
             unit.trays.len() - 1
         }
     };
+    fill_tray(&mut unit.trays[at], tray)
+}
+
+fn empty_tray(id: u8) -> Tray {
+    Tray {
+        id,
+        material: None,
+        color: None,
+        remain_pct: None,
+        brand: None,
+    }
+}
+
+/// Reads what a message says of a spool into a tray; `false` when a value was dropped.
+fn fill_tray(t: &mut Tray, tray: &Value) -> bool {
     let mut ok = true;
-    let t = &mut unit.trays[at];
     if let Some(m) = tray.get("tray_type") {
         match text(m, 32) {
             Some(s) => t.material = if s.is_empty() { None } else { Some(s) },
@@ -1399,6 +1526,142 @@ mod tests {
             }
         }
         assert_eq!(s.reports, 2000);
+    }
+
+    /// Messages written by hand with the keys and the kinds a real printer sends; every value is made up.
+    const SHAPE_PRINT: &str = r#"{"print":{"command":"push_status","msg":0,"sequence_id":"7",
+        "gcode_state":"IDLE","nozzle_temper":25.5,"nozzle_target_temper":0,"bed_temper":24.25,
+        "cooling_fan_speed":"6","big_fan1_speed":"0","big_fan2_speed":"0","heatbreak_fan_speed":"15",
+        "fan_gear":102,"wifi_signal":"-51dBm","stg_cur":0,"stg":[],"print_error":0,"hms":[],
+        "nozzle_type":"hardened_steel","sdcard":true,"lights_report":[{"node":"chamber_light","mode":"on"}],
+        "ams":{"ams":[],"ams_exist_bits":"0","tray_exist_bits":"0","tray_now":"255","version":1},
+        "vt_tray":{"id":"254","tray_type":"PLA","tray_color":"112233FF","remain":0,"tray_sub_brands":"",
+            "tag_uid":"0000000000000000","k":0.02,"n":1}}}"#;
+
+    const SHAPE_VERSIONS: &str = r#"{"info":{"command":"get_version","sequence_id":"8","result":"success","reason":"",
+        "module":[{"name":"ota","hw_ver":"OTA","sw_ver":"01.00.00.00","loader_ver":"00.00.00.00","flag":0,"sn":"MADE-UP","visible":true},
+            {"hw_ver":"TH01","sw_ver":"00.00.01.00","flag":3},{"flag":0}]}}"#;
+
+    #[test]
+    fn the_shape_of_a_real_report_is_read_with_the_fans_in_steps_and_the_packed_pwm() {
+        let mut s = BambuState::new();
+        let out = apply(&mut s, SHAPE_PRINT);
+        assert_eq!(out.rejected_count, 0, "{:?}", out.rejected);
+        // command, msg, sequence_id, stg and sdcard are not part of the model
+        assert_eq!(out.ignored, 5);
+        assert_eq!(s.part_fan_pct, Some(40));
+        assert_eq!(s.heatbreak_fan_pct, Some(100));
+        assert_eq!(
+            s.fan_pwm,
+            Some(FanPwm {
+                part: 102,
+                aux: 0,
+                chamber: 0
+            })
+        );
+        assert_eq!(s.wifi_dbm, Some(-51));
+        assert_eq!(s.stage_code, Some(0));
+        assert_eq!(s.nozzle_type.as_deref(), Some("hardened_steel"));
+        assert_eq!(s.active_tray, Some(ActiveTray::None));
+        assert!(s.ams.is_empty());
+        let spool = s.external_spool.as_ref().unwrap();
+        assert_eq!(spool.material.as_deref(), Some("PLA"));
+        assert_eq!(spool.color.as_deref(), Some("112233FF"));
+        assert_eq!(spool.brand, None);
+        apply(&mut s, r#"{"print":{"fan_gear":197121,"stg_cur":-1}}"#);
+        assert_eq!(
+            s.fan_pwm,
+            Some(FanPwm {
+                part: 1,
+                aux: 2,
+                chamber: 3
+            })
+        );
+        assert_eq!(s.stage_code, Some(-1));
+        let out = apply(
+            &mut s,
+            r#"{"print":{"fan_gear":16777216,"stg_cur":1.5,"heatbreak_fan_speed":"16","vt_tray":[]}}"#,
+        );
+        assert_eq!(out.rejected_count, 4, "{:?}", out.rejected);
+    }
+
+    #[test]
+    fn the_versions_give_the_modules_and_never_a_serial_number() {
+        let mut s = BambuState::new();
+        let out = apply(&mut s, SHAPE_VERSIONS);
+        assert_eq!(out.kind, MessageKind::Versions);
+        assert_eq!((out.applied, out.rejected_count), (2, 1));
+        assert_eq!(s.modules.len(), 2);
+        assert_eq!(s.modules[0].name, "ota");
+        assert_eq!(s.modules[0].sw_ver.as_deref(), Some("01.00.00.00"));
+        assert_eq!(s.modules[1].name, "TH01");
+        assert!(!format!("{s:?}").contains("MADE-UP"));
+        assert_eq!(s.reports, 0);
+        let many = vec![r#"{"name":"m"}"#; MAX_MODULES + 1].join(",");
+        let out = apply(
+            &mut s,
+            &format!(r#"{{"info":{{"command":"get_version","module":[{many}]}}}}"#),
+        );
+        assert_eq!(out.rejected, ["info.module"]);
+        assert_eq!(s.modules.len(), 2);
+    }
+
+    /// Walks the `.json` files of the private folder, at most three folders deep.
+    fn private_captures(dir: &std::path::Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() && depth < 3 {
+                private_captures(&path, depth + 1, out);
+            } else if path.extension().is_some_and(|e| e == "json") {
+                out.push(path);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "necesita EH3D_CORPUS"]
+    fn the_private_captures_are_read_and_only_counts_and_a_short_hash_are_shown() {
+        use crate::bambu_feed::{CaptureLimits, CaptureTransport, ReportTransport};
+        let Some(root) = std::env::var_os("EH3D_CORPUS") else {
+            println!("SALTADO: EH3D_CORPUS no definido");
+            return;
+        };
+        let mut files = Vec::new();
+        private_captures(std::path::Path::new(&root), 0, &mut files);
+        for path in files {
+            let Ok(content) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            if !content.contains("\"print\"") && !content.contains("\"get_version\"") {
+                continue;
+            }
+            let Ok(mut capture) = CaptureTransport::from_text(&content, &CaptureLimits::default())
+            else {
+                continue;
+            };
+            // FNV-1a of the content: tells two files apart without naming either
+            let hash = content.bytes().fold(0x811C_9DC5_u32, |h, b| {
+                (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+            });
+            let mut s = BambuState::new();
+            let (mut read, mut failed, mut unknown, mut dropped) = (0, 0, 0, 0);
+            while let Ok(Some(bytes)) = capture.next_message() {
+                match s.apply_bytes(&bytes, &limits()) {
+                    Ok(out) => {
+                        read += 1;
+                        unknown += out.ignored;
+                        dropped += out.rejected_count;
+                    }
+                    Err(_) => failed += 1,
+                }
+            }
+            println!(
+                "{hash:08x}: read {read}, failed {failed}, unknown {unknown}, dropped {dropped}"
+            );
+        }
     }
 
     #[test]
