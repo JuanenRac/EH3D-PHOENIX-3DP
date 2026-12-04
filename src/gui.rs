@@ -30,7 +30,11 @@ use eh3d_attachpanel::{AttachPanel, Program};
 use eh3d_dock::about::Phoenix;
 use eh3d_dock::core::AboutInfo;
 use eh3d_dock::gui::{primary_button, program_mark, Dock};
+use eh3d_dock::icons::Icon;
 use eh3d_dock::menu::{Chosen, DockAction, MenuBar, StdAction};
+use eh3d_dock::style;
+use eh3d_dock::texts::{tr as dock_word, DockText};
+use eh3d_dock::tokens::ThemeMode;
 use eh3d_printers::Level;
 use eh3d_view::server_gui;
 use p3dp_core::Mesh;
@@ -781,23 +785,6 @@ impl App {
 
     // ---- small pieces
 
-    fn draw_glyph(&self, ui: &mut egui::Ui, tab: Tab, active: bool) {
-        let size = 16.0;
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
-        let painter = ui.painter_at(rect);
-        let at = |p: [f32; 2]| Pos2::new(rect.min.x + p[0] * size, rect.min.y + p[1] * size);
-        let c = if active {
-            self.look.accent
-        } else {
-            self.look.dim
-        };
-        for line in look::glyph(tab) {
-            for w in line.windows(2) {
-                painter.line_segment([at(w[0]), at(w[1])], Stroke::new(1.2, col(c)));
-            }
-        }
-    }
-
     /// A band of text on the accent colour, wrapped to the width there is.
     fn banner(&self, ui: &mut egui::Ui, text: &str) {
         let width = ui.available_width();
@@ -839,23 +826,43 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
-        egui::Panel::top("top").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                program_mark(ui, &panels::header_brand(), 26.0);
-                ui.label(
-                    egui::RichText::new("EH3D-PHOENIX-3DP")
-                        .strong()
-                        .size(17.0)
-                        .color(col(self.look.accent)),
-                );
-                ui.separator();
-                for tab in Tab::ALL {
-                    let active = self.state.tab == tab;
-                    self.draw_glyph(ui, tab, active);
-                    if ui.selectable_label(active, tab.msg().tr(lang)).clicked() {
-                        self.state.tab = tab;
-                    }
+        style::tool_bar(ui, "top", |ui| {
+            program_mark(ui, &panels::header_brand(), 24.0);
+            ui.label(
+                egui::RichText::new("EH3D-PHOENIX-3DP")
+                    .strong()
+                    .size(15.0)
+                    .color(col(self.look.accent)),
+            );
+            style::tool_separator(ui);
+            let words = server_ui::view_lang(lang);
+            let ctx = ui.ctx().clone();
+            for (icon, text, action) in [
+                (Icon::New, DockText::New, StdAction::New),
+                (Icon::Open, DockText::Open, StdAction::Open),
+                (Icon::Save, DockText::Save, StdAction::Save),
+            ] {
+                if style::tool_button(ui, icon, dock_word(words, text), false, true) {
+                    self.run_cmd(Cmd::Std(action), &ctx);
                 }
+            }
+            let export = Msg::ExportGcode.tr(lang);
+            if style::tool_button(ui, Icon::Export, export, false, self.preview.plan.is_some()) {
+                self.run_cmd(Cmd::ExportGcode, &ctx);
+            }
+            style::tool_separator(ui);
+            for tab in Tab::ALL {
+                let icon = match tab {
+                    Tab::Prepare => Icon::Cube,
+                    Tab::Preview => Icon::Layers,
+                    Tab::Device => Icon::Printer,
+                    Tab::Project => Icon::Folder,
+                };
+                let on = self.state.tab == tab;
+                if style::tool_button_labelled(ui, icon, tab.msg().tr(lang), on, true) {
+                    self.state.tab = tab;
+                }
+            }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     egui::ComboBox::from_id_salt("language")
                         .selected_text(self.state.lang.native_name())
@@ -870,10 +877,10 @@ impl App {
                         Theme::Light => Msg::ThemeLight,
                     };
                     let label = format!("{}: {}", Msg::ThemeName.tr(lang), theme_name.tr(lang));
-                    if ui.button(label).clicked() {
+                    if style::tool_button(ui, Icon::Theme, &label, false, true) {
                         self.set_theme(theme.toggled());
                     }
-                    if ui.button("?").clicked() {
+                    if style::tool_button(ui, Icon::Help, Msg::HelpTitle.tr(lang), false, true) {
                         self.show_help = !self.show_help;
                     }
                     self.server.refresh();
@@ -897,26 +904,23 @@ impl App {
                         }
                     }
                 });
-            });
         });
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
-        egui::Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let text = self.state.status.text(lang);
-                let color = if self.state.status.is_problem() {
-                    self.look.danger
-                } else {
-                    self.look.good
-                };
-                ui.label(egui::RichText::new(text).color(col(color)));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        egui::RichText::new(Msg::SimulatorOnly.tr(lang)).color(col(self.look.dim)),
-                    );
-                });
+        style::status_bar(ui, "status", |ui| {
+            let text = self.state.status.text(lang);
+            let color = if self.state.status.is_problem() {
+                self.look.danger
+            } else {
+                self.look.good
+            };
+            ui.label(egui::RichText::new(text).color(col(color)));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    egui::RichText::new(Msg::SimulatorOnly.tr(lang)).color(col(self.look.dim)),
+                );
             });
         });
     }
@@ -1426,6 +1430,7 @@ impl App {
         let c = &mut self.preview.config;
         egui::Grid::new("process_grid")
             .num_columns(2)
+            .spacing(egui::vec2(10.0, 6.0))
             .show(ui, |ui| {
                 ui.label(Msg::PanelLayers.tr(lang));
                 ui.add(
@@ -1445,8 +1450,7 @@ impl App {
                         .suffix(" %"),
                 );
                 ui.end_row();
-            });
-        let patterns = [
+                let patterns = [
             (InfillPattern::Rectilinear, Msg::PatternRectilinear),
             (InfillPattern::Grid, Msg::PatternGrid),
             (InfillPattern::Gyroid, Msg::PatternGyroid),
@@ -1455,6 +1459,7 @@ impl App {
             .iter()
             .find(|(p, _)| *p == c.infill_pattern)
             .map_or("", |(_, m)| m.tr(lang));
+        ui.label("");
         egui::ComboBox::from_id_salt("pattern")
             .selected_text(shown)
             .show_ui(ui, |ui| {
@@ -1462,7 +1467,7 @@ impl App {
                     ui.selectable_value(&mut c.infill_pattern, p, m.tr(lang));
                 }
             });
-        ui.horizontal(|ui| {
+        ui.end_row();
             ui.label(Msg::PanelSupports.tr(lang));
             let names = [
                 (Supports::Off, Msg::SupportsOff),
@@ -1480,8 +1485,7 @@ impl App {
                         ui.selectable_value(&mut c.supports, p, m.tr(lang));
                     }
                 });
-        });
-        ui.horizontal(|ui| {
+        ui.end_row();
             ui.label(Msg::PanelSeam.tr(lang));
             let seams = [
                 (Seam::Nearest, Msg::SeamNearest),
@@ -1500,7 +1504,8 @@ impl App {
                         ui.selectable_value(&mut c.seam, p, m.tr(lang));
                     }
                 });
-        });
+        ui.end_row();
+        ui.label("");
         let mut with_adhesion = c.adhesion != Adhesion::None;
         if ui
             .checkbox(&mut with_adhesion, Msg::KindAdhesion.tr(lang))
@@ -1512,6 +1517,8 @@ impl App {
                 Adhesion::None
             };
         }
+                ui.end_row();
+            });
         for (label, text) in [
             (Msg::LblStartGcode, &mut self.start_text),
             (Msg::LblEndGcode, &mut self.end_text),
@@ -1844,7 +1851,6 @@ impl App {
         let lang = self.lang();
         let volume = self.volume();
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(Msg::PanelObjects.tr(lang)).strong());
             ui.label(
                 egui::RichText::new(fill(
                     Msg::PartsCount.tr(lang),
@@ -1897,7 +1903,16 @@ impl App {
             });
         ui.separator();
         if self.studio.plate.selected_object().is_none() {
-            ui.label(egui::RichText::new(Msg::NothingSelected.tr(lang)).color(col(self.look.dim)));
+            if style::empty_state(
+                ui,
+                Phoenix::Printer3d,
+                Icon::Cube,
+                Msg::NothingSelected.tr(lang),
+                Msg::OpenModelHint.tr(lang),
+                self.studio.plate.is_empty().then(|| Msg::LoadDemo.tr(lang)),
+            ) {
+                self.load_demo();
+            }
             return;
         }
         ui.checkbox(&mut self.keep_ratio, Msg::KeepProportions.tr(lang));
@@ -1905,8 +1920,8 @@ impl App {
         let axes = ["X", "Y", "Z"];
         let mut edited = false;
         if let Some(o) = self.studio.plate.selected_mut() {
-            ui.label(egui::RichText::new(Msg::ObjectPlacement.tr(lang)).strong());
-            ui.horizontal(|ui| {
+            style::section(ui, Msg::ObjectPlacement.tr(lang));
+            ui.horizontal_wrapped(|ui| {
                 for (k, name) in axes.iter().take(2).enumerate() {
                     ui.label(*name);
                     edited |= ui
@@ -1919,8 +1934,8 @@ impl App {
                         .changed();
                 }
             });
-            ui.label(egui::RichText::new(Msg::ObjectRotation.tr(lang)).strong());
-            ui.horizontal(|ui| {
+            style::section(ui, Msg::ObjectRotation.tr(lang));
+            ui.horizontal_wrapped(|ui| {
                 for (k, name) in axes.iter().enumerate() {
                     ui.label(*name);
                     edited |= ui
@@ -1933,9 +1948,9 @@ impl App {
                         .changed();
                 }
             });
-            ui.label(egui::RichText::new(Msg::SizeMm.tr(lang)).strong());
+            style::section(ui, Msg::SizeMm.tr(lang));
             let size = o.size_mm().unwrap_or([0.0; 3]);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for (k, name) in axes.iter().enumerate() {
                     ui.label(*name);
                     let mut v = size[k];
@@ -1953,7 +1968,7 @@ impl App {
                     }
                 }
             });
-            ui.label(egui::RichText::new(Msg::ObjectScale.tr(lang)).strong());
+            style::section(ui, Msg::ObjectScale.tr(lang));
             let mut percent = o.scale[0] * 100.0;
             if ui
                 .add(
@@ -1973,16 +1988,17 @@ impl App {
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            if ui.button(Msg::AutoOrient.tr(lang)).clicked() {
+            let orient = Msg::AutoOrient.tr(lang);
+            if style::tool_button(ui, Icon::Orient, orient, false, true) {
                 self.studio.auto_orient_selected();
             }
-            if ui.button(Msg::Duplicate.tr(lang)).clicked() {
+            if style::tool_button(ui, Icon::Duplicate, Msg::Duplicate.tr(lang), false, true) {
                 self.studio.duplicate_selected(volume, &self.state.config);
             }
-            if ui.button(Msg::Remove.tr(lang)).clicked() {
+            if style::tool_button(ui, Icon::Delete, Msg::Remove.tr(lang), false, true) {
                 self.studio.remove_selected();
             }
-            if ui.button(Msg::ResetObject.tr(lang)).clicked() {
+            if style::tool_button(ui, Icon::Reset, Msg::ResetObject.tr(lang), false, true) {
                 if let Some(o) = self.studio.plate.selected_mut() {
                     o.reset();
                 }
@@ -2875,16 +2891,11 @@ impl App {
             return;
         }
         self.visuals_theme = Some(theme);
-        let p = self.look;
-        let mut v = match theme {
-            Theme::Dark => egui::Visuals::dark(),
-            Theme::Light => egui::Visuals::light(),
+        let mode = match theme {
+            Theme::Dark => ThemeMode::Dark,
+            Theme::Light => ThemeMode::Light,
         };
-        v.panel_fill = col(p.background);
-        v.window_fill = col(p.panel);
-        v.override_text_color = Some(col(p.text));
-        // the selection and the links take the colour of the program from the frame of the window
-        ctx.set_visuals(v);
+        style::apply(ctx, Phoenix::Printer3d, mode);
     }
 }
 

@@ -16,7 +16,7 @@ concurrency:
 
 env:
   # The tag of the sibling repository the window is built against.
-  COMMON_REF: "v0.3.7"
+  COMMON_REF: "tmp-check/feat/ui-style"
 
 jobs:
   pictures:
