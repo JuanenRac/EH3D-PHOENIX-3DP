@@ -863,47 +863,47 @@ impl App {
                     self.state.tab = tab;
                 }
             }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    egui::ComboBox::from_id_salt("language")
-                        .selected_text(self.state.lang.native_name())
-                        .show_ui(ui, |ui| {
-                            for l in Lang::ALL {
-                                ui.selectable_value(&mut self.state.lang, l, l.native_name());
-                            }
-                        });
-                    let theme = self.state.config.theme;
-                    let theme_name = match theme {
-                        Theme::Dark => Msg::ThemeDark,
-                        Theme::Light => Msg::ThemeLight,
-                    };
-                    let label = format!("{}: {}", Msg::ThemeName.tr(lang), theme_name.tr(lang));
-                    if style::tool_button(ui, Icon::Theme, &label, false, true) {
-                        self.set_theme(theme.toggled());
-                    }
-                    if style::tool_button(ui, Icon::Help, Msg::HelpTitle.tr(lang), false, true) {
-                        self.show_help = !self.show_help;
-                    }
-                    self.server.refresh();
-                    let badge = self.server.panel.badge();
-                    server_gui::link_badge(ui, badge, server_ui::view_lang(lang));
-                    if self.server.has_server() {
-                        let ink = col(look::readable_on(
-                            self.look.danger,
-                            [255, 255, 255],
-                            self.look.background,
-                        ));
-                        let stop = egui::Button::new(
-                            egui::RichText::new(Msg::EmergencyStop.tr(lang))
-                                .strong()
-                                .color(ink),
-                        )
-                        .fill(col(self.look.danger));
-                        // there is no question in front of it
-                        if ui.add(stop).clicked() {
-                            self.emergency_stop();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                egui::ComboBox::from_id_salt("language")
+                    .selected_text(self.state.lang.native_name())
+                    .show_ui(ui, |ui| {
+                        for l in Lang::ALL {
+                            ui.selectable_value(&mut self.state.lang, l, l.native_name());
                         }
+                    });
+                let theme = self.state.config.theme;
+                let theme_name = match theme {
+                    Theme::Dark => Msg::ThemeDark,
+                    Theme::Light => Msg::ThemeLight,
+                };
+                let label = format!("{}: {}", Msg::ThemeName.tr(lang), theme_name.tr(lang));
+                if style::tool_button(ui, Icon::Theme, &label, false, true) {
+                    self.set_theme(theme.toggled());
+                }
+                if style::tool_button(ui, Icon::Help, Msg::HelpTitle.tr(lang), false, true) {
+                    self.show_help = !self.show_help;
+                }
+                self.server.refresh();
+                let badge = self.server.panel.badge();
+                server_gui::link_badge(ui, badge, server_ui::view_lang(lang));
+                if self.server.has_server() {
+                    let ink = col(look::readable_on(
+                        self.look.danger,
+                        [255, 255, 255],
+                        self.look.background,
+                    ));
+                    let stop = egui::Button::new(
+                        egui::RichText::new(Msg::EmergencyStop.tr(lang))
+                            .strong()
+                            .color(ink),
+                    )
+                    .fill(col(self.look.danger));
+                    // there is no question in front of it
+                    if ui.add(stop).clicked() {
+                        self.emergency_stop();
                     }
-                });
+                }
+            });
         });
     }
 
@@ -1451,72 +1451,72 @@ impl App {
                 );
                 ui.end_row();
                 let patterns = [
-            (InfillPattern::Rectilinear, Msg::PatternRectilinear),
-            (InfillPattern::Grid, Msg::PatternGrid),
-            (InfillPattern::Gyroid, Msg::PatternGyroid),
-        ];
-        let shown = patterns
-            .iter()
-            .find(|(p, _)| *p == c.infill_pattern)
-            .map_or("", |(_, m)| m.tr(lang));
-        ui.label("");
-        egui::ComboBox::from_id_salt("pattern")
-            .selected_text(shown)
-            .show_ui(ui, |ui| {
-                for (p, m) in patterns {
-                    ui.selectable_value(&mut c.infill_pattern, p, m.tr(lang));
+                    (InfillPattern::Rectilinear, Msg::PatternRectilinear),
+                    (InfillPattern::Grid, Msg::PatternGrid),
+                    (InfillPattern::Gyroid, Msg::PatternGyroid),
+                ];
+                let shown = patterns
+                    .iter()
+                    .find(|(p, _)| *p == c.infill_pattern)
+                    .map_or("", |(_, m)| m.tr(lang));
+                ui.label("");
+                egui::ComboBox::from_id_salt("pattern")
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        for (p, m) in patterns {
+                            ui.selectable_value(&mut c.infill_pattern, p, m.tr(lang));
+                        }
+                    });
+                ui.end_row();
+                ui.label(Msg::PanelSupports.tr(lang));
+                let names = [
+                    (Supports::Off, Msg::SupportsOff),
+                    (Supports::BuildPlate, Msg::SupportsBed),
+                    (Supports::Everywhere, Msg::SupportsEverywhere),
+                ];
+                let shown = names
+                    .iter()
+                    .find(|(p, _)| *p == c.supports)
+                    .map_or("", |(_, m)| m.tr(lang));
+                egui::ComboBox::from_id_salt("supports")
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        for (p, m) in names {
+                            ui.selectable_value(&mut c.supports, p, m.tr(lang));
+                        }
+                    });
+                ui.end_row();
+                ui.label(Msg::PanelSeam.tr(lang));
+                let seams = [
+                    (Seam::Nearest, Msg::SeamNearest),
+                    (Seam::Aligned, Msg::SeamAligned),
+                    (Seam::Rear, Msg::SeamRear),
+                    (Seam::Corner, Msg::SeamCorner),
+                ];
+                let shown = seams
+                    .iter()
+                    .find(|(p, _)| *p == c.seam)
+                    .map_or("", |(_, m)| m.tr(lang));
+                egui::ComboBox::from_id_salt("seam")
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        for (p, m) in seams {
+                            ui.selectable_value(&mut c.seam, p, m.tr(lang));
+                        }
+                    });
+                ui.end_row();
+                ui.label("");
+                let mut with_adhesion = c.adhesion != Adhesion::None;
+                if ui
+                    .checkbox(&mut with_adhesion, Msg::KindAdhesion.tr(lang))
+                    .changed()
+                {
+                    c.adhesion = if with_adhesion {
+                        Adhesion::Brim
+                    } else {
+                        Adhesion::None
+                    };
                 }
-            });
-        ui.end_row();
-            ui.label(Msg::PanelSupports.tr(lang));
-            let names = [
-                (Supports::Off, Msg::SupportsOff),
-                (Supports::BuildPlate, Msg::SupportsBed),
-                (Supports::Everywhere, Msg::SupportsEverywhere),
-            ];
-            let shown = names
-                .iter()
-                .find(|(p, _)| *p == c.supports)
-                .map_or("", |(_, m)| m.tr(lang));
-            egui::ComboBox::from_id_salt("supports")
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    for (p, m) in names {
-                        ui.selectable_value(&mut c.supports, p, m.tr(lang));
-                    }
-                });
-        ui.end_row();
-            ui.label(Msg::PanelSeam.tr(lang));
-            let seams = [
-                (Seam::Nearest, Msg::SeamNearest),
-                (Seam::Aligned, Msg::SeamAligned),
-                (Seam::Rear, Msg::SeamRear),
-                (Seam::Corner, Msg::SeamCorner),
-            ];
-            let shown = seams
-                .iter()
-                .find(|(p, _)| *p == c.seam)
-                .map_or("", |(_, m)| m.tr(lang));
-            egui::ComboBox::from_id_salt("seam")
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    for (p, m) in seams {
-                        ui.selectable_value(&mut c.seam, p, m.tr(lang));
-                    }
-                });
-        ui.end_row();
-        ui.label("");
-        let mut with_adhesion = c.adhesion != Adhesion::None;
-        if ui
-            .checkbox(&mut with_adhesion, Msg::KindAdhesion.tr(lang))
-            .changed()
-        {
-            c.adhesion = if with_adhesion {
-                Adhesion::Brim
-            } else {
-                Adhesion::None
-            };
-        }
                 ui.end_row();
             });
         for (label, text) in [
