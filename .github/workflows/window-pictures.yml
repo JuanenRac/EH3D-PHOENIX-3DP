@@ -16,7 +16,7 @@ concurrency:
 
 env:
   # The tag of the sibling repository the window is built against.
-  COMMON_REF: "v0.3.7"
+  COMMON_REF: "v0.4.4"
 
 jobs:
   pictures:
@@ -52,6 +52,9 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1920x1080x24" python -I tools/make_screenshots.py target/release/phoenix-3dp --suite-tool ../EH3D-COMMON/target/release/eh3d-project --out window-pictures
           cargo run --release --example workspace_pictures -- --out window-pictures/layouts
+          # one picture of the light look, to see that both read
+          printf 'theme = light\n' > "$RUNNER_TEMP/light.cfg"
+          xvfb-run -a -s "-screen 0 1920x1080x24" target/release/phoenix-3dp gui --shot window-pictures/light.png --window prepare --demo --lang en --size 1360x860 --wait 12 "$RUNNER_TEMP/light.cfg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: window-pictures
