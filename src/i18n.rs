@@ -398,10 +398,11 @@ pub enum Msg {
     ProjectProgramFilamentBad,
     ProjectProgramPauses,
     ReadMissingEndsolid,
+    ResinNotTested,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 324] = [
+    pub const ALL: [Msg; 325] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -726,6 +727,7 @@ impl Msg {
         Msg::ProjectProgramFilamentBad,
         Msg::ProjectProgramPauses,
         Msg::ReadMissingEndsolid,
+        Msg::ResinNotTested,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1064,6 +1066,7 @@ impl Msg {
             Msg::ProjectProgramFilamentBad => ["{} lines push or pull an absurd length of filament", "{} líneas empujan o recogen una longitud absurda de filamento", "{} Zeilen schieben oder ziehen eine absurde Länge Filament", "{} lignes poussent ou retirent une longueur de filament absurde", "{} righe spingono o ritraggono una lunghezza assurda di filamento", "{} 行が非常識な長さのフィラメントを送り出す、または引き戻しています", "有 {} 行推出或回抽的耗材长度不合理", "{} linhas empurram ou recolhem um comprimento absurdo de filamento"],
             Msg::ProjectProgramPauses => ["{} lines stop the print and wait for a person (change of filament or pause)", "{} líneas detienen la impresión y esperan a una persona (cambio de filamento o pausa)", "{} Zeilen halten den Druck an und warten auf eine Person (Filamentwechsel oder Pause)", "{} lignes arrêtent l'impression et attendent une personne (changement de filament ou pause)", "{} righe fermano la stampa e attendono una persona (cambio di filamento o pausa)", "{} 行が印刷を止めて人を待ちます（フィラメント交換または一時停止）", "有 {} 行会停止打印并等待人工操作（更换耗材或暂停）", "{} linhas param a impressão e esperam por uma pessoa (troca de filamento ou pausa)"],
             Msg::ReadMissingEndsolid => ["`endsolid` is missing: the file may be incomplete", "falta `endsolid`: el fichero puede estar incompleto", "`endsolid` fehlt: die Datei ist möglicherweise unvollständig", "`endsolid` est absent : le fichier est peut-être incomplet", "manca `endsolid`: il file potrebbe essere incompleto", "`endsolid` がありません。ファイルが不完全な可能性があります", "缺少 `endsolid`：文件可能不完整", "falta `endsolid`: o ficheiro pode estar incompleto"],
+            Msg::ResinNotTested => ["NOT TESTED: version 3 of .ctb has not been checked against real files; do not trust these figures", "SIN COMPROBAR: la versión 3 de .ctb no se ha comprobado con ficheros reales; no se fíe de estas cifras", "NICHT GEPRÜFT: Version 3 von .ctb wurde nicht mit echten Dateien geprüft; verlassen Sie sich nicht auf diese Werte", "NON VÉRIFIÉ : la version 3 de .ctb n'a pas été vérifiée avec de vrais fichiers ; ne vous fiez pas à ces valeurs", "NON VERIFICATO: la versione 3 di .ctb non è stata verificata con file reali; non si fidi di questi valori", "未検証：.ctb のバージョン 3 は実際のファイルで確認していません。これらの数値を信用しないでください", "未经验证：.ctb 版本 3 尚未用真实文件核对，请勿信赖这些数值", "NÃO COMPROVADO: a versão 3 de .ctb não foi comprovada com ficheiros reais; não confie nestes valores"],
         }
     }
 
@@ -1284,7 +1287,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 324);
+        assert_eq!(Msg::ALL.len(), 325);
     }
 
     #[test]

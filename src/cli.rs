@@ -120,7 +120,8 @@ volume takes. `check-profile --set` edits a copy of a profile (a limit past the 
 objects, plates and settings of a 3MF project saved by another program, the header and thumbnails of a binary G-code file, the figures and thumbnails in the comments of a plain
 G-code file, or the header of an open package of resin layers (.sl1) with an estimate of its time; all of it read only. The binary files of resin printers are read from the public
 descriptions of their formats with hard limits: .goo, .cbddlp and .ctb of version 2 give their header (the resolution, the size of a pixel, the layers, the exposures, the lift, the
-time and the resin the file says) after the runs of every layer were counted and the checksum or the cipher that the description documents was applied; .ctb of the versions 3, 4 and 5,
+time and the resin the file says) after the runs of every layer were counted and the checksum or the cipher that the description documents was applied. A .ctb of version 3 with no
+key is read the same way and marked NOT TESTED on real files (one with a key is refused); .ctb of the versions 4 and 5,
 .photon, .pwmx, .phz, .fdg and .lys are refused with exit code 1 and the words `unsupported format (version)` or `unsupported format (type)`.
 `bambu-state` shows the state of a Bambu Lab printer as the five panels of the window do (status, temperatures, progress, AMS and errors), read only, from a capture of the messages of its
 report (a JSON array of messages, an object with `messages`, one message or one message in each line) or, with --simulate, from a printer made up by --seed (1) and --steps (20, from 1 to 1000);
@@ -2166,9 +2167,9 @@ fn resin_report(file: &str, bytes: &[u8], p: &Parsed, limits: &p3dp_core::Limits
     Outcome::ok(out)
 }
 
-/// The header of a binary file of resin layers (`.goo`, `.cbddlp` and `.ctb` of version 2): what it says about the job and what was checked in its layers. A file of another version or
+/// The header of a binary file of resin layers (`.goo`, `.cbddlp` and `.ctb` of version 2, and a `.ctb` of version 3 without a key, with a warning): what it says about the job and what was checked in its layers. A file of another version or
 /// type is refused with exit code 1 and says which of the two it is.
-fn resin_file_report(file: &str, bytes: &[u8], limits: &p3dp_core::Limits) -> Outcome {
+fn resin_file_report(file: &str, bytes: &[u8], limits: &p3dp_core::Limits, lang: Lang) -> Outcome {
     let info = match resin_file::read_named(file, bytes, limits) {
         Ok(i) => i,
         Err(e) => {
@@ -2192,6 +2193,9 @@ fn resin_file_report(file: &str, bytes: &[u8], limits: &p3dp_core::Limits) -> Ou
             format!(", printer {:?}", info.printer)
         }
     );
+    if info.untested() {
+        out.push_str(&format!("warning: {}\n", Msg::ResinNotTested.tr(lang)));
+    }
     if let (Some((x, y, z)), Some((px, py))) = (info.platform_mm, info.pixel_size_um()) {
         out.push_str(&format!(
             "platform {x:.2} by {y:.2} by {z:.2} mm, a pixel of {px:.1} by {py:.1} micrometres, the part is {:.2} mm high\n",
@@ -2305,7 +2309,7 @@ fn project(args: &[String], env_lang: Option<&str>) -> Outcome {
         return gcode_report(file, &bytes, &state.config, state.lang, &thumb);
     }
     if resin_file::sniff(&bytes).is_some() || resin_file::is_resin_name(file) {
-        return resin_file_report(file, &bytes, &state.config.limits);
+        return resin_file_report(file, &bytes, &state.config.limits, state.lang);
     }
     if resin::OPEN_EXTENSIONS.contains(&ext.as_str())
         || resin::CLOSED_EXTENSIONS.contains(&ext.as_str())
@@ -3285,12 +3289,24 @@ mod tests {
             "{}",
             r.out
         );
-        // a version that is not read says so, and keeps the exit code of a refusal
+        assert!(!r.out.contains("NOT TESTED"), "{}", r.out);
+        // version 3 without a key is read with its warning, in the language asked for
         std::fs::write(&path, small_ctb(3)).unwrap();
+        let r = run(&args(&format!("project {path} --lang en")), None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(
+            r.out.contains("(version 3)") && r.out.contains("warning: NOT TESTED"),
+            "{}",
+            r.out
+        );
+        let r = run(&args(&format!("project {path} --lang es")), None);
+        assert!(r.out.contains("warning: SIN COMPROBAR"), "{}", r.out);
+        // a version that is not read says so, and keeps the exit code of a refusal
+        std::fs::write(&path, small_ctb(4)).unwrap();
         let r = run(&args(&format!("project {path}")), None);
         assert_eq!(r.code, 1);
         assert!(
-            r.err.contains("unsupported format (version)") && r.err.contains("version 3"),
+            r.err.contains("unsupported format (version)") && r.err.contains("version 4"),
             "{}",
             r.err
         );

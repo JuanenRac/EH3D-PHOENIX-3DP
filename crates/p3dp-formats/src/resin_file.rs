@@ -1,4 +1,4 @@
-//! The binary files of resin (mSLA) printers that this program reads, from the public descriptions of their formats and with hard limits: `.goo`, `.cbddlp` and `.ctb` of version 2.
+//! The binary files of resin (mSLA) printers that this program reads, from the public descriptions of their formats and with hard limits: `.goo`, `.cbddlp` and `.ctb` of version 2, and a `.ctb` of version 3 without a key (NOT TESTED on real files).
 //!
 //! Only the header and the table of layers are read, and the run-length coding of every layer is walked (counted, never drawn) to check that it covers the layer exactly. Nothing is rendered.
 //! What a reader holds to:
@@ -10,9 +10,12 @@
 //! * the 8-bit checksum of the layers of `.goo` and the XOR cipher of `.ctb` that the public descriptions document are applied, and a layer that does not add up is refused;
 //! * a damaged file is a `FormatError`, never a panic, and the walk takes a time proportional to the size of the file.
 //!
-//! Everything else is refused with a reason that says whether the version or the type is the problem: `.ctb` of versions 3 and up (the layer data of the samples of version 3 does not follow the
-//! description of version 2, and nothing public documents it), `.cbddlp` of another version, `.photon`, `.pwmx`, `.phz`, `.fdg`, `.lys` and the rest of the closed formats. The header of a file that is
-//! refused is still recognised, to say what it is.
+//! A `.ctb` of version 3 has no public description of its own. One whose header has no key is read with the layout of version 2 and is marked as not tested ([`ResinFile::untested`]):
+//! nothing in it has been checked against a real file, and it is accepted only when the runs of every layer cover exactly the pixels of a layer. A version 3 with a key is refused, because
+//! nothing public says how version 3 ciphers its layers, and a version 3 whose layers do not add up is refused as of a version that is not read.
+//!
+//! Everything else is refused with a reason that says whether the version or the type is the problem: `.ctb` of versions 4 and up, `.cbddlp` of another version, `.photon`, `.pwmx`, `.phz`,
+//! `.fdg`, `.lys` and the rest of the closed formats. The header of a file that is refused is still recognised, to say what it is.
 
 use crate::error::FormatError;
 use p3dp_core::Limits;
@@ -56,7 +59,7 @@ pub enum ResinFormat {
     Goo,
     /// `.cbddlp`, version 2: bilevel layers, one run in a byte, repeated once for each level of antialiasing.
     Cbddlp,
-    /// `.ctb`, version 2: layers of 7 bits a pixel, with the run length of 1 to 4 bytes and the XOR cipher.
+    /// `.ctb`, version 2 (and version 3 without a key, not tested): layers of 7 bits a pixel, with the run length of 1 to 4 bytes and the XOR cipher.
     Ctb,
 }
 
@@ -88,7 +91,7 @@ pub struct ResinLayer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResinFile {
     pub format: ResinFormat,
-    /// The version the file says it has (`V3.0` in a `.goo`, `2` in the others).
+    /// The version the file says it has (`V3.0` in a `.goo`, `2` in the others, `3` in a `.ctb` of version 3).
     pub version: String,
     /// The pixels of a layer along X and Y.
     pub resolution: (u32, u32),
@@ -123,6 +126,11 @@ pub struct ResinFile {
 }
 
 impl ResinFile {
+    /// Whether the file is of a kind that has NOT been checked against real files and has no public description of its own: a `.ctb` of version 3. What it says is not to be trusted.
+    pub fn untested(&self) -> bool {
+        self.format == ResinFormat::Ctb && self.version == "3"
+    }
+
     /// The size of a pixel in micrometres along X and Y, when the platform and the resolution say it.
     pub fn pixel_size_um(&self) -> Option<(f64, f64)> {
         let (x, y, _) = self.platform_mm?;
@@ -704,9 +712,17 @@ fn read_chitubox(bytes: &[u8], format: ResinFormat) -> Result<ResinFile, FormatE
         return Err(bad("the header is cut short"));
     }
     let version = le_u32(bytes, 4);
-    if version != 2 {
+    // version 3 of `.ctb` has no public description: it is tried with the layout of version 2 and never with a key
+    let untested = format == ResinFormat::Ctb && version == 3;
+    if version != 2 && !untested {
         return Err(wrong_version(format!(
-            "{version} of the .{name} format{}; only version 2 is read, because it is the one that a public description covers",
+            "{version} of the .{name} format{}; it is not read: the public description covers version 2",
+            describe(bytes)
+        )));
+    }
+    if untested && le_u32(bytes, 0x64) != 0 {
+        return Err(wrong_version(format!(
+            "3 of the .ctb format with a key{}; it is not read: nothing public says how version 3 ciphers its layers",
             describe(bytes)
         )));
     }
@@ -804,6 +820,9 @@ fn read_chitubox(bytes: &[u8], format: ResinFormat) -> Result<ResinFile, FormatE
             walk(format, coded, pixels)
         };
         walked.map_err(|e| match e {
+            FormatError::Malformed { reason, .. } if untested => wrong_version(format!(
+                "3 of the .ctb format; {what}: {reason}: the file is damaged or does not follow the description of version 2, and it is not read"
+            )),
             FormatError::Malformed { reason, .. } => bad(format!("{what}: {reason}")),
             other => other,
         })?;
@@ -1377,11 +1396,62 @@ mod tests {
         }
     }
 
+    // ---- ctb version 3, from files made here: no real file has been tried --------------------------
+
+    fn version_3(key: u32, layers: Vec<Vec<u8>>) -> Vec<u8> {
+        chitubox(&Parts {
+            magic: CTB_MAGIC,
+            version: 3,
+            levels: 1,
+            key,
+            layers,
+        })
+    }
+
+    #[test]
+    fn a_ctb_version_3_without_a_key_is_read_marked_untested_and_otherwise_refused() {
+        let info = read(&version_3(0, vec![rle7_layer(), rle7_layer()]), &limits()).unwrap();
+        assert_eq!(
+            (info.format, info.version.as_str()),
+            (ResinFormat::Ctb, "3")
+        );
+        assert!(info.untested() && !info.encrypted);
+        assert_eq!((info.layer_count, info.layers_checked), (2, 2));
+        let two = read(&plain(CTB_MAGIC, vec![rle7_layer()]), &limits()).unwrap();
+        assert!(!two.untested());
+        // with a key: refused, even when the cipher of version 2 would open it
+        let e = read(&version_3(0x1234_5678, vec![rle7_layer()]), &limits()).unwrap_err();
+        assert_eq!(refusal_kind(&e), Some("version"), "{e}");
+        assert!(e.to_string().contains("with a key"), "{e}");
+        // layers that do not add up are a refusal of the version, and name the layer
+        let e = read(&version_3(0, vec![rle7_layer(), vec![0x7F]]), &limits()).unwrap_err();
+        assert_eq!(refusal_kind(&e), Some("version"), "{e}");
+        assert!(e.to_string().contains("layer 2"), "{e}");
+    }
+
+    #[test]
+    fn a_damaged_ctb_version_3_is_an_error_never_a_panic() {
+        let file = version_3(0, vec![rle7_layer(), rle7_layer()]);
+        for n in 0..file.len() {
+            assert!(read(&file[..n], &limits()).is_err(), "{n}");
+        }
+        // every word of the file replaced by hostile numbers: read or refused, and nothing else
+        for at in (0..file.len() - 3).step_by(2) {
+            for lie in [0u32, 1, 0x7FFF_FFFF, 0x8000_0000, u32::MAX] {
+                let mut broken = file.clone();
+                put_u32(&mut broken, at, lie);
+                if let Ok(info) = read(&broken, &limits()) {
+                    assert!(info.layers.len() <= MAX_LAYERS, "{at} {lie}");
+                }
+            }
+        }
+    }
+
     // ---- what is refused -------------------------------------------------------------------------
 
     #[test]
     fn the_versions_and_types_that_are_not_read_are_refused_with_a_stable_kind() {
-        for version in [0u32, 1, 3, 4, 5, 99] {
+        for version in [0u32, 1, 4, 5, 99] {
             for magic in [CTB_MAGIC, CBDDLP_MAGIC] {
                 let mut file = plain(magic, vec![rle7_layer()]);
                 put_u32(&mut file, 4, version);
@@ -1390,10 +1460,17 @@ mod tests {
                 assert!(e.to_string().contains(&format!("version {version}")), "{e}");
             }
         }
+        // version 3 is of `.ctb` only
+        let mut cb3 = plain(CBDDLP_MAGIC, vec![rle1_layer()]);
+        put_u32(&mut cb3, 4, 3);
+        assert_eq!(
+            refusal_kind(&read(&cb3, &limits()).unwrap_err()),
+            Some("version")
+        );
         // the header of a version that is refused still says what the file is
-        let mut v3 = plain(CTB_MAGIC, vec![rle7_layer()]);
-        put_u32(&mut v3, 4, 3);
-        let e = read(&v3, &limits()).unwrap_err().to_string();
+        let mut v4 = plain(CTB_MAGIC, vec![rle7_layer()]);
+        put_u32(&mut v4, 4, 4);
+        let e = read(&v4, &limits()).unwrap_err().to_string();
         assert!(e.contains("8 by 4 pixels, 1 layer(s)"), "{e}");
         // a type with no public description
         let anycubic = [b"ANYCUBIC".as_slice(), &[0u8; 100]].concat();
