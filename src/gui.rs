@@ -1812,9 +1812,6 @@ impl App {
             }
         }
         ui.separator();
-        self.held_section(ui);
-        ui.separator();
-        ui.label(egui::RichText::new(Msg::SimulatorOnly.tr(lang)).color(col(self.look.dim)));
         ui.label(
             egui::RichText::new(Msg::Safety.tr(lang))
                 .small()
@@ -1921,49 +1918,48 @@ impl App {
         let mut edited = false;
         if let Some(o) = self.studio.plate.selected_mut() {
             style::section(ui, Msg::ObjectPlacement.tr(lang));
-            ui.horizontal_wrapped(|ui| {
+            style::form(ui, "object_placement", |ui| {
                 for (k, name) in axes.iter().take(2).enumerate() {
-                    ui.label(*name);
-                    edited |= ui
-                        .add(
+                    edited |= style::field(ui, name, |ui| {
+                        ui.add(
                             egui::DragValue::new(&mut o.pos[k])
                                 .speed(0.5)
                                 .range(-1000.0..=1000.0)
                                 .suffix(" mm"),
                         )
-                        .changed();
+                        .changed()
+                    });
                 }
             });
             style::section(ui, Msg::ObjectRotation.tr(lang));
-            ui.horizontal_wrapped(|ui| {
+            style::form(ui, "object_rotation", |ui| {
                 for (k, name) in axes.iter().enumerate() {
-                    ui.label(*name);
-                    edited |= ui
-                        .add(
+                    edited |= style::field(ui, name, |ui| {
+                        ui.add(
                             egui::DragValue::new(&mut o.rot_deg[k])
                                 .speed(1.0)
                                 .range(-360.0..=360.0)
                                 .suffix(" deg"),
                         )
-                        .changed();
+                        .changed()
+                    });
                 }
             });
             style::section(ui, Msg::SizeMm.tr(lang));
             let size = o.size_mm().unwrap_or([0.0; 3]);
-            ui.horizontal_wrapped(|ui| {
+            style::form(ui, "object_size", |ui| {
                 for (k, name) in axes.iter().enumerate() {
-                    ui.label(*name);
                     let mut v = size[k];
-                    if ui
-                        .add(
+                    let changed = style::field(ui, name, |ui| {
+                        ui.add(
                             egui::DragValue::new(&mut v)
                                 .speed(0.5)
                                 .range(0.1..=5000.0)
                                 .suffix(" mm"),
                         )
                         .changed()
-                        && o.set_size_mm(k, v, keep)
-                    {
+                    });
+                    if changed && o.set_size_mm(k, v, keep) {
                         edited = true;
                     }
                 }
