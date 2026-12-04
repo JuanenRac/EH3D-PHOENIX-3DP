@@ -1,4 +1,4 @@
-//! The binary files of resin (mSLA) printers that this program reads, from the public descriptions of their formats and with hard limits: `.goo`, `.cbddlp` and `.ctb` of version 2, and a `.ctb` of version 3 without a key (NOT TESTED on real files).
+//! The binary files of resin (mSLA) printers that this program reads, from the public descriptions of their formats and with hard limits: `.goo`, `.cbddlp` of version 2 and `.ctb` of versions 2 and 3 (version 3 NOT TESTED on real files).
 //!
 //! Only the header and the table of layers are read, and the run-length coding of every layer is walked (counted, never drawn) to check that it covers the layer exactly. Nothing is rendered.
 //! What a reader holds to:
@@ -10,9 +10,9 @@
 //! * the 8-bit checksum of the layers of `.goo` and the XOR cipher of `.ctb` that the public descriptions document are applied, and a layer that does not add up is refused;
 //! * a damaged file is a `FormatError`, never a panic, and the walk takes a time proportional to the size of the file.
 //!
-//! A `.ctb` of version 3 has no public description of its own. One whose header has no key is read with the layout of version 2 and is marked as not tested ([`ResinFile::untested`]):
-//! nothing in it has been checked against a real file, and it is accepted only when the runs of every layer cover exactly the pixels of a layer. A version 3 with a key is refused, because
-//! nothing public says how version 3 ciphers its layers, and a version 3 whose layers do not add up is refused as of a version that is not read.
+//! A `.ctb` of version 3 has the header, the table of layers and the cipher of version 2, and puts a block of settings of each layer just before its coded image, whose length is in the record of the
+//! layer. That layout and the constants of the cipher are the ones of the project uv3dp (MIT licence, see the `THIRD_PARTY_NOTICES` file of this crate). The block is only checked to be inside the
+//! file and after the header: nothing is read from it. No file of a real slicer or printer has been tried, so version 3 is marked as not tested ([`ResinFile::untested`]).
 //!
 //! Everything else is refused with a reason that says whether the version or the type is the problem: `.ctb` of versions 4 and up, `.cbddlp` of another version, `.photon`, `.pwmx`, `.phz`,
 //! `.fdg`, `.lys` and the rest of the closed formats. The header of a file that is refused is still recognised, to say what it is.
@@ -35,6 +35,9 @@ const HEADER_BYTES: usize = 0x70;
 const TABLE_RECORD: usize = 36;
 const PREVIEW_RECORD: usize = 16;
 const EXT_CONFIG_MIN: usize = 0x2C;
+/// The shortest and the longest block of settings that a `.ctb` of version 3 may put before the coded image of a layer.
+const LAYER_BLOCK_MIN: usize = 0x54;
+const LAYER_BLOCK_MAX: usize = 4_096;
 
 const GOO_MAGIC: [u8; 8] = [0x07, 0x00, 0x00, 0x00, 0x44, 0x4C, 0x50, 0x00];
 const GOO_SMALL_PREVIEW: usize = 2 * 116 * 116;
@@ -59,7 +62,7 @@ pub enum ResinFormat {
     Goo,
     /// `.cbddlp`, version 2: bilevel layers, one run in a byte, repeated once for each level of antialiasing.
     Cbddlp,
-    /// `.ctb`, version 2 (and version 3 without a key, not tested): layers of 7 bits a pixel, with the run length of 1 to 4 bytes and the XOR cipher.
+    /// `.ctb`, version 2 (and version 3, not tested): layers of 7 bits a pixel, with the run length of 1 to 4 bytes and the XOR cipher.
     Ctb,
 }
 
@@ -126,7 +129,7 @@ pub struct ResinFile {
 }
 
 impl ResinFile {
-    /// Whether the file is of a kind that has NOT been checked against real files and has no public description of its own: a `.ctb` of version 3. What it says is not to be trusted.
+    /// Whether the file is of a kind that has NOT been checked against real files: a `.ctb` of version 3. What it says is not to be trusted.
     pub fn untested(&self) -> bool {
         self.format == ResinFormat::Ctb && self.version == "3"
     }
@@ -577,7 +580,7 @@ fn read_goo(bytes: &[u8]) -> Result<ResinFile, FormatError> {
 
 /// The XOR cipher of the layers of a `.ctb`: a key and the index of the layer give a stream of 32-bit words that are XORed with the data; the same call ciphers and deciphers.
 pub fn xor_cipher(data: &[u8], key: u32, index: u32) -> Vec<u8> {
-    let step = key.wrapping_mul(0x2D83_CDAC).wrapping_add(0xD8A8_3424);
+    let step = key.wrapping_mul(0x2D83_CDAC).wrapping_add(0xD8A8_3423);
     let mut word = index
         .wrapping_mul(0x1E15_30CD)
         .wrapping_add(0xEC3D_47CD)
@@ -706,23 +709,36 @@ fn check_preview(bytes: &[u8], at: u32, which: &str) -> Result<(), FormatError> 
     Ok(())
 }
 
+/// The block of settings that version 3 of `.ctb` puts just before the coded image of a layer: none, or one of a plausible length that is between the header and the image.
+fn check_layer_block(data_at: usize, size: u32, what: &str) -> Result<(), FormatError> {
+    if size == 0 {
+        return Ok(());
+    }
+    let size = size as usize;
+    if !(LAYER_BLOCK_MIN..=LAYER_BLOCK_MAX).contains(&size) {
+        return Err(bad(format!(
+            "{what}: its block of settings is {size} bytes, outside {LAYER_BLOCK_MIN} to {LAYER_BLOCK_MAX}"
+        )));
+    }
+    match data_at.checked_sub(size) {
+        Some(at) if at >= HEADER_BYTES => Ok(()),
+        _ => Err(bad(format!(
+            "{what}: its block of settings does not fit between the header and the coded image"
+        ))),
+    }
+}
+
 fn read_chitubox(bytes: &[u8], format: ResinFormat) -> Result<ResinFile, FormatError> {
     let name = format.name();
     if bytes.len() < HEADER_BYTES {
         return Err(bad("the header is cut short"));
     }
     let version = le_u32(bytes, 4);
-    // version 3 of `.ctb` has no public description: it is tried with the layout of version 2 and never with a key
-    let untested = format == ResinFormat::Ctb && version == 3;
-    if version != 2 && !untested {
+    // version 3 is of `.ctb` only
+    let version_3 = format == ResinFormat::Ctb && version == 3;
+    if version != 2 && !version_3 {
         return Err(wrong_version(format!(
-            "{version} of the .{name} format{}; it is not read: the public description covers version 2",
-            describe(bytes)
-        )));
-    }
-    if untested && le_u32(bytes, 0x64) != 0 {
-        return Err(wrong_version(format!(
-            "3 of the .ctb format with a key{}; it is not read: nothing public says how version 3 ciphers its layers",
+            "{version} of the .{name} format{}; it is not read: what is read is version 2, and version 3 of .ctb",
             describe(bytes)
         )));
     }
@@ -811,7 +827,11 @@ fn read_chitubox(bytes: &[u8], format: ResinFormat) -> Result<ResinFile, FormatE
                 "{what}: the coded images are together longer than the file"
             )));
         }
-        let coded = region(bytes, le_u32(record, 12) as usize, len, &what)?;
+        let coded_at = le_u32(record, 12) as usize;
+        let coded = region(bytes, coded_at, len, &what)?;
+        if version_3 {
+            check_layer_block(coded_at, le_u32(record, 24), &what)?;
+        }
         // the index that the cipher takes is the one of the entry in the table
         let walked = if key != 0 {
             let plain = xor_cipher(coded, key, index as u32);
@@ -820,9 +840,6 @@ fn read_chitubox(bytes: &[u8], format: ResinFormat) -> Result<ResinFile, FormatE
             walk(format, coded, pixels)
         };
         walked.map_err(|e| match e {
-            FormatError::Malformed { reason, .. } if untested => wrong_version(format!(
-                "3 of the .ctb format; {what}: {reason}: the file is damaged or does not follow the description of version 2, and it is not read"
-            )),
             FormatError::Malformed { reason, .. } => bad(format!("{what}: {reason}")),
             other => other,
         })?;
@@ -1125,6 +1142,11 @@ mod tests {
 
     /// A file of the family of ChiTuBox: the header, the extension record, the table and the coded images, with no preview.
     fn chitubox(parts: &Parts) -> Vec<u8> {
+        chitubox_with_blocks(parts, 0)
+    }
+
+    /// The same file with a block of `block` bytes before the coded image of every layer, as version 3 of `.ctb` has.
+    fn chitubox_with_blocks(parts: &Parts, block: usize) -> Vec<u8> {
         let entries = parts.layers.len();
         let count = entries / parts.levels.max(1) as usize;
         let table_at = HEADER_BYTES + 60;
@@ -1161,6 +1183,9 @@ mod tests {
                 layer.clone()
             };
             let record = table_at + i * TABLE_RECORD;
+            b.resize(at + block, 0);
+            at += block;
+            put_u32(&mut b, record + 24, block as u32);
             put_f32(&mut b, record, 0.05 * ((i % count) + 1) as f32);
             put_f32(&mut b, record + 4, 2.0);
             put_f32(&mut b, record + 8, 1.5);
@@ -1281,12 +1306,12 @@ mod tests {
             assert_ne!(once, data);
             assert_eq!(xor_cipher(&once, key, index), data);
         }
-        // the words of the stream differ by the step: c = key * 0x2D83CDAC + 0xD8A83424
+        // the words of the stream differ by the step: c = key * 0x2D83CDAC + 0xD8A83423
         let zeros = [0u8; 12];
         let stream = xor_cipher(&zeros, 3, 5);
         let word =
             |i: usize| u32::from_le_bytes([stream[i], stream[i + 1], stream[i + 2], stream[i + 3]]);
-        let step = 3u32.wrapping_mul(0x2D83_CDAC).wrapping_add(0xD8A8_3424);
+        let step = 3u32.wrapping_mul(0x2D83_CDAC).wrapping_add(0xD8A8_3423);
         assert_eq!(word(4).wrapping_sub(word(0)), step);
         assert_eq!(word(8).wrapping_sub(word(4)), step);
         let first = 5u32
@@ -1297,6 +1322,13 @@ mod tests {
         // a cut in the middle of a word keeps the bytes it has
         assert_eq!(xor_cipher(&zeros[..6], 3, 5), stream[..6].to_vec());
         assert!(xor_cipher(&[], 3, 5).is_empty());
+        // the known values of the test of the key stream of uv3dp (MIT): seed 0xDCBE9950, layer 20
+        let known = xor_cipher(&[0u8; 8], 0xDCBE_9950, 20);
+        assert_eq!(known[..4], 0xA2BB_7353u32.to_le_bytes());
+        assert_eq!(
+            known[4..],
+            0xA2BB_7353u32.wrapping_add(0x4D6C_45E3).to_le_bytes()
+        );
     }
 
     #[test]
@@ -1399,41 +1431,56 @@ mod tests {
     // ---- ctb version 3, from files made here: no real file has been tried --------------------------
 
     fn version_3(key: u32, layers: Vec<Vec<u8>>) -> Vec<u8> {
-        chitubox(&Parts {
-            magic: CTB_MAGIC,
-            version: 3,
-            levels: 1,
-            key,
-            layers,
-        })
+        chitubox_with_blocks(
+            &Parts {
+                magic: CTB_MAGIC,
+                version: 3,
+                levels: 1,
+                key,
+                layers,
+            },
+            LAYER_BLOCK_MIN,
+        )
     }
 
     #[test]
-    fn a_ctb_version_3_without_a_key_is_read_marked_untested_and_otherwise_refused() {
-        let info = read(&version_3(0, vec![rle7_layer(), rle7_layer()]), &limits()).unwrap();
-        assert_eq!(
-            (info.format, info.version.as_str()),
-            (ResinFormat::Ctb, "3")
-        );
-        assert!(info.untested() && !info.encrypted);
-        assert_eq!((info.layer_count, info.layers_checked), (2, 2));
+    fn a_ctb_version_3_is_read_plain_and_ciphered_and_marked_untested() {
+        for key in [0u32, 0x1234_5678] {
+            let file = version_3(key, vec![rle7_layer(), rle7_layer()]);
+            let info = read(&file, &limits()).unwrap();
+            assert_eq!(
+                (info.format, info.version.as_str()),
+                (ResinFormat::Ctb, "3")
+            );
+            assert!(info.untested());
+            assert_eq!(info.encrypted, key != 0);
+            assert_eq!((info.layer_count, info.layers_checked), (2, 2));
+        }
         let two = read(&plain(CTB_MAGIC, vec![rle7_layer()]), &limits()).unwrap();
         assert!(!two.untested());
-        // with a key: refused, even when the cipher of version 2 would open it
-        let e = read(&version_3(0x1234_5678, vec![rle7_layer()]), &limits()).unwrap_err();
-        assert_eq!(refusal_kind(&e), Some("version"), "{e}");
-        assert!(e.to_string().contains("with a key"), "{e}");
-        // layers that do not add up are a refusal of the version, and name the layer
-        let e = read(&version_3(0, vec![rle7_layer(), vec![0x7F]]), &limits()).unwrap_err();
-        assert_eq!(refusal_kind(&e), Some("version"), "{e}");
+        // a wrong key does not give a layer
+        let mut wrong = version_3(0x1234_5678, vec![rle7_layer()]);
+        put_u32(&mut wrong, 0x64, 0x1234_5679);
+        assert!(read(&wrong, &limits()).is_err());
+        // layers that do not add up are damage, and name the layer
+        let e = read(&version_3(7, vec![rle7_layer(), vec![0x7F]]), &limits()).unwrap_err();
+        assert_eq!(refusal_kind(&e), None, "{e}");
         assert!(e.to_string().contains("layer 2"), "{e}");
     }
 
     #[test]
     fn a_damaged_ctb_version_3_is_an_error_never_a_panic() {
-        let file = version_3(0, vec![rle7_layer(), rle7_layer()]);
+        let file = version_3(0x1234_5678, vec![rle7_layer(), rle7_layer()]);
         for n in 0..file.len() {
             assert!(read(&file[..n], &limits()).is_err(), "{n}");
+        }
+        // the length of the block of settings of a layer: too short, too long, or longer than what is before the image
+        let size_at = HEADER_BYTES + 60 + 24;
+        for lie in [1u32, 0x53, 1_000, 4_097, u32::MAX] {
+            let mut broken = file.clone();
+            put_u32(&mut broken, size_at, lie);
+            let e = read(&broken, &limits()).unwrap_err().to_string();
+            assert!(e.contains("block of settings"), "{lie}: {e}");
         }
         // every word of the file replaced by hostile numbers: read or refused, and nothing else
         for at in (0..file.len() - 3).step_by(2) {

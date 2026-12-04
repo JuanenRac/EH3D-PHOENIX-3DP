@@ -120,8 +120,8 @@ volume takes. `check-profile --set` edits a copy of a profile (a limit past the 
 objects, plates and settings of a 3MF project saved by another program, the header and thumbnails of a binary G-code file, the figures and thumbnails in the comments of a plain
 G-code file, or the header of an open package of resin layers (.sl1) with an estimate of its time; all of it read only. The binary files of resin printers are read from the public
 descriptions of their formats with hard limits: .goo, .cbddlp and .ctb of version 2 give their header (the resolution, the size of a pixel, the layers, the exposures, the lift, the
-time and the resin the file says) after the runs of every layer were counted and the checksum or the cipher that the description documents was applied. A .ctb of version 3 with no
-key is read the same way and marked NOT TESTED on real files (one with a key is refused); .ctb of the versions 4 and 5,
+time and the resin the file says) after the runs of every layer were counted and the checksum or the cipher that the description documents was applied. A .ctb of version 3, with or
+without a key, is read the same way and marked NOT TESTED on real files; .ctb of the versions 4 and 5,
 .photon, .pwmx, .phz, .fdg and .lys are refused with exit code 1 and the words `unsupported format (version)` or `unsupported format (type)`.
 `bambu-state` shows the state of a Bambu Lab printer as the five panels of the window do (status, temperatures, progress, AMS and errors), read only, from a capture of the messages of its
 report (a JSON array of messages, an object with `messages`, one message or one message in each line) or, with --simulate, from a printer made up by --seed (1) and --steps (20, from 1 to 1000);
@@ -2167,7 +2167,7 @@ fn resin_report(file: &str, bytes: &[u8], p: &Parsed, limits: &p3dp_core::Limits
     Outcome::ok(out)
 }
 
-/// The header of a binary file of resin layers (`.goo`, `.cbddlp` and `.ctb` of version 2, and a `.ctb` of version 3 without a key, with a warning): what it says about the job and what was checked in its layers. A file of another version or
+/// The header of a binary file of resin layers (`.goo`, `.cbddlp` and `.ctb` of version 2, and a `.ctb` of version 3, with a warning): what it says about the job and what was checked in its layers. A file of another version or
 /// type is refused with exit code 1 and says which of the two it is.
 fn resin_file_report(file: &str, bytes: &[u8], limits: &p3dp_core::Limits, lang: Lang) -> Outcome {
     let info = match resin_file::read_named(file, bytes, limits) {
@@ -3290,7 +3290,7 @@ mod tests {
             r.out
         );
         assert!(!r.out.contains("NOT TESTED"), "{}", r.out);
-        // version 3 without a key is read with its warning, in the language asked for
+        // version 3 is read with its warning, in the language asked for
         std::fs::write(&path, small_ctb(3)).unwrap();
         let r = run(&args(&format!("project {path} --lang en")), None);
         assert_eq!(r.code, 0, "{}", r.err);
