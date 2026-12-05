@@ -43,8 +43,8 @@ impl Crc32 {
     pub(crate) fn update(&mut self, data: &[u8]) {
         let t = &TABLES;
         let mut crc = self.0;
-        let mut eights = data.chunks_exact(8);
-        for e in &mut eights {
+        let (eights, rest) = data.as_chunks::<8>();
+        for e in eights {
             let low = crc ^ u32::from_le_bytes([e[0], e[1], e[2], e[3]]);
             crc = t[7][(low & 0xFF) as usize]
                 ^ t[6][((low >> 8) & 0xFF) as usize]
@@ -55,7 +55,7 @@ impl Crc32 {
                 ^ t[1][usize::from(e[6])]
                 ^ t[0][usize::from(e[7])];
         }
-        for &b in eights.remainder() {
+        for &b in rest {
             crc = t[0][((crc ^ u32::from(b)) & 0xFF) as usize] ^ (crc >> 8);
         }
         self.0 = crc;
