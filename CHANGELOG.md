@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **Tests over folders of samples:** the time allowed to read a sample grows with its size, so a very large project is not taken for a loop.
 - **The cipher of the layers of `.ctb` was wrong by one:** a constant of the key stream was off, so a file ciphered by another program could not be read; it now gives the known values of the key stream of uv3dp.
 - **Narrow panels are not cut:** the placement, rotation and size of the selected part have one value in each row, and the console no longer repeats what the print settings and the status bar already say, so its text fits
 - **The window has the shared look of the family:** a tool bar with drawn tools for the file and the four tabs, a status bar, the print settings as one aligned form, headed groups and drawn actions for the selected part, a page that says what to do when no part is selected, and the dark and light colours of the family. The sibling `EH3D-COMMON` is the release 0.4.4, which brings the `style` module of `eh3d-dock`.

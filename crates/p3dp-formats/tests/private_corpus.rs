@@ -195,11 +195,13 @@ fn variant_of(path: &std::path::Path) -> Option<Variant> {
     ALL.into_iter().find(|v| v.name() == tail)
 }
 
-/// Reads a file with a reader, in the time that is allowed, and says what it did.
+/// Reads a file with a reader, in the time that is allowed, and says what it did. The time is there to catch a loop: it grows by a second for each megabyte of the file,
+/// because a large project holds a model of hundreds of megabytes once unpacked.
 fn timed(reader: &Reader, bytes: &[u8], l: &Limits) -> (Outcome, bool) {
+    let allowed = Duration::from_secs(10 + bytes.len() as u64 / 1_000_000);
     let started = Instant::now();
     let result = (reader.read)(bytes, l);
-    (result, started.elapsed() < Duration::from_secs(10))
+    (result, started.elapsed() < allowed)
 }
 
 /// What is told at the end of a walk: how many files, how many were read, how many refused, how many were a panic or a loop.
