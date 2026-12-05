@@ -6,6 +6,8 @@ pub mod bgcode;
 pub mod bgcode_gcode;
 pub mod crc32;
 pub mod detect;
+#[cfg(test)]
+mod equivalence;
 pub mod error;
 pub mod gcode3mf;
 pub mod gcode_file;
@@ -16,6 +18,8 @@ pub mod obj;
 pub mod picture;
 pub mod png_write;
 pub mod project3mf;
+#[cfg(test)]
+mod reference;
 pub mod resin;
 pub mod resin_control;
 pub mod resin_file;

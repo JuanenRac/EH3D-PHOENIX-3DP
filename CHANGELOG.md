@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **Very large `.3mf` models are read faster and with far less memory:** the model is read as it is unpacked, in pieces, so neither its whole text nor a list of its tags is held; unpacking and the checksum are faster, and opening a project reads the model once instead of twice. The same models are read and the same files are refused, with the same words.
 - **Tests over folders of samples:** the time allowed to read a sample grows with its size, so a very large project is not taken for a loop.
 - **The cipher of the layers of `.ctb` was wrong by one:** a constant of the key stream was off, so a file ciphered by another program could not be read; it now gives the known values of the key stream of uv3dp.
 - **Narrow panels are not cut:** the placement, rotation and size of the selected part have one value in each row, and the console no longer repeats what the print settings and the status bar already say, so its text fits
