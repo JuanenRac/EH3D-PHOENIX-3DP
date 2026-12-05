@@ -6,7 +6,7 @@
 //! [`MAX_PAIRS`] settings are read, keys and values are cut to [`MAX_KEY_CHARS`] and [`MAX_VALUE_CHARS`] (and the cut is told), and no control character comes out.
 
 use crate::error::FormatError;
-use crate::project3mf::{read_project, Producer, MAX_METADATA_BYTES};
+use crate::project3mf::{producer_of, Producer, MAX_METADATA_BYTES};
 use crate::zip::Archive;
 use p3dp_core::json::{self, Value};
 use p3dp_core::Limits;
@@ -290,13 +290,14 @@ fn layout_of(lower: &str) -> Result<Layout, Unread> {
 
 fn read_package(bytes: &[u8], limits: &Limits) -> Result<SettingsFile, FormatError> {
     // the package has to be a project: a ZIP file of anything else is refused
-    let producer = read_project(bytes, limits)
-        .map(|p| p.producer)
-        .unwrap_or(Producer::Plain);
     let archive = Archive::open(bytes, limits)?;
     if archive.find("3D/3dmodel.model").is_none() {
         return Err(bad("the package has no 3D model: it is not a 3MF project"));
     }
+    // a model that cannot be read leaves the program unknown, and is listed as damaged below
+    let producer = producer_of(&archive);
+    let model_damaged = producer.is_err();
+    let producer = producer.unwrap_or(Producer::Plain);
     let mut out = Builder::new();
     let mut read = Vec::new();
     let mut unread = Vec::new();
@@ -319,6 +320,11 @@ fn read_package(bytes: &[u8], limits: &Limits) -> Result<SettingsFile, FormatErr
         let layout = match layout_of(&lower) {
             Ok(l) => l,
             Err(why) => {
+                let why = if model_damaged && lower == "3d/3dmodel.model" {
+                    Unread::Damaged
+                } else {
+                    why
+                };
                 unread.push((shown, why));
                 continue;
             }
@@ -514,6 +520,27 @@ mod tests {
             reason(&f, "Metadata/machine_settings_2.config"),
             Unread::Damaged
         );
+    }
+
+    #[test]
+    fn the_program_of_a_project_is_told_whatever_the_size_of_its_model() {
+        let model = format!(
+            "<model><metadata name=\"Application\">BambuStudio-1</metadata><resources><!--{}--></resources><build/></model>",
+            "x".repeat(MAX_METADATA_BYTES as usize)
+        );
+        let package = |model: &[u8]| {
+            let mut z = Writer::new();
+            z.add("3D/3dmodel.model", model).unwrap();
+            // damage in another file of metadata does not hide the program either
+            z.add("Metadata/model_settings.config", b"<config").unwrap();
+            z.finish()
+        };
+        let f = read(&package(model.as_bytes()));
+        assert_eq!(f.kind, SourceKind::Project(Producer::Bambu));
+        assert_eq!(reason(&f, "3D/3dmodel.model"), Unread::Geometry);
+        let f = read(&package(b"\xff\xfe"));
+        assert_eq!(f.kind, SourceKind::Project(Producer::Plain));
+        assert_eq!(reason(&f, "3D/3dmodel.model"), Unread::Damaged);
     }
 
     #[test]

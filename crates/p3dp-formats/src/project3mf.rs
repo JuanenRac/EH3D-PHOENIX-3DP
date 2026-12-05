@@ -1,9 +1,9 @@
 //! Reading the projects that other programs save as 3MF, in read-only mode: which program made the package, which objects and plates it holds and a handful of the settings it was
-//! sliced with. It reads only the small files of metadata that sit beside the model; the model itself (which these programs often split into component files) is not read here, and
+//! sliced with. It reads the small files of metadata that sit beside the model, and of the model itself only its metadata and the items of its `build`; the shapes (which these programs often split into component files) are not read here, and
 //! nothing is written back. The layouts it knows were learned from how the packages look (names of entries, names of tags and keys), never from the code or the texts of those programs.
 //!
 //! Limits against a package made to hurt: the package is opened with the limits of the program (entries, inflated size, ratio); a file of metadata larger than
-//! [`MAX_METADATA_BYTES`] is refused before it is inflated; at most [`MAX_OBJECTS`] objects and [`MAX_PLATES`] plates are read; every text is cut to a short length.
+//! [`MAX_METADATA_BYTES`] is refused before it is inflated; the model, which may be far larger, is read as it is inflated and never held whole; at most [`MAX_OBJECTS`] objects (also on one plate) and [`MAX_PLATES`] plates are read; every text is cut to a short length.
 
 use crate::error::FormatError;
 use crate::xml::{self, Tag};
@@ -19,6 +19,8 @@ pub const MAX_OBJECTS: usize = 10_000;
 pub const MAX_PLATES: usize = 1_000;
 /// The longest text kept of a name or a value.
 const MAX_TEXT: usize = 200;
+/// The entry of the model.
+const MODEL: &str = "3D/3dmodel.model";
 /// How much of the start of the model is looked at for its metadata.
 const MODEL_HEAD: usize = 64 << 10;
 
@@ -181,12 +183,131 @@ fn model_metadata(model: &str) -> Vec<(String, String)> {
     out
 }
 
-/// The number of `<item` of the `<build>` of the model.
-fn build_items(model: &str) -> usize {
-    match model.rfind("<build") {
-        Some(i) => model[i..].matches("<item").count(),
-        None => 0,
+/// The longest of the two openings that are looked for in the model.
+const OPENING: usize = "<build".len();
+
+/// What a project needs of the model, gathered as it is inflated: its start, the number of `<item` after the last `<build`, and whether it is UTF-8. What is held does not grow with
+/// the model.
+#[derive(Default)]
+struct ModelScan {
+    head: Vec<u8>,
+    /// The end of what has passed, too short to tell what starts in it.
+    tail: Vec<u8>,
+    /// None until a `<build` has passed.
+    items: Option<usize>,
+    /// The bytes of a character that the next piece completes.
+    cut: Vec<u8>,
+    not_utf8: bool,
+}
+
+impl ModelScan {
+    fn feed(&mut self, piece: &[u8]) {
+        let room = MODEL_HEAD.saturating_sub(self.head.len()).min(piece.len());
+        self.head.extend_from_slice(&piece[..room]);
+        self.check_utf8(piece);
+        self.tail.extend_from_slice(piece);
+        let whole = self.tail.len().saturating_sub(OPENING - 1);
+        self.count(whole);
+        self.tail.drain(..whole);
     }
+
+    /// Looks for the openings that start before `until`.
+    fn count(&mut self, until: usize) {
+        for i in 0..until {
+            if self.tail[i] != b'<' {
+                continue;
+            }
+            if self.tail[i..].starts_with(b"<build") {
+                self.items = Some(0);
+            } else if self.tail[i..].starts_with(b"<item") {
+                if let Some(n) = self.items.as_mut() {
+                    *n += 1;
+                }
+            }
+        }
+    }
+
+    fn check_utf8(&mut self, piece: &[u8]) {
+        if self.not_utf8 {
+            return;
+        }
+        let mut joined = std::mem::take(&mut self.cut);
+        let bytes: &[u8] = if joined.is_empty() {
+            piece
+        } else {
+            joined.extend_from_slice(piece);
+            &joined
+        };
+        if let Err(e) = std::str::from_utf8(bytes) {
+            if e.error_len().is_some() {
+                self.not_utf8 = true;
+            } else {
+                self.cut = bytes[e.valid_up_to()..].to_vec();
+            }
+        }
+    }
+
+    /// The metadata of the head and the number of items, or None when the model was not UTF-8.
+    fn finish(mut self) -> Option<(Vec<(String, String)>, usize)> {
+        if self.not_utf8 || !self.cut.is_empty() {
+            return None;
+        }
+        self.count(self.tail.len());
+        // the head may end inside a character
+        let head = match std::str::from_utf8(&self.head) {
+            Ok(text) => text,
+            Err(e) => std::str::from_utf8(&self.head[..e.valid_up_to()]).unwrap_or_default(),
+        };
+        Some((model_metadata(head), self.items.unwrap_or(0)))
+    }
+}
+
+/// The metadata and the number of items of the model of a package. The model is bounded by the limits of the package only.
+fn model_facts(archive: &Archive) -> Result<(Vec<(String, String)>, usize), FormatError> {
+    let entry = archive
+        .find(MODEL)
+        .ok_or_else(|| bad("the package has no 3D model"))?;
+    let mut scan = ModelScan::default();
+    archive.stream(entry, &mut |piece| scan.feed(piece))?;
+    scan.finish()
+        .ok_or_else(|| bad(format!("{MODEL} is not valid UTF-8")))
+}
+
+/// A value of the metadata of the model, empty when there is none.
+fn meta_of(meta: &[(String, String)], key: &str) -> String {
+    meta.iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default()
+}
+
+/// The program a package seems to come from, by the name it gives itself and by its files.
+fn producer_from(application: &str, archive: &Archive) -> Producer {
+    let has = |name: &str| archive.find(name).is_some();
+    let lower = application.to_ascii_lowercase();
+    if lower.starts_with("bambustudio") {
+        Producer::Bambu
+    } else if lower.starts_with("orca") {
+        Producer::Orca
+    } else if lower.starts_with("prusaslicer")
+        || lower.starts_with("slic3r")
+        || has("Metadata/Slic3r_PE.config")
+    {
+        Producer::Prusa
+    } else if lower.starts_with("phoenix-3dp") {
+        Producer::Phoenix
+    } else if has("Metadata/project_settings.config") && has("Metadata/model_settings.config") {
+        // the files of the Bambu family with no name of the program: the nearest of the two
+        Producer::Bambu
+    } else {
+        Producer::Plain
+    }
+}
+
+/// The program of a package, from the model alone: damage in a file of metadata does not hide it.
+pub(crate) fn producer_of(archive: &Archive) -> Result<Producer, FormatError> {
+    let (meta, _) = model_facts(archive)?;
+    Ok(producer_from(&meta_of(&meta, "Application"), archive))
 }
 
 #[derive(Default)]
@@ -262,9 +383,12 @@ fn read_config(text: &str) -> Result<Walk, FormatError> {
                 if in_instance {
                     if key == "object_id" {
                         if let Some(p) = plate.as_mut() {
-                            if p.object_ids.len() < MAX_OBJECTS {
-                                p.object_ids.push(value);
+                            if p.object_ids.len() >= MAX_OBJECTS {
+                                return Err(bad(format!(
+                                    "more than {MAX_OBJECTS} objects on a plate"
+                                )));
                             }
+                            p.object_ids.push(value);
                         }
                     }
                 } else if let Some(p) = plate.as_mut() {
@@ -362,17 +486,21 @@ fn settings_lines(text: &str) -> Vec<(String, String)> {
         ("temperature", "nozzle_c"),
         ("bed_temperature", "bed_c"),
     ];
-    let mut found: Vec<(String, String)> = Vec::new();
-    for line in text.lines().take(100_000) {
+    // only the keys of the table are held, so every line is looked at however many there are
+    let mut found: Vec<(&str, &str)> = Vec::new();
+    for line in text.lines() {
         let line = line.trim().trim_start_matches(';').trim();
         let Some((k, v)) = line.split_once('=') else {
             continue;
         };
-        found.push((k.trim().to_string(), v.trim().to_string()));
+        let k = k.trim();
+        if table.iter().any(|(from, _)| *from == k) && !found.iter().any(|(have, _)| *have == k) {
+            found.push((k, v.trim()));
+        }
     }
     let mut out = Vec::new();
     for (from, to) in table {
-        if let Some((_, v)) = found.iter().find(|(k, _)| k == from) {
+        if let Some((_, v)) = found.iter().find(|(k, _)| *k == from) {
             // a list of values (one per extruder) gives its first
             let first = v
                 .split([',', ';'])
@@ -394,36 +522,10 @@ fn settings_lines(text: &str) -> Vec<(String, String)> {
 /// Reads a project. A package that is not a package of 3MF, or that has no model, is an error; one made by a program this does not know is a plain project with what is in it.
 pub fn read_project(bytes: &[u8], limits: &Limits) -> Result<ProjectInfo, FormatError> {
     let archive = Archive::open(bytes, limits)?;
-    let model =
-        text_of(&archive, "3D/3dmodel.model")?.ok_or_else(|| bad("the package has no 3D model"))?;
-    let meta = model_metadata(&model);
-    let meta_of = |k: &str| {
-        meta.iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(k))
-            .map(|(_, v)| v.clone())
-            .unwrap_or_default()
-    };
-    let application = meta_of("Application");
-    let title = meta_of("Title");
-    let has = |name: &str| archive.find(name).is_some();
-    let lower = application.to_ascii_lowercase();
-    let producer = if lower.starts_with("bambustudio") {
-        Producer::Bambu
-    } else if lower.starts_with("orca") {
-        Producer::Orca
-    } else if lower.starts_with("prusaslicer")
-        || lower.starts_with("slic3r")
-        || has("Metadata/Slic3r_PE.config")
-    {
-        Producer::Prusa
-    } else if lower.starts_with("phoenix-3dp") {
-        Producer::Phoenix
-    } else if has("Metadata/project_settings.config") && has("Metadata/model_settings.config") {
-        // the files of the Bambu family with no name of the program: the nearest of the two
-        Producer::Bambu
-    } else {
-        Producer::Plain
-    };
+    let (meta, build_items) = model_facts(&archive)?;
+    let application = meta_of(&meta, "Application");
+    let title = meta_of(&meta, "Title");
+    let producer = producer_from(&application, &archive);
     let mut walk = Walk::default();
     for config in [
         "Metadata/model_settings.config",
@@ -482,7 +584,7 @@ pub fn read_project(bytes: &[u8], limits: &Limits) -> Result<ProjectInfo, Format
         objects: walk.objects,
         plates: walk.plates,
         settings,
-        build_items: build_items(&model),
+        build_items,
         thumbnails,
         has_gcode,
         entries: archive.entries.len(),
@@ -700,6 +802,49 @@ mod tests {
     }
 
     #[test]
+    fn a_model_larger_than_a_file_of_metadata_is_read_as_it_is_unpacked() {
+        let filler = format!("<!--{}-->\n", "x".repeat(MAX_METADATA_BYTES as usize));
+        let m = model("BambuStudio-1", "").replace("</resources>", &(filler + "</resources>"));
+        let p = read_project(
+            &pack(&[("3D/3dmodel.model", m.as_bytes())]),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            (p.producer, p.title.as_str()),
+            (Producer::Bambu, "Test & part")
+        );
+        assert_eq!(p.build_items, 2);
+        // the limit of the package still holds for the model
+        let tight = Limits {
+            max_inflated_bytes: MAX_METADATA_BYTES,
+            ..Limits::default()
+        };
+        assert!(read_project(&pack(&[("3D/3dmodel.model", m.as_bytes())]), &tight).is_err());
+    }
+
+    #[test]
+    fn the_size_of_the_pieces_changes_nothing_of_what_is_found_in_a_model() {
+        let m = model("Orca \u{65e5}", " <item/><build/><item/>\n");
+        let broken = [m.as_bytes(), &b"\xe6\x97"[..]].concat();
+        for size in [1, 2, 3, 5, 6, 7, 64, 1 << 20] {
+            let scan = |bytes: &[u8]| {
+                let mut s = ModelScan::default();
+                for piece in bytes.chunks(size) {
+                    s.feed(piece);
+                }
+                s.finish()
+            };
+            let (meta, items) = scan(m.as_bytes()).unwrap();
+            assert_eq!(items, 2, "pieces of {size}");
+            assert_eq!(meta, model_metadata(&m), "pieces of {size}");
+            assert_eq!(scan(b"<model><item/></model>").unwrap().1, 0);
+            assert_eq!(scan(b"<build><item").unwrap().1, 1);
+            assert!(scan(&broken).is_none(), "pieces of {size}");
+        }
+    }
+
+    #[test]
     fn too_many_objects_or_plates_are_refused() {
         let mut objects = String::from("<config>");
         for i in 0..=MAX_OBJECTS {
@@ -719,6 +864,16 @@ mod tests {
         let pkg = pack(&[
             ("3D/3dmodel.model", model("BambuStudio-1", "").as_bytes()),
             ("Metadata/model_settings.config", plates.as_bytes()),
+        ]);
+        assert!(read_project(&pkg, &Limits::default()).is_err());
+        let crowded = format!(
+            "<config><plate>{}</plate></config>",
+            "<model_instance><metadata key=\"object_id\" value=\"1\"/></model_instance>"
+                .repeat(MAX_OBJECTS + 1)
+        );
+        let pkg = pack(&[
+            ("3D/3dmodel.model", model("BambuStudio-1", "").as_bytes()),
+            ("Metadata/model_settings.config", crowded.as_bytes()),
         ]);
         assert!(read_project(&pkg, &Limits::default()).is_err());
     }

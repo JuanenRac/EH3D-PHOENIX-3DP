@@ -218,6 +218,24 @@ fn an_imported_model_is_kept_with_a_report_and_is_the_part_of_the_bed() {
 }
 
 #[test]
+fn an_import_whose_plates_and_settings_cannot_be_read_says_so() {
+    let dir = folder("metadata");
+    let project = dir.join("job.eh3d");
+    let limits = Limits::default();
+    let model = "<model><resources><object id=\"1\"><mesh><vertices><vertex x=\"0\" y=\"0\" z=\"0\"/><vertex x=\"1\" y=\"0\" z=\"0\"/><vertex x=\"0\" y=\"1\" z=\"0\"/></vertices><triangles><triangle v1=\"0\" v2=\"1\" v3=\"2\"/></triangles></mesh></object></resources></model>";
+    let mut z = p3dp_formats::zip::Writer::new();
+    z.add("3D/3dmodel.model", model.as_bytes()).unwrap();
+    z.add("Metadata/project_settings.config", b"{not json")
+        .unwrap();
+    let source = file(&dir, "part.3mf", &z.finish());
+    let (report, _) =
+        eh3dfile::import_file(&project, &source, &Identity::default(), &limits).unwrap();
+    assert_eq!(report.not_read.len(), 1);
+    assert_eq!(report.not_read[0].item, "project_metadata");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_imported_text_stl_with_no_endsolid_is_kept_and_the_report_says_so() {
     let dir = folder("endsolid");
     let project = dir.join("job.eh3d");
