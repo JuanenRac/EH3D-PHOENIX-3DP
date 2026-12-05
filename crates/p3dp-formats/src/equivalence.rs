@@ -522,6 +522,10 @@ fn large_model_measure() {
     });
     assert_eq!(mesh, new);
     drop(mesh);
+    let project = measured("project, the model read as it is unpacked", || {
+        crate::project3mf::read_project(&pkg, &limits).unwrap()
+    });
+    assert_eq!(project.build_items, 1);
     // the new one goes first: what the old one leaves behind in the allocator would hide the memory of the new one
     let old = measured("old reader, mesh", || {
         reference::mesh(&pkg, &limits).unwrap()

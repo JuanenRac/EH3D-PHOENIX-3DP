@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **Large 3MF projects are read, and nothing of them is left out in silence:** `project FILE.3mf` and the window no longer refuse a model of more than 8 MiB (it is read as it is unpacked, under the limits of the package); the build items that repeat an object are held to the limits of triangles and vertices; an import report says when the plates and settings of a package could not be read; a plate with more than 10000 objects is refused instead of cut, and a Prusa settings file is read to its last line.
 - **Very large `.3mf` models are read faster and with far less memory:** the model is read as it is unpacked, in pieces, so neither its whole text nor a list of its tags is held; unpacking and the checksum are faster, and opening a project reads the model once instead of twice. The same models are read and the same files are refused, with the same words.
 - **Tests over folders of samples:** the time allowed to read a sample grows with its size, so a very large project is not taken for a loop.
 - **The cipher of the layers of `.ctb` was wrong by one:** a constant of the key stream was off, so a file ciphered by another program could not be read; it now gives the known values of the key stream of uv3dp.

@@ -155,7 +155,7 @@ impl Model {
         Ok(())
     }
 
-    fn mesh(self) -> Result<Mesh, FormatError> {
+    fn mesh(self, limits: &Limits) -> Result<Mesh, FormatError> {
         let Model {
             scale,
             objects,
@@ -172,9 +172,14 @@ impl Model {
                 .map(|o| (o, None))
                 .collect()
         } else {
+            // the first object of an id counts; looked up once, so many items and many objects do not multiply
+            let mut by_id = std::collections::HashMap::new();
+            for o in &objects {
+                by_id.entry(o.id.as_str()).or_insert(o);
+            }
             let mut v = Vec::new();
             for (id, tr) in &items {
-                let o = objects.iter().find(|o| &o.id == id).ok_or_else(|| {
+                let o = *by_id.get(id.as_str()).ok_or_else(|| {
                     bad(format!(
                         "the item uses the object {id}, which is not in the model"
                     ))
@@ -189,6 +194,18 @@ impl Model {
             }
             v
         };
+        // many items may use one object: what they make together is held to the same limits as what is defined, before it is built
+        let (mut vertices, mut triangles) = (0usize, 0usize);
+        for (o, _) in &chosen {
+            vertices = vertices.saturating_add(o.vertices.len());
+            triangles = triangles.saturating_add(o.triangles.len());
+            if vertices > limits.max_vertices {
+                return Err(bad(format!("more than {} vertices", limits.max_vertices)));
+            }
+            if triangles > limits.max_triangles {
+                return Err(bad(format!("more than {} triangles", limits.max_triangles)));
+            }
+        }
         let mut mesh = Mesh::new();
         for (o, tr) in chosen {
             let base = mesh.vertices.len() as u32;
@@ -268,7 +285,7 @@ fn read_entry(
     }
     match wrong {
         Some(e) => Err(e),
-        None => model.mesh(),
+        None => model.mesh(limits),
     }
 }
 
@@ -583,6 +600,31 @@ mod tests {
             ..Limits::default()
         };
         assert!(read(&pkg, &l).is_err());
+    }
+
+    #[test]
+    fn the_limits_hold_what_the_items_make_and_not_only_what_is_defined() {
+        let model = |items: usize| {
+            format!(
+                "<model><resources><object id=\"1\"><mesh><vertices><vertex x=\"0\" y=\"0\" z=\"0\"/><vertex x=\"1\" y=\"0\" z=\"0\"/><vertex x=\"0\" y=\"1\" z=\"0\"/></vertices><triangles><triangle v1=\"0\" v2=\"1\" v3=\"2\"/></triangles></mesh></object></resources><build>{}</build></model>",
+                "<item objectid=\"1\"/>".repeat(items)
+            )
+        };
+        let few_triangles = Limits {
+            max_triangles: 4,
+            ..Limits::default()
+        };
+        let mesh = read(&package(&model(4)), &few_triangles).unwrap();
+        assert_eq!(mesh.triangles.len(), 4);
+        let e = read(&package(&model(5)), &few_triangles).unwrap_err();
+        assert_eq!(e, bad("more than 4 triangles"));
+        let few_vertices = Limits {
+            max_vertices: 12,
+            ..Limits::default()
+        };
+        assert!(read(&package(&model(4)), &few_vertices).is_ok());
+        let e = read(&package(&model(5)), &few_vertices).unwrap_err();
+        assert_eq!(e, bad("more than 12 vertices"));
     }
 
     #[test]

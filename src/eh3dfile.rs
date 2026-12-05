@@ -823,7 +823,17 @@ fn convert(
             not_read.push(counted(note.code(), 1, Some(&note.to_string())));
         }
         if extension_of(name) == "3mf" {
-            if let Ok(info) = read_project(bytes, limits) {
+            let info = read_project(bytes, limits);
+            if let Err(e) = &info {
+                not_read.push(counted(
+                    "project_metadata",
+                    1,
+                    Some(&format!(
+                        "the plates and settings of the project could not be read: {e}"
+                    )),
+                ));
+            }
+            if let Ok(info) = info {
                 if !info.plates.is_empty() {
                     not_read.push(counted(
                         "plates",
