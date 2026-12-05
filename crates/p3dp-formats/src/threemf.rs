@@ -2,8 +2,8 @@
 //! What it does not read (components, the production extension with objects in other files) is refused with the name of what it found, never skipped.
 
 use crate::error::FormatError;
-use crate::xml::{self, Tag};
-use crate::zip::{Archive, Writer};
+use crate::xml::{self, TagRef};
+use crate::zip::{Archive, Entry, Writer};
 use p3dp_core::{Limits, Mesh, Nm, Point3};
 
 const MODEL: &str = "3D/3dmodel.model";
@@ -33,7 +33,7 @@ struct Object {
     has_mesh: bool,
 }
 
-fn parse_f64(tag: &Tag, key: &str) -> Result<f64, FormatError> {
+fn parse_f64(tag: &TagRef, key: &str) -> Result<f64, FormatError> {
     let t = tag
         .attr(key)
         .ok_or_else(|| bad(format!("<{}> has no {key}", tag.name)))?;
@@ -47,7 +47,7 @@ fn parse_f64(tag: &Tag, key: &str) -> Result<f64, FormatError> {
     Ok(v)
 }
 
-fn parse_index(tag: &Tag, key: &str) -> Result<u32, FormatError> {
+fn parse_index(tag: &TagRef, key: &str) -> Result<u32, FormatError> {
     let t = tag
         .attr(key)
         .ok_or_else(|| bad(format!("<{}> has no {key}", tag.name)))?;
@@ -66,44 +66,34 @@ fn parse_transform(text: &str) -> Result<[f64; 12], FormatError> {
     <[f64; 12]>::try_from(nums).map_err(|_| bad("a transform needs twelve numbers"))
 }
 
-/// Reads the mesh objects of a 3MF package, built from the items of `<build>` (or every object if there are none), in millimetres.
-pub fn read(bytes: &[u8], limits: &Limits) -> Result<Mesh, FormatError> {
-    let archive = Archive::open(bytes, limits)?;
-    let entry = archive
-        .find(MODEL)
-        .or_else(|| {
-            archive
-                .entries
-                .iter()
-                .find(|e| e.name.to_ascii_lowercase().ends_with(".model"))
-        })
-        .ok_or_else(|| bad("the package has no 3D model"))?;
-    let xml_bytes = archive.read(entry)?;
-    let text = String::from_utf8(xml_bytes).map_err(|_| bad("the model is not valid UTF-8"))?;
-    let tags = xml::tags(&text)?;
-    let mut scale = 1.0;
-    let mut objects: Vec<Object> = Vec::new();
-    let mut items: Vec<(String, Option<[f64; 12]>)> = Vec::new();
-    let mut total_vertices = 0usize;
-    let mut total_triangles = 0usize;
-    for tag in &tags {
+/// What the tags of a model say, gathered as they pass.
+struct Model {
+    scale: f64,
+    objects: Vec<Object>,
+    items: Vec<(String, Option<[f64; 12]>)>,
+    total_vertices: usize,
+    total_triangles: usize,
+}
+
+impl Model {
+    fn tag(&mut self, tag: &TagRef, limits: &Limits) -> Result<(), FormatError> {
         if tag.closing {
-            continue;
+            return Ok(());
         }
-        match tag.name.as_str() {
+        match tag.name {
             "model" => {
                 if let Some(u) = tag.attr("unit") {
-                    scale = unit_scale(u)?;
+                    self.scale = unit_scale(&u)?;
                 }
             }
             "object" => {
-                objects.push(Object {
-                    id: tag.attr("id").unwrap_or("").to_string(),
+                self.objects.push(Object {
+                    id: tag.attr("id").unwrap_or_default().into_owned(),
                     ..Object::default()
                 });
             }
             "mesh" => {
-                if let Some(o) = objects.last_mut() {
+                if let Some(o) = self.objects.last_mut() {
                     o.has_mesh = true;
                 }
             }
@@ -114,11 +104,12 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Mesh, FormatError> {
                 ))
             }
             "vertex" => {
-                total_vertices += 1;
-                if total_vertices > limits.max_vertices {
+                self.total_vertices += 1;
+                if self.total_vertices > limits.max_vertices {
                     return Err(bad(format!("more than {} vertices", limits.max_vertices)));
                 }
-                let o = objects
+                let o = self
+                    .objects
                     .last_mut()
                     .ok_or_else(|| bad("a vertex outside an object"))?;
                 o.vertices.push([
@@ -128,11 +119,12 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Mesh, FormatError> {
                 ]);
             }
             "triangle" => {
-                total_triangles += 1;
-                if total_triangles > limits.max_triangles {
+                self.total_triangles += 1;
+                if self.total_triangles > limits.max_triangles {
                     return Err(bad(format!("more than {} triangles", limits.max_triangles)));
                 }
-                let o = objects
+                let o = self
+                    .objects
                     .last_mut()
                     .ok_or_else(|| bad("a triangle outside an object"))?;
                 o.triangles.push([
@@ -142,9 +134,7 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Mesh, FormatError> {
                 ]);
             }
             "item" => {
-                if tag.attr("p:path").is_some()
-                    || tag.attrs.iter().any(|(k, _)| k.ends_with(":path"))
-                {
+                if tag.keys().any(|k| k == "p:path" || k.ends_with(":path")) {
                     return Err(FormatError::unsupported(
                         "3mf",
                         "the production extension (objects in other files)",
@@ -153,72 +143,156 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Mesh, FormatError> {
                 let id = tag
                     .attr("objectid")
                     .ok_or_else(|| bad("an item with no objectid"))?
-                    .to_string();
+                    .into_owned();
                 let tr = match tag.attr("transform") {
-                    Some(t) => Some(parse_transform(t)?),
+                    Some(t) => Some(parse_transform(&t)?),
                     None => None,
                 };
-                items.push((id, tr));
+                self.items.push((id, tr));
             }
             _ => {}
         }
+        Ok(())
     }
-    if !objects.is_empty() && objects.iter().all(|o| !o.has_mesh) {
-        return Err(FormatError::unsupported("3mf", "objects without a mesh"));
-    }
-    let chosen: Vec<(&Object, Option<[f64; 12]>)> = if items.is_empty() {
-        objects
-            .iter()
-            .filter(|o| o.has_mesh)
-            .map(|o| (o, None))
-            .collect()
-    } else {
-        let mut v = Vec::new();
-        for (id, tr) in &items {
-            let o = objects.iter().find(|o| &o.id == id).ok_or_else(|| {
-                bad(format!(
-                    "the item uses the object {id}, which is not in the model"
-                ))
-            })?;
-            if !o.has_mesh {
-                return Err(FormatError::unsupported(
-                    "3mf",
-                    format!("the object {id} has no mesh"),
-                ));
-            }
-            v.push((o, *tr));
+
+    fn mesh(self) -> Result<Mesh, FormatError> {
+        let Model {
+            scale,
+            objects,
+            items,
+            ..
+        } = self;
+        if !objects.is_empty() && objects.iter().all(|o| !o.has_mesh) {
+            return Err(FormatError::unsupported("3mf", "objects without a mesh"));
         }
-        v
+        let chosen: Vec<(&Object, Option<[f64; 12]>)> = if items.is_empty() {
+            objects
+                .iter()
+                .filter(|o| o.has_mesh)
+                .map(|o| (o, None))
+                .collect()
+        } else {
+            let mut v = Vec::new();
+            for (id, tr) in &items {
+                let o = objects.iter().find(|o| &o.id == id).ok_or_else(|| {
+                    bad(format!(
+                        "the item uses the object {id}, which is not in the model"
+                    ))
+                })?;
+                if !o.has_mesh {
+                    return Err(FormatError::unsupported(
+                        "3mf",
+                        format!("the object {id} has no mesh"),
+                    ));
+                }
+                v.push((o, *tr));
+            }
+            v
+        };
+        let mut mesh = Mesh::new();
+        for (o, tr) in chosen {
+            let base = mesh.vertices.len() as u32;
+            for p in &o.vertices {
+                let mut q = [p[0] * scale, p[1] * scale, p[2] * scale];
+                if let Some(m) = tr {
+                    let (x, y, z) = (p[0], p[1], p[2]);
+                    q = [
+                        (x * m[0] + y * m[3] + z * m[6] + m[9]) * scale,
+                        (x * m[1] + y * m[4] + z * m[7] + m[10]) * scale,
+                        (x * m[2] + y * m[5] + z * m[8] + m[11]) * scale,
+                    ];
+                }
+                mesh.vertices.push(Point3::from_mm(q[0], q[1], q[2])?);
+            }
+            for t in &o.triangles {
+                if t.iter().any(|&i| i as usize >= o.vertices.len()) {
+                    return Err(bad(format!(
+                        "a triangle of the object {} uses a vertex that does not exist",
+                        o.id
+                    )));
+                }
+                mesh.triangles.push([base + t[0], base + t[1], base + t[2]]);
+            }
+        }
+        if mesh.triangles.is_empty() {
+            return Err(bad("the package has no triangles"));
+        }
+        Ok(mesh)
+    }
+}
+
+fn not_utf8() -> FormatError {
+    bad("the model is not valid UTF-8")
+}
+
+/// The entry of the model: the usual name, or the first entry that ends like a model.
+fn model_entry<'e>(archive: &'e Archive) -> Result<&'e Entry, FormatError> {
+    archive
+        .find(MODEL)
+        .or_else(|| {
+            archive
+                .entries
+                .iter()
+                .find(|e| e.name.to_ascii_lowercase().ends_with(".model"))
+        })
+        .ok_or_else(|| bad("the package has no 3D model"))
+}
+
+/// Reads the model as it is inflated, handing every piece to `also` too. What is wrong is told in this order: the package, the encoding, the form of the XML, what it says.
+fn read_entry(
+    archive: &Archive,
+    entry: &Entry,
+    limits: &Limits,
+    also: &mut dyn FnMut(&[u8]),
+) -> Result<Mesh, FormatError> {
+    let mut model = Model {
+        scale: 1.0,
+        objects: Vec::new(),
+        items: Vec::new(),
+        total_vertices: 0,
+        total_triangles: 0,
     };
-    let mut mesh = Mesh::new();
-    for (o, tr) in chosen {
-        let base = mesh.vertices.len() as u32;
-        for p in &o.vertices {
-            let mut q = [p[0] * scale, p[1] * scale, p[2] * scale];
-            if let Some(m) = tr {
-                let (x, y, z) = (p[0], p[1], p[2]);
-                q = [
-                    (x * m[0] + y * m[3] + z * m[6] + m[9]) * scale,
-                    (x * m[1] + y * m[4] + z * m[7] + m[10]) * scale,
-                    (x * m[2] + y * m[5] + z * m[8] + m[11]) * scale,
-                ];
-            }
-            mesh.vertices.push(Point3::from_mm(q[0], q[1], q[2])?);
+    let mut wrong: Option<FormatError> = None;
+    let mut on_tag = |tag: &TagRef| {
+        if wrong.is_none() {
+            wrong = model.tag(tag, limits).err();
         }
-        for t in &o.triangles {
-            if t.iter().any(|&i| i as usize >= o.vertices.len()) {
-                return Err(bad(format!(
-                    "a triangle of the object {} uses a vertex that does not exist",
-                    o.id
-                )));
-            }
-            mesh.triangles.push([base + t[0], base + t[1], base + t[2]]);
+    };
+    let mut stream = xml::Stream::default();
+    archive.stream(entry, &mut |piece| {
+        also(piece);
+        stream.feed(piece, &mut on_tag);
+    })?;
+    if !stream.finish(&mut on_tag)? {
+        return Err(not_utf8());
+    }
+    match wrong {
+        Some(e) => Err(e),
+        None => model.mesh(),
+    }
+}
+
+/// Reads the mesh objects of a 3MF package, built from the items of `<build>` (or every object if there are none), in millimetres. The model is read as it is inflated: neither
+/// its text nor a list of its tags is held.
+pub fn read(bytes: &[u8], limits: &Limits) -> Result<Mesh, FormatError> {
+    let archive = Archive::open(bytes, limits)?;
+    let entry = model_entry(&archive)?;
+    read_entry(&archive, entry, limits, &mut |_| {})
+}
+
+/// What [`read`] and [`read_meta`] give, with the model inflated only once (a package with no metadata to give has the empty one).
+pub fn read_with_meta(bytes: &[u8], limits: &Limits) -> Result<(Mesh, Meta), FormatError> {
+    let archive = Archive::open(bytes, limits)?;
+    let entry = model_entry(&archive)?;
+    // `read_meta` looks only at the entry with the usual name
+    let usual = archive.find(MODEL).is_some();
+    let mut meta = MetaSearch::new();
+    let mesh = read_entry(&archive, entry, limits, &mut |piece| {
+        if usual {
+            meta.feed(piece);
         }
-    }
-    if mesh.triangles.is_empty() {
-        return Err(bad("the package has no triangles"));
-    }
-    Ok(mesh)
+    })?;
+    Ok((mesh, meta.meta()))
 }
 
 /// The information that goes into a package that this program writes.
@@ -281,30 +355,130 @@ fn dec(n: Nm) -> String {
     n.to_decimal_mm()
 }
 
+/// The first `<metadata name="KEY">text</metadata>` of a text that arrives in pieces.
+struct Find {
+    open: String,
+    /// While searching, the end of what has passed; once inside, the value so far.
+    held: String,
+    inside: bool,
+    value: Option<String>,
+}
+
+const CLOSE: &str = "</metadata>";
+
+/// The end of `text` from `from`, moved back to the start of a character.
+fn boundary(text: &str, from: usize) -> usize {
+    let mut at = from.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+impl Find {
+    fn new(key: &str) -> Find {
+        Find {
+            open: format!("<metadata name=\"{key}\">"),
+            held: String::new(),
+            inside: false,
+            value: None,
+        }
+    }
+
+    fn feed(&mut self, text: &str) {
+        if self.value.is_some() {
+            return;
+        }
+        let seen = if self.inside { self.held.len() } else { 0 };
+        self.held.push_str(text);
+        let mut from = 0;
+        if self.inside {
+            from = boundary(&self.held, seen.saturating_sub(CLOSE.len()));
+        } else if let Some(s) = self.held.find(&self.open) {
+            self.held.drain(..s + self.open.len());
+            self.inside = true;
+        } else {
+            let keep = boundary(&self.held, self.held.len().saturating_sub(self.open.len()));
+            self.held.drain(..keep);
+            return;
+        }
+        if let Some(e) = self.held[from..].find(CLOSE) {
+            self.value = Some(xml::unescape(&self.held[..from + e]));
+            self.held = String::new();
+        }
+    }
+}
+
+/// The search of the title and the printer in the bytes of a model, piece by piece.
+struct MetaSearch {
+    /// The bytes of a character that the next piece completes.
+    cut: Vec<u8>,
+    not_utf8: bool,
+    title: Find,
+    printer: Find,
+}
+
+impl MetaSearch {
+    fn new() -> MetaSearch {
+        MetaSearch {
+            cut: Vec::new(),
+            not_utf8: false,
+            title: Find::new("Title"),
+            printer: Find::new("Phoenix3dpPrinter"),
+        }
+    }
+
+    fn feed(&mut self, piece: &[u8]) {
+        if self.not_utf8 {
+            return;
+        }
+        let mut joined = std::mem::take(&mut self.cut);
+        let bytes: &[u8] = if joined.is_empty() {
+            piece
+        } else {
+            joined.extend_from_slice(piece);
+            &joined
+        };
+        let good = match std::str::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(e) => {
+                let (good, rest) = bytes.split_at(e.valid_up_to());
+                if e.error_len().is_some() {
+                    self.not_utf8 = true;
+                    return;
+                }
+                self.cut = rest.to_vec();
+                std::str::from_utf8(good).unwrap_or_default()
+            }
+        };
+        self.title.feed(good);
+        self.printer.feed(good);
+    }
+
+    fn is_utf8(&self) -> bool {
+        !self.not_utf8 && self.cut.is_empty()
+    }
+
+    fn meta(self) -> Meta {
+        Meta {
+            title: self.title.value.unwrap_or_default(),
+            printer: self.printer.value.unwrap_or_default(),
+        }
+    }
+}
+
 /// The title and the printer that a package written by `write` carries (empty when there are none).
 pub fn read_meta(bytes: &[u8], limits: &Limits) -> Result<Meta, FormatError> {
     let archive = Archive::open(bytes, limits)?;
     let Some(entry) = archive.find(MODEL) else {
         return Err(bad("the package has no 3D model"));
     };
-    let text =
-        String::from_utf8(archive.read(entry)?).map_err(|_| bad("the model is not valid UTF-8"))?;
-    let mut meta = Meta::default();
-    for key in ["Title", "Phoenix3dpPrinter"] {
-        let open = format!("<metadata name=\"{key}\">");
-        if let Some(s) = text.find(&open) {
-            let from = s + open.len();
-            if let Some(e) = text[from..].find("</metadata>") {
-                let value = xml::unescape(&text[from..from + e]);
-                if key == "Title" {
-                    meta.title = value;
-                } else {
-                    meta.printer = value;
-                }
-            }
-        }
+    let mut search = MetaSearch::new();
+    archive.stream(entry, &mut |piece| search.feed(piece))?;
+    if !search.is_utf8() {
+        return Err(not_utf8());
     }
-    Ok(meta)
+    Ok(search.meta())
 }
 
 #[cfg(test)]

@@ -20,33 +20,83 @@ const CL_ORDER: [usize; 19] = [
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
 ];
 
+/// The bytes of the table of one code that are looked up in one step; a longer code is walked bit by bit.
+const FAST_BITS: u32 = 10;
+/// How far back a match may point.
+const WINDOW: usize = 32 << 10;
+/// How much output is gathered before it is handed over.
+const CHUNK: usize = 128 << 10;
+/// The longest match.
+const MAX_MATCH: usize = 258;
+
+const ENDS: &str = "the data ends before the end of the stream";
+const TOO_MUCH: &str = "the data inflates to more than the limit";
+const NO_CODE: &str = "a code that is not in the table";
+
+/// The bits of the stream, first bit in the lowest place. Of `buf` the lowest `cnt` bits are the ones not yet used; what is above them is what comes next, or zero.
 struct Bits<'a> {
     data: &'a [u8],
     pos: usize,
-    buf: u32,
+    buf: u64,
     cnt: u32,
 }
 
 impl Bits<'_> {
-    fn bits(&mut self, need: u32) -> Result<u32, String> {
-        let mut val = self.buf;
-        while self.cnt < need {
-            let Some(&b) = self.data.get(self.pos) else {
-                return Err("the data ends before the end of the stream".to_string());
-            };
-            self.pos += 1;
-            val |= u32::from(b) << self.cnt;
-            self.cnt += 8;
+    /// Fills the buffer: at least 56 bits, unless the data ends first.
+    #[inline]
+    fn refill(&mut self) {
+        if let Some(next) = self.data.get(self.pos..self.pos + 8) {
+            let mut word = [0u8; 8];
+            word.copy_from_slice(next);
+            self.buf |= u64::from_le_bytes(word) << self.cnt;
+            self.pos += ((63 - self.cnt) >> 3) as usize;
+            self.cnt |= 56;
+        } else {
+            while self.cnt <= 56 {
+                let Some(&b) = self.data.get(self.pos) else {
+                    break;
+                };
+                self.pos += 1;
+                self.buf |= u64::from(b) << self.cnt;
+                self.cnt += 8;
+            }
         }
-        self.buf = val >> need;
-        self.cnt -= need;
-        Ok(val & ((1u32 << need) - 1))
+    }
+
+    #[inline]
+    fn consume(&mut self, n: u32) -> Result<(), String> {
+        if n > self.cnt {
+            return Err(ENDS.to_string());
+        }
+        self.buf >>= n;
+        self.cnt -= n;
+        Ok(())
+    }
+
+    /// Takes `need` bits (16 at the most).
+    #[inline]
+    fn bits(&mut self, need: u32) -> Result<u32, String> {
+        if self.cnt < need {
+            self.refill();
+        }
+        let val = (self.buf & ((1u64 << need) - 1)) as u32;
+        self.consume(need)?;
+        Ok(val)
+    }
+
+    /// Leaves the rest of the byte in use and gives back the whole bytes that were taken ahead.
+    fn align(&mut self) {
+        self.pos -= (self.cnt / 8) as usize;
+        self.buf = 0;
+        self.cnt = 0;
     }
 }
 
 struct Huffman {
     count: [u16; MAX_BITS + 1],
     symbol: Vec<u16>,
+    /// By the next `FAST_BITS` bits of the stream: the symbol above the four bits of the length of its code; zero when the code is longer or is none.
+    fast: [u16; 1 << FAST_BITS],
 }
 
 impl Huffman {
@@ -74,10 +124,42 @@ impl Huffman {
                 offs[l as usize] += 1;
             }
         }
-        Ok(Huffman { count, symbol })
+        let mut fast = [0u16; 1 << FAST_BITS];
+        let (mut code, mut index) = (0u32, 0usize);
+        for len in 1..=FAST_BITS {
+            for _ in 0..count[len as usize] {
+                // the stream gives the highest bit of a code first, so the table is read with the code turned round
+                let turned = code.reverse_bits() >> (32 - len);
+                let entry = (symbol[index] << 4) | len as u16;
+                for slot in fast.iter_mut().skip(turned as usize).step_by(1 << len) {
+                    *slot = entry;
+                }
+                code += 1;
+                index += 1;
+            }
+            code <<= 1;
+        }
+        Ok(Huffman {
+            count,
+            symbol,
+            fast,
+        })
     }
 
+    #[inline]
     fn decode(&self, b: &mut Bits) -> Result<u16, String> {
+        if b.cnt < MAX_BITS as u32 {
+            b.refill();
+        }
+        let entry = self.fast[(b.buf as usize) & ((1 << FAST_BITS) - 1)];
+        if entry == 0 {
+            return self.decode_long(b);
+        }
+        b.consume(u32::from(entry & 15))?;
+        Ok(entry >> 4)
+    }
+
+    fn decode_long(&self, b: &mut Bits) -> Result<u16, String> {
         let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
         for len in 1..=MAX_BITS {
             code |= b.bits(1)? as i32;
@@ -87,30 +169,128 @@ impl Huffman {
                     .symbol
                     .get((index + (code - first)) as usize)
                     .copied()
-                    .ok_or_else(|| "a code that is not in the table".to_string());
+                    .ok_or_else(|| NO_CODE.to_string());
             }
             index += count;
             first += count;
             first <<= 1;
             code <<= 1;
         }
-        Err("a code that is not in the table".to_string())
+        Err(NO_CODE.to_string())
+    }
+}
+
+/// The output: the last 32 KiB (a match points into them) and what has not been handed over yet.
+struct Out<'s> {
+    buf: Vec<u8>,
+    at: usize,
+    handed: usize,
+    total: usize,
+    max: usize,
+    sink: &'s mut dyn FnMut(&[u8]),
+}
+
+impl Out<'_> {
+    /// Makes room for the longest match.
+    #[inline]
+    fn room(&mut self) {
+        if self.at >= WINDOW + CHUNK {
+            self.hand_over();
+            self.buf.copy_within(self.at - WINDOW..self.at, 0);
+            self.at = WINDOW;
+            self.handed = WINDOW;
+        }
+    }
+
+    fn hand_over(&mut self) {
+        if self.at > self.handed {
+            (self.sink)(&self.buf[self.handed..self.at]);
+            self.handed = self.at;
+        }
+    }
+
+    #[inline]
+    fn literal(&mut self, byte: u8) -> Result<(), String> {
+        if self.total >= self.max {
+            return Err(TOO_MUCH.to_string());
+        }
+        self.room();
+        self.buf[self.at] = byte;
+        self.at += 1;
+        self.total += 1;
+        Ok(())
+    }
+
+    #[inline]
+    fn copy(&mut self, distance: usize, len: usize) -> Result<(), String> {
+        if distance > self.total {
+            return Err("a distance before the start of the data".to_string());
+        }
+        if self.total + len > self.max {
+            return Err(TOO_MUCH.to_string());
+        }
+        self.room();
+        let start = self.at - distance;
+        if distance >= len {
+            self.buf.copy_within(start..start + len, self.at);
+        } else {
+            for k in 0..len {
+                self.buf[self.at + k] = self.buf[start + k];
+            }
+        }
+        self.at += len;
+        self.total += len;
+        Ok(())
+    }
+
+    fn bytes(&mut self, mut body: &[u8]) -> Result<(), String> {
+        if self.total + body.len() > self.max {
+            return Err(TOO_MUCH.to_string());
+        }
+        while !body.is_empty() {
+            self.room();
+            let n = body.len().min(WINDOW + CHUNK - self.at);
+            self.buf[self.at..self.at + n].copy_from_slice(&body[..n]);
+            self.at += n;
+            self.total += n;
+            body = &body[n..];
+        }
+        Ok(())
     }
 }
 
 /// Inflates a raw deflate stream. The output is never larger than `max_out`; a stream that would be is an error.
 pub fn inflate(data: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    inflate_to(data, max_out, &mut |piece| out.extend_from_slice(piece))?;
+    Ok(out)
+}
+
+/// Inflates a raw deflate stream and hands the output over in pieces, in order, so the whole of it is never held. The pieces add up to `max_out` bytes at the most. On an
+/// error the pieces that were already handed over are of no use.
+pub(crate) fn inflate_to(
+    data: &[u8],
+    max_out: usize,
+    sink: &mut dyn FnMut(&[u8]),
+) -> Result<(), String> {
     let mut b = Bits {
         data,
         pos: 0,
         buf: 0,
         cnt: 0,
     };
-    let mut out: Vec<u8> = Vec::new();
+    let mut out = Out {
+        buf: vec![0u8; WINDOW + CHUNK + MAX_MATCH],
+        at: 0,
+        handed: 0,
+        total: 0,
+        max: max_out,
+        sink,
+    };
     loop {
         let last = b.bits(1)?;
         match b.bits(2)? {
-            0 => stored(&mut b, &mut out, max_out)?,
+            0 => stored(&mut b, &mut out)?,
             1 => {
                 let mut l = [0u8; 288];
                 for (i, v) in l.iter_mut().enumerate() {
@@ -123,7 +303,7 @@ pub fn inflate(data: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
                 }
                 let lit = Huffman::new(&l)?;
                 let dist = Huffman::new(&[5u8; 30])?;
-                codes(&mut b, &mut out, &lit, &dist, max_out)?;
+                codes(&mut b, &mut out, &lit, &dist)?;
             }
             2 => {
                 let nlen = b.bits(5)? as usize + 257;
@@ -169,20 +349,21 @@ pub fn inflate(data: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
                 }
                 let lit = Huffman::new(&lengths[..nlen])?;
                 let dist = Huffman::new(&lengths[nlen..])?;
-                codes(&mut b, &mut out, &lit, &dist, max_out)?;
+                codes(&mut b, &mut out, &lit, &dist)?;
             }
             _ => return Err("a block of an unknown type".to_string()),
         }
         if last == 1 {
-            return Ok(out);
+            out.hand_over();
+            return Ok(());
         }
     }
 }
 
-fn stored(b: &mut Bits, out: &mut Vec<u8>, max_out: usize) -> Result<(), String> {
-    b.buf = 0;
-    b.cnt = 0;
-    let Some(head) = b.data.get(b.pos..b.pos + 4) else {
+fn stored(b: &mut Bits, out: &mut Out) -> Result<(), String> {
+    b.align();
+    let data = b.data;
+    let Some(head) = data.get(b.pos..b.pos + 4) else {
         return Err("a stored block is cut short".to_string());
     };
     let len = usize::from(head[0]) | (usize::from(head[1]) << 8);
@@ -191,31 +372,21 @@ fn stored(b: &mut Bits, out: &mut Vec<u8>, max_out: usize) -> Result<(), String>
         return Err("a stored block with a wrong length check".to_string());
     }
     b.pos += 4;
-    let Some(body) = b.data.get(b.pos..b.pos + len) else {
+    let Some(body) = data.get(b.pos..b.pos + len) else {
         return Err("a stored block is cut short".to_string());
     };
-    if out.len() + len > max_out {
-        return Err("the data inflates to more than the limit".to_string());
-    }
-    out.extend_from_slice(body);
+    out.bytes(body)?;
     b.pos += len;
     Ok(())
 }
 
-fn codes(
-    b: &mut Bits,
-    out: &mut Vec<u8>,
-    lit: &Huffman,
-    dist: &Huffman,
-    max_out: usize,
-) -> Result<(), String> {
+fn codes(b: &mut Bits, out: &mut Out, lit: &Huffman, dist: &Huffman) -> Result<(), String> {
     loop {
+        // one filling holds a whole match: 15 + 5 + 15 + 13 bits
+        b.refill();
         let sym = lit.decode(b)? as usize;
         if sym < 256 {
-            if out.len() >= max_out {
-                return Err("the data inflates to more than the limit".to_string());
-            }
-            out.push(sym as u8);
+            out.literal(sym as u8)?;
         } else if sym == 256 {
             return Ok(());
         } else {
@@ -229,17 +400,7 @@ fn codes(
                 return Err("an invalid distance code".to_string());
             }
             let d = DIST_BASE[ds] as usize + b.bits(u32::from(DIST_EXTRA[ds]))? as usize;
-            if d > out.len() {
-                return Err("a distance before the start of the data".to_string());
-            }
-            if out.len() + len > max_out {
-                return Err("the data inflates to more than the limit".to_string());
-            }
-            let start = out.len() - d;
-            for k in 0..len {
-                let byte = out[start + k];
-                out.push(byte);
-            }
+            out.copy(d, len)?;
         }
     }
 }

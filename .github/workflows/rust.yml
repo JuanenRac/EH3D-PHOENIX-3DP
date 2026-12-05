@@ -88,6 +88,11 @@ jobs:
       - name: Tests of the window
         run: cargo test --all-targets --features gui
         working-directory: EH3D-PHOENIX-3DP
+      # a release build: it makes a model of some 300 MiB, reads it with the reader of the program and with the earlier one, and prints the time and the memory of each
+      - name: Measure the reading of a large model
+        if: runner.os == 'Linux'
+        run: cargo test --release -p p3dp-formats --lib large_model -- --ignored --nocapture
+        working-directory: EH3D-PHOENIX-3DP
 
       - name: Every dependency is in the third-party notices
         if: runner.os == 'Linux'

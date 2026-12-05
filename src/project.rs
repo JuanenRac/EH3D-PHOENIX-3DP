@@ -36,8 +36,7 @@ impl Project {
 
     /// Reads a package. The name and the printer come back when the package was written by this program; otherwise they are empty.
     pub fn from_3mf(bytes: &[u8], limits: &Limits) -> Result<Project, FormatError> {
-        let mesh = threemf::read(bytes, limits)?;
-        let meta = threemf::read_meta(bytes, limits).unwrap_or_default();
+        let (mesh, meta) = threemf::read_with_meta(bytes, limits)?;
         Ok(Project {
             name: meta.title,
             printer_id: meta.printer,

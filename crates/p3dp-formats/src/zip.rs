@@ -1,8 +1,8 @@
 //! ZIP packages (the container of 3MF): a reader of stored and deflated entries with limits against bombs, and a writer of stored entries.
 
-use crate::crc32::crc32;
+use crate::crc32::{crc32, Crc32};
 use crate::error::FormatError;
-use crate::inflate::inflate;
+use crate::inflate::inflate_to;
 use p3dp_core::Limits;
 
 const EOCD: u32 = 0x0605_4b50;
@@ -13,11 +13,11 @@ const LOCAL: u32 = 0x0403_4b50;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
-    method: u16,
-    crc: u32,
-    packed: u64,
-    size: u64,
-    offset: u64,
+    pub(crate) method: u16,
+    pub(crate) crc: u32,
+    pub(crate) packed: u64,
+    pub(crate) size: u64,
+    pub(crate) offset: u64,
 }
 
 impl Entry {
@@ -30,9 +30,9 @@ impl Entry {
 /// A package that has been opened: the directory is read, the entries are inflated one at a time.
 #[derive(Debug)]
 pub struct Archive<'a> {
-    data: &'a [u8],
+    pub(crate) data: &'a [u8],
     pub entries: Vec<Entry>,
-    limits: Limits,
+    pub(crate) limits: Limits,
 }
 
 fn u16_at(d: &[u8], i: usize) -> Option<u16> {
@@ -154,6 +154,18 @@ impl<'a> Archive<'a> {
 
     /// Reads one entry: inflates it, checks its size and its CRC.
     pub fn read(&self, entry: &Entry) -> Result<Vec<u8>, FormatError> {
+        // the size of the directory is only a claim until it has been checked, so no more than this is set aside for it
+        let mut out = Vec::with_capacity(entry.size.min(64 << 20) as usize);
+        self.stream(entry, &mut |piece| out.extend_from_slice(piece))?;
+        Ok(out)
+    }
+
+    /// Inflates one entry and hands it over in pieces, then checks its size and its CRC. On an error the pieces that were already handed over are of no use.
+    pub(crate) fn stream(
+        &self,
+        entry: &Entry,
+        sink: &mut dyn FnMut(&[u8]),
+    ) -> Result<(), FormatError> {
         let d = self.data;
         let o = usize::try_from(entry.offset).map_err(|_| bad("an offset that is too large"))?;
         if u32_at(d, o) != Some(LOCAL) {
@@ -171,27 +183,35 @@ impl<'a> Archive<'a> {
         let raw = d
             .get(start..end)
             .ok_or_else(|| bad(&format!("the entry {} is cut short", entry.name)))?;
-        let out = if entry.method == 0 {
-            raw.to_vec()
+        let mut crc = Crc32::new();
+        let mut length = 0u64;
+        let mut take = |piece: &[u8]| {
+            crc.update(piece);
+            length += piece.len() as u64;
+            sink(piece);
+        };
+        if entry.method == 0 {
+            for piece in raw.chunks(128 << 10) {
+                take(piece);
+            }
         } else {
             let cap = (entry.size as usize).min(self.limits.max_inflated_bytes as usize);
-            inflate(raw, cap).map_err(|e| bad(&format!("the entry {}: {e}", entry.name)))?
-        };
-        if out.len() as u64 != entry.size {
+            inflate_to(raw, cap, &mut take)
+                .map_err(|e| bad(&format!("the entry {}: {e}", entry.name)))?;
+        }
+        if length != entry.size {
             return Err(bad(&format!(
                 "the entry {} has {} bytes, the directory says {}",
-                entry.name,
-                out.len(),
-                entry.size
+                entry.name, length, entry.size
             )));
         }
-        if crc32(&out) != entry.crc {
+        if crc.value() != entry.crc {
             return Err(bad(&format!(
                 "the entry {} does not match its checksum",
                 entry.name
             )));
         }
-        Ok(out)
+        Ok(())
     }
 }
 
