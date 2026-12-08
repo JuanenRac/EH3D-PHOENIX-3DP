@@ -22,6 +22,13 @@ pub struct Settings {
     pub server_max_answer_mib: u32,
     /// The stand-alone mode: talk to a printer directly when there is no server. Off by default.
     pub direct_mode: bool,
+    /// The key of this station on the server (`eh3dst_...`, never shown, never logged): the login sends it, so the server counts it as made at the workshop. Empty: none.
+    pub server_station_key: Secret,
+    /// Plain HTTP also to an address outside the local network (off: only this computer and private addresses).
+    pub server_plain_any_host: bool,
+    /// With an `https://` address: the SHA-256 fingerprints of the certificate of the server (comma-separated) and whether only those are taken (on).
+    pub server_tls_pin: String,
+    pub server_tls_pinning: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +42,10 @@ impl Default for Settings {
             server_mdns: false,
             server_max_answer_mib: 8,
             direct_mode: false,
+            server_station_key: Secret::default(),
+            server_plain_any_host: false,
+            server_tls_pin: String::new(),
+            server_tls_pinning: true,
         }
     }
 }
@@ -51,6 +62,10 @@ impl std::fmt::Debug for Settings {
             .field("server_mdns", &self.server_mdns)
             .field("server_max_answer_mib", &self.server_max_answer_mib)
             .field("direct_mode", &self.direct_mode)
+            .field("server_station_key", &self.server_station_key)
+            .field("server_plain_any_host", &self.server_plain_any_host)
+            .field("server_tls_pin", &self.server_tls_pin)
+            .field("server_tls_pinning", &self.server_tls_pinning)
             .finish()
     }
 }
@@ -73,8 +88,15 @@ pub fn valid_address(a: &str) -> Result<(), String> {
     if a.is_empty() {
         return Ok(());
     }
+    // an https:// address is reached over TLS with the certificate of the server pinned (server_tls_pin)
+    let a = match a.get(..8) {
+        Some(head) if head.eq_ignore_ascii_case("https://") => &a[8..],
+        _ => a,
+    };
     if a.contains("://") {
-        return Err("write host:port, without http:// or a path".to_string());
+        return Err(
+            "write host:port (or https://host:port), without http:// or a path".to_string(),
+        );
     }
     if a.contains(char::is_whitespace)
         || a.contains('/')
@@ -127,7 +149,7 @@ fn is_local_host(host: &str) -> bool {
 }
 
 impl Settings {
-    pub const KEYS: [&'static str; 8] = [
+    pub const KEYS: [&'static str; 12] = [
         "server_address",
         "server_token",
         "server_machine",
@@ -136,6 +158,10 @@ impl Settings {
         "server_mdns",
         "server_max_answer_mib",
         "direct_mode",
+        "server_station_key",
+        "server_plain_any_host",
+        "server_tls_pin",
+        "server_tls_pinning",
     ];
 
     /// Sets one key. A value out of its range is an error that names the key and changes nothing; a key that is not one of these gives `Ok(false)` (it belongs to the program).
@@ -176,6 +202,28 @@ impl Settings {
                 self.server_max_answer_mib = kv::int_in(key, value, 1, 256)? as u32
             }
             "direct_mode" => self.direct_mode = kv::on_off(key, value)?,
+            "server_station_key" => {
+                let v = value.trim();
+                if !v.is_empty()
+                    && (!v.starts_with("eh3dst_")
+                        || v.contains(char::is_whitespace)
+                        || v.len() > 200)
+                {
+                    return Err(CoreError::Invalid(
+                        "server_station_key: the key of a station (eh3dst_...) with no space"
+                            .to_string(),
+                    ));
+                }
+                self.server_station_key = Secret::new(v);
+            }
+            "server_plain_any_host" => self.server_plain_any_host = kv::on_off(key, value)?,
+            "server_tls_pin" => {
+                let mut link = eh3d_serverclient::Settings::default();
+                link.set("server_tls_pin", value)
+                    .map_err(|e| CoreError::Invalid(e.to_string()))?;
+                self.server_tls_pin = link.server_tls_pin.join(",");
+            }
+            "server_tls_pinning" => self.server_tls_pinning = kv::on_off(key, value)?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -200,7 +248,14 @@ impl Settings {
         } else {
             "***".to_string()
         };
-        format!(
+        let station = if self.server_station_key.is_empty() {
+            String::new()
+        } else if reveal {
+            self.server_station_key.expose().to_string()
+        } else {
+            "***".to_string()
+        };
+        let mut out = format!(
             "server_address = {}\nserver_token = {}\nserver_machine = {}\nserver_timeout_s = {}\nserver_retries = {}\nserver_mdns = {}\nserver_max_answer_mib = {}\ndirect_mode = {}\n",
             self.server_address,
             token,
@@ -210,7 +265,15 @@ impl Settings {
             if self.server_mdns { "on" } else { "off" },
             self.server_max_answer_mib,
             if self.direct_mode { "on" } else { "off" }
-        )
+        );
+        out.push_str(&format!(
+            "server_station_key = {}\nserver_plain_any_host = {}\nserver_tls_pin = {}\nserver_tls_pinning = {}\n",
+            station,
+            if self.server_plain_any_host { "on" } else { "off" },
+            self.server_tls_pin,
+            if self.server_tls_pinning { "on" } else { "off" }
+        ));
+        out
     }
 
     /// How the program reaches its printers: through the server if there is an address, else discovery if it is on, else straight to a printer if the stand-alone mode is on.
@@ -229,6 +292,13 @@ impl Settings {
     /// A warning when the token would travel in the clear to an address that is not in the local network.
     pub fn plain_token_warning(&self) -> Option<&'static str> {
         if self.server_token.is_empty() || self.server_address.is_empty() {
+            return None;
+        }
+        if self
+            .server_address
+            .get(..8)
+            .is_some_and(|h| h.eq_ignore_ascii_case("https://"))
+        {
             return None;
         }
         let host = self
@@ -322,6 +392,36 @@ mod tests {
             "[xyz]:1",
         ] {
             assert!(valid_address(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_key_of_the_station_and_the_secure_link_are_read_written_and_never_shown() {
+        let d = Settings::default();
+        assert!(d.server_station_key.is_empty() && !d.server_plain_any_host);
+        assert!(d.server_tls_pin.is_empty() && d.server_tls_pinning);
+        let pin = "AB:".repeat(31) + "AB";
+        let s = Settings::from_text(&format!(
+            "server_address = https://192.0.2.10:18443\nserver_station_key = eh3dst_bench\nserver_plain_any_host = on\nserver_tls_pin = {pin}\nserver_tls_pinning = off\n"
+        ))
+        .unwrap();
+        assert_eq!(s.server_station_key.expose(), "eh3dst_bench");
+        assert_eq!(s.server_tls_pin, "ab".repeat(32));
+        assert!(s.server_plain_any_host && !s.server_tls_pinning);
+        assert!(!format!("{s:?}").contains("eh3dst_bench"));
+        assert!(!s.to_text(false).contains("eh3dst_bench"));
+        assert_eq!(Settings::from_text(&s.to_text(true)).unwrap(), s);
+        let link = crate::client::link_settings(&s).unwrap();
+        assert_eq!(link.server_address, "https://192.0.2.10:18443");
+        assert_eq!(link.server_station_key.expose(), "eh3dst_bench");
+        assert_eq!(link.server_tls_pin, vec!["ab".repeat(32)]);
+        for bad in [
+            "server_station_key = no-station",
+            "server_tls_pin = 1234",
+            "server_tls_pinning = maybe",
+            "server_address = https://h",
+        ] {
+            assert!(Settings::from_text(bad).is_err(), "{bad}");
         }
     }
 

@@ -48,6 +48,24 @@ pub fn settings_of(settings: &Settings) -> Result<sc::Settings, String> {
         "server_max_answer_mib",
         &settings.server_max_answer_mib.to_string(),
     )?;
+    put("server_station_key", settings.server_station_key.expose())?;
+    put(
+        "server_plain_any_host",
+        if settings.server_plain_any_host {
+            "on"
+        } else {
+            "off"
+        },
+    )?;
+    put("server_tls_pin", &settings.server_tls_pin)?;
+    put(
+        "server_tls_pinning",
+        if settings.server_tls_pinning {
+            "on"
+        } else {
+            "off"
+        },
+    )?;
     Ok(s)
 }
 
@@ -68,6 +86,16 @@ pub fn apply_to(settings: &mut Settings, s: &sc::Settings) -> Result<(), String>
     put(
         "server_max_answer_mib",
         &s.server_max_answer_mib.to_string(),
+    )?;
+    put("server_station_key", s.server_station_key.expose())?;
+    put(
+        "server_plain_any_host",
+        if s.server_plain_any_host { "on" } else { "off" },
+    )?;
+    put("server_tls_pin", &s.server_tls_pin.join(","))?;
+    put(
+        "server_tls_pinning",
+        if s.server_tls_pinning { "on" } else { "off" },
     )
 }
 

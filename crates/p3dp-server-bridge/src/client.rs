@@ -410,7 +410,7 @@ impl ServerClient {
         })
     }
 
-    /// A client over plain HTTP to the address of the settings.
+    /// A client to the address of the settings: HTTPS with the certificate pinned for an `https://` address, else plain HTTP.
     pub fn connect(settings: Settings) -> Result<ServerClient, BridgeError> {
         let link = link_settings(&settings)?;
         Ok(ServerClient {
@@ -840,6 +840,29 @@ pub fn link_settings(settings: &Settings) -> Result<sc::Settings, BridgeError> {
         (
             "server_max_answer_mib",
             settings.server_max_answer_mib.to_string(),
+        ),
+        (
+            "server_station_key",
+            settings.server_station_key.expose().to_string(),
+        ),
+        (
+            "server_plain_any_host",
+            if settings.server_plain_any_host {
+                "on"
+            } else {
+                "off"
+            }
+            .to_string(),
+        ),
+        ("server_tls_pin", settings.server_tls_pin.clone()),
+        (
+            "server_tls_pinning",
+            if settings.server_tls_pinning {
+                "on"
+            } else {
+                "off"
+            }
+            .to_string(),
         ),
     ];
     for (key, value) in pairs {

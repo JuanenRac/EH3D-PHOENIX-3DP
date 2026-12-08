@@ -15,6 +15,10 @@ They are the same keys, with the same ranges and defaults, as the common client 
 | `server_retries` | 0 to 5 | 2 | how many more tries after a failure on the network |
 | `server_mdns` | `on` or `off` | `off` | look for the server on the local network (nothing announces it yet) |
 | `server_max_answer_mib` | 1 to 256 | 8 | the most MiB read from one answer |
+| `server_station_key` | the key of a station (`eh3dst_...`), or empty | empty | write-only: the key of this station on the server; the login sends it, so the server counts the login as made at the workshop and not on a phone |
+| `server_plain_any_host` | `on` or `off` | `off` | plain HTTP also to an address outside the local network, where anybody on the way can read the token |
+| `server_tls_pin` | SHA-256 fingerprints (64 hexadecimal digits, colons allowed), up to 4, comma-separated, or empty | empty | with an `https://` address only a certificate with one of these fingerprints is taken; with none, nothing is sent |
+| `server_tls_pinning` | `on` or `off` | `on` | off takes any certificate of an `https://` address (still encrypted, but whoever answers is believed): a bench only |
 | `direct_mode` | `on` or `off` | `off` | the stand-alone mode: straight to a printer when there is no server |
 
 A value out of its range is an error that names the key and the line, and changes nothing. With no address, no discovery and no stand-alone mode, nothing is sent anywhere. A warning is given when the token would travel without encryption to an address outside the local network.
