@@ -1622,11 +1622,16 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "necesita EH3D_CORPUS"]
+    #[ignore = "needs EH3D_CORPUS"]
     fn the_private_captures_are_read_and_only_counts_and_a_short_hash_are_shown() {
         use crate::bambu_feed::{CaptureLimits, CaptureTransport, ReportTransport};
         let Some(root) = std::env::var_os("EH3D_CORPUS") else {
-            println!("SALTADO: EH3D_CORPUS no definido");
+            // the workflow of the private samples sets EH3D_CORPUS_REQUIRED: there a missing folder is a failure
+            assert!(
+                std::env::var_os("EH3D_CORPUS_REQUIRED").is_none(),
+                "EH3D_CORPUS is not set and EH3D_CORPUS_REQUIRED is"
+            );
+            println!("SKIPPED: EH3D_CORPUS is not set");
             return;
         };
         let mut files = Vec::new();

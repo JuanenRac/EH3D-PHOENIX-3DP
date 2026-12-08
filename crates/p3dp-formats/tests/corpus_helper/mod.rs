@@ -155,7 +155,7 @@ pub enum Outcome {
 
 /// Runs a reader on a copy and says what it did; a panic is caught and told as `Panic`, so the failure can be shown without the text of the panic.
 pub fn outcome<T>(run: impl FnOnce() -> Result<T, FormatError>) -> Outcome {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
+    match quietly(run) {
         Ok(Ok(_)) => Outcome::Read,
         Ok(Err(error)) => Outcome::Refused(code_of(&error)),
         Err(_) => Outcome::Panic,
@@ -227,4 +227,61 @@ pub fn files_in(root: &Path, sub: &str, ext: &str) -> Vec<PathBuf> {
     found.sort();
     found.truncate(MAX_FILES);
     found
+}
+
+/// The variable that turns a missing private folder into a failure instead of a skipped test (the workflow of the private samples sets it).
+#[allow(dead_code)]
+pub const ENV_CORPUS_REQUIRED: &str = "EH3D_CORPUS_REQUIRED";
+
+/// The private folder for the test `test`. When `EH3D_CORPUS` names no folder the test is skipped (it prints `SKIPPED` and gets `None`), unless `EH3D_CORPUS_REQUIRED` is set:
+/// then the test fails, so a run that was meant to read the samples can never pass without them.
+#[allow(dead_code)]
+pub fn root_or_skip(test: &str) -> Option<PathBuf> {
+    let root = corpus_root();
+    if root.is_none() {
+        assert!(
+            std::env::var_os(ENV_CORPUS_REQUIRED).is_none(),
+            "{test}: EH3D_CORPUS does not name a folder and EH3D_CORPUS_REQUIRED is set"
+        );
+        println!("SKIPPED: {test}: EH3D_CORPUS does not name a folder");
+    }
+    root
+}
+
+/// The end of a walk of the private folder: prints how many samples were read and fails when none was (the folder is named but holds nothing where the test looks: a folder
+/// missing, renamed or empty) or when a file of the folder could not be read. Only counts are printed, never a name.
+#[allow(dead_code)]
+pub fn require_samples(test: &str, read: usize, unreadable: usize) {
+    println!("CORPUS-COUNT {test} read={read} unreadable={unreadable}");
+    assert_eq!(
+        unreadable, 0,
+        "{test}: {unreadable} files of the private folder could not be read"
+    );
+    assert!(
+        read > 0,
+        "{test}: no sample was read, the private folder holds nothing where this test looks"
+    );
+}
+
+std::thread_local! {
+    static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `run` and catches a panic without printing its message: the text of a panic of a reader may hold a piece of a private file, and the log of the tests is kept. Panics
+/// outside of it (the failures of the test itself, which only carry the variant, a code and a hash) are printed as before.
+#[allow(dead_code)]
+pub fn quietly<T>(run: impl FnOnce() -> T) -> std::thread::Result<T> {
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if !QUIET.with(std::cell::Cell::get) {
+                previous(info);
+            }
+        }));
+    });
+    let was = QUIET.with(|quiet| quiet.replace(true));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+    QUIET.with(|quiet| quiet.set(was));
+    result
 }

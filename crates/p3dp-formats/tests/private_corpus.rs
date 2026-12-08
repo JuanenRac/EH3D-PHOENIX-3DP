@@ -7,12 +7,14 @@
 //!
 //! The samples are never copied into the repository, and a failure never names a file: it shows the variant, a stable code and a short hash of the bytes. What is asked of a reader is the
 //! same as in `corpus_variants.rs`: no panic, no loop (ten seconds a file) and a refusal with a code for a file that is cut, empty, filled with NUL bytes or in another encoding.
+//! With the folder named, a test that reads no sample, or meets a file it cannot read, fails; with `EH3D_CORPUS_REQUIRED` set, a missing folder fails too.
 
 #[allow(dead_code)]
 mod corpus_helper;
 
 use corpus_helper::{
-    code_of, corpus_root, files_in, label, mutate, outcome, short_hash, Outcome, Variant, ALL,
+    code_of, files_in, label, mutate, outcome, quietly, require_samples, root_or_skip, short_hash,
+    Outcome, Variant, ALL,
 };
 use p3dp_core::Limits;
 use p3dp_formats::gcode_meta::{self, ScanLimits};
@@ -243,19 +245,22 @@ fn finish(tally: &Tally, what: &str) {
 }
 
 #[test]
-#[ignore = "necesita EH3D_CORPUS"]
+#[ignore = "needs EH3D_CORPUS"]
 fn the_original_samples_are_read_or_refused_and_never_a_panic() {
-    let Some(root) = corpus_root() else {
-        println!("SALTADO: EH3D_CORPUS no definido");
+    let Some(root) = root_or_skip("the_original_samples_are_read_or_refused_and_never_a_panic")
+    else {
         return;
     };
+    let (mut seen, mut unreadable) = (0usize, 0usize);
     let l = limits();
     for reader in readers() {
         let mut tally = Tally::default();
         for path in files_in(&root, "3dp", reader.ext) {
             let Ok(bytes) = std::fs::read(&path) else {
+                unreadable += 1;
                 continue;
             };
+            seen += 1;
             let (result, in_time) = timed(&reader, &bytes, &l);
             if result == Outcome::Panic {
                 tally.bad.push(label(
@@ -275,15 +280,21 @@ fn the_original_samples_are_read_or_refused_and_never_a_panic() {
         }
         finish(&tally, &format!("original {}", reader.ext));
     }
+    require_samples(
+        "the_original_samples_are_read_or_refused_and_never_a_panic",
+        seen,
+        unreadable,
+    );
 }
 
 #[test]
-#[ignore = "necesita EH3D_CORPUS"]
+#[ignore = "needs EH3D_CORPUS"]
 fn the_damaged_copies_in_the_folder_are_refused_as_they_should() {
-    let Some(root) = corpus_root() else {
-        println!("SALTADO: EH3D_CORPUS no definido");
+    let Some(root) = root_or_skip("the_damaged_copies_in_the_folder_are_refused_as_they_should")
+    else {
         return;
     };
+    let (mut seen, mut unreadable) = (0usize, 0usize);
     let l = limits();
     for reader in readers() {
         let mut tally = Tally::default();
@@ -292,9 +303,14 @@ fn the_damaged_copies_in_the_folder_are_refused_as_they_should() {
             &format!("rechazo_generados/{}", reader.ext),
             reader.ext,
         ) {
-            let (Some(variant), Ok(bytes)) = (variant_of(&path), std::fs::read(&path)) else {
+            let Some(variant) = variant_of(&path) else {
                 continue;
             };
+            let Ok(bytes) = std::fs::read(&path) else {
+                unreadable += 1;
+                continue;
+            };
+            seen += 1;
             let (result, in_time) = timed(&reader, &bytes, &l);
             if result == Outcome::Panic || !in_time {
                 tally.bad.push(label(variant, "panic or slow", &bytes));
@@ -307,15 +323,21 @@ fn the_damaged_copies_in_the_folder_are_refused_as_they_should() {
         }
         finish(&tally, &format!("damaged {}", reader.ext));
     }
+    require_samples(
+        "the_damaged_copies_in_the_folder_are_refused_as_they_should",
+        seen,
+        unreadable,
+    );
 }
 
 #[test]
-#[ignore = "necesita EH3D_CORPUS"]
+#[ignore = "needs EH3D_CORPUS"]
 fn the_originals_damaged_in_memory_are_refused_as_they_should() {
-    let Some(root) = corpus_root() else {
-        println!("SALTADO: EH3D_CORPUS no definido");
+    let Some(root) = root_or_skip("the_originals_damaged_in_memory_are_refused_as_they_should")
+    else {
         return;
     };
+    let (mut seen, mut unreadable) = (0usize, 0usize);
     let l = limits();
     for reader in readers() {
         let mut tally = Tally::default();
@@ -325,8 +347,10 @@ fn the_originals_damaged_in_memory_are_refused_as_they_should() {
                 break;
             }
             let Ok(bytes) = std::fs::read(&path) else {
+                unreadable += 1;
                 continue;
             };
+            seen += 1;
             if bytes.len() > MAX_ORIGINAL_BYTES {
                 continue;
             }
@@ -354,6 +378,11 @@ fn the_originals_damaged_in_memory_are_refused_as_they_should() {
             &format!("in memory {} ({taken} originals)", reader.ext),
         );
     }
+    require_samples(
+        "the_originals_damaged_in_memory_are_refused_as_they_should",
+        seen,
+        unreadable,
+    );
 }
 
 /// The hash is the only name a sample has in a message: it is the same for the same bytes, and it says nothing of the file.
@@ -367,18 +396,22 @@ fn a_sample_is_named_by_a_hash_and_never_by_its_file() {
 }
 
 #[test]
-#[ignore = "necesita EH3D_CORPUS"]
+#[ignore = "needs EH3D_CORPUS"]
 fn the_binary_g_code_originals_unpack_to_text_or_are_refused_and_never_a_panic() {
-    let Some(root) = corpus_root() else {
-        println!("SALTADO: EH3D_CORPUS no definido");
+    let Some(root) =
+        root_or_skip("the_binary_g_code_originals_unpack_to_text_or_are_refused_and_never_a_panic")
+    else {
         return;
     };
+    let (mut seen, mut unreadable) = (0usize, 0usize);
     let l = limits();
     let (mut unpacked, mut refused) = (0usize, 0usize);
     for path in files_in(&root, "3dp", "bgcode") {
         let Ok(bytes) = std::fs::read(&path) else {
+            unreadable += 1;
             continue;
         };
+        seen += 1;
         let started = Instant::now();
         match p3dp_formats::bgcode_gcode::read_gcode(&bytes, &l) {
             Ok(text) => {
@@ -399,17 +432,24 @@ fn the_binary_g_code_originals_unpack_to_text_or_are_refused_and_never_a_panic()
         );
     }
     println!("bgcode unpacked: {unpacked} read, {refused} refused");
+    require_samples(
+        "the_binary_g_code_originals_unpack_to_text_or_are_refused_and_never_a_panic",
+        seen,
+        unreadable,
+    );
 }
 
 /// The resin files of the private folder, one extension at a time: how many are read (and their layers checked), how many are refused and why. A refusal is told by its code
 /// (`version`, `type`, `malformed`...) and the short hash of the file, never by its name.
 #[test]
-#[ignore = "necesita EH3D_CORPUS"]
+#[ignore = "needs EH3D_CORPUS"]
 fn the_resin_originals_are_read_or_refused_with_a_code_and_never_a_panic() {
-    let Some(root) = corpus_root() else {
-        println!("SALTADO: EH3D_CORPUS no definido");
+    let Some(root) =
+        root_or_skip("the_resin_originals_are_read_or_refused_with_a_code_and_never_a_panic")
+    else {
         return;
     };
+    let (mut seen, mut unreadable) = (0usize, 0usize);
     let l = limits();
     for ext in [
         "goo", "ctb", "cbddlp", "photon", "pwmx", "phz", "fdg", "lys",
@@ -418,11 +458,13 @@ fn the_resin_originals_are_read_or_refused_with_a_code_and_never_a_panic() {
         let mut refused: BTreeMap<&'static str, usize> = BTreeMap::new();
         for path in files_in(&root, "3dp", ext) {
             let Ok(bytes) = std::fs::read(&path) else {
+                unreadable += 1;
                 continue;
             };
+            seen += 1;
             let started = Instant::now();
             let name = format!("a.{ext}");
-            let result = std::panic::catch_unwind(|| resin_file::read_named(&name, &bytes, &l));
+            let result = quietly(|| resin_file::read_named(&name, &bytes, &l));
             assert!(
                 started.elapsed() < Duration::from_secs(10),
                 "{}",
@@ -458,4 +500,9 @@ fn the_resin_originals_are_read_or_refused_with_a_code_and_never_a_panic() {
             }
         );
     }
+    require_samples(
+        "the_resin_originals_are_read_or_refused_with_a_code_and_never_a_panic",
+        seen,
+        unreadable,
+    );
 }

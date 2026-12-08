@@ -1,6 +1,5 @@
 //! The settings of the link to the server: the same keys, ranges and defaults as the common client of the suite, plus the switch of the stand-alone mode.
 
-use eh3d_serverclient::path_segment;
 use p3dp_core::kv;
 use p3dp_core::{CoreError, Secret};
 
@@ -109,20 +108,22 @@ pub fn valid_address(a: &str) -> Result<(), String> {
     }
 }
 
+/// Whether the host is in the local network: an address of loopback or of a private range, read as an address (a name that only begins like one,
+/// such as `10.example.com`, is not), or the name `localhost` or a name of the local network that ends in `.local`.
 fn is_local_host(host: &str) -> bool {
-    if matches!(host, "localhost" | "127.0.0.1" | "[::1]")
-        || host.starts_with("127.")
-        || host.starts_with("10.")
-        || host.starts_with("192.168.")
-    {
-        return true;
-    }
-    if let Some(rest) = host.strip_prefix("172.") {
-        if let Some(Ok(second)) = rest.split('.').next().map(str::parse::<u8>) {
-            return (16..=31).contains(&second);
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    match bare.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private(),
+        // loopback and the unique local addresses (fc00::/7)
+        Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
+        Err(_) => {
+            let name = bare.to_ascii_lowercase();
+            name == "localhost" || name.ends_with(".local")
         }
     }
-    host.ends_with(".local")
 }
 
 impl Settings {
@@ -239,15 +240,6 @@ impl Settings {
         } else {
             Some("the token travels without encryption to an address outside the local network: put the server behind HTTPS")
         }
-    }
-
-    /// The path of a route of this machine, `/api/v1/machines/<machine>/<rest>`, with the name made safe for a path.
-    pub fn machine_path(&self, rest: &str) -> String {
-        format!(
-            "/api/v1/machines/{}/{}",
-            path_segment(&self.server_machine),
-            rest.trim_start_matches('/')
-        )
     }
 }
 
@@ -382,11 +374,31 @@ mod tests {
     }
 
     #[test]
-    fn the_machine_goes_into_a_path_safely() {
+    fn a_name_that_only_begins_like_a_private_address_is_not_local() {
         let mut s = Settings::default();
-        s.set("server_machine", "p1s.1").unwrap();
-        assert_eq!(s.machine_path("/jobs"), "/api/v1/machines/p1s.1/jobs");
-        assert_eq!(s.machine_path("jobs"), "/api/v1/machines/p1s.1/jobs");
+        s.set("server_token", "t").unwrap();
+        for far in [
+            "10.example.com:18200",
+            "192.168.example.net:1",
+            "127.x.org:1",
+            "172.16.example.org:1",
+            "10.0.0.1.example.com:1",
+            "notlocal:1",
+        ] {
+            s.set("server_address", far).unwrap();
+            assert!(s.plain_token_warning().is_some(), "{far}");
+        }
+        for local in [
+            "192.168.1.9:1",
+            "172.31.255.1:1",
+            "[::1]:1",
+            "[fd00::5]:1",
+            "LOCALHOST:1",
+            "Printer.LOCAL:1",
+        ] {
+            s.set("server_address", local).unwrap();
+            assert!(s.plain_token_warning().is_none(), "{local}");
+        }
     }
 
     #[test]

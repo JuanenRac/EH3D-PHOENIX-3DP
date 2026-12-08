@@ -274,7 +274,9 @@ mod corpus_helper;
 /// A plain G-code program, or a file of a project, that is damaged in the ten ways the suite holds every reader to: it is read, read with a warning, or refused with the exit code 1 and a reason,
 /// never a panic. The files of the private folder (the program that reads them is the command line) are only read by tests that need `EH3D_CORPUS` and are ignored in the CI.
 mod damaged_copies {
-    use super::corpus_helper::{corpus_root, files_in, label, mutate, short_hash, Variant, ALL};
+    use super::corpus_helper::{
+        files_in, label, mutate, require_samples, root_or_skip, short_hash, Variant, ALL,
+    };
     use eh3d_phoenix_3dp::cli;
     use eh3d_phoenix_3dp::eh3dfile::{self, Heat};
     use std::collections::BTreeMap;
@@ -375,7 +377,7 @@ mod damaged_copies {
             let mut counts = [0usize; 3];
             for path in files_in(root, sub, ext) {
                 let Ok(bytes) = std::fs::read(&path) else {
-                    continue;
+                    panic!("{ext}: a file of the private folder could not be read");
                 };
                 let started = Instant::now();
                 let done = project(dir, &format!("sample.{ext}"), &bytes);
@@ -421,33 +423,38 @@ mod damaged_copies {
         tally
     }
 
-    fn tell(what: &str, tally: &BTreeMap<&'static str, [usize; 3]>) {
+    /// Prints the counts of a walk and fails when it read no file at all (a folder of the private folder missing, renamed or empty).
+    fn tell(test: &str, what: &str, tally: &BTreeMap<&'static str, [usize; 3]>) {
         for (ext, [read, refused, all]) in tally {
             println!("{what} {ext}: {all} files, {read} read, {refused} refused, no panic");
         }
+        require_samples(test, tally.values().map(|counts| counts[2]).sum(), 0);
     }
 
     #[test]
-    #[ignore = "necesita EH3D_CORPUS"]
+    #[ignore = "needs EH3D_CORPUS"]
     fn the_original_samples_never_make_the_command_line_panic() {
-        let Some(root) = corpus_root() else {
-            println!("SALTADO: EH3D_CORPUS no definido");
+        let test = "the_original_samples_never_make_the_command_line_panic";
+        let Some(root) = root_or_skip(test) else {
             return;
         };
         let dir = folder("originals");
-        tell("original", &walk(&root, "3dp", &dir, false));
+        let tally = walk(&root, "3dp", &dir, false);
         let _ = std::fs::remove_dir_all(&dir);
+        tell(test, "original", &tally);
     }
 
     #[test]
-    #[ignore = "necesita EH3D_CORPUS"]
+    #[ignore = "needs EH3D_CORPUS"]
     fn the_damaged_copies_in_the_folder_make_the_command_line_refuse_or_read_with_a_warning() {
-        let Some(root) = corpus_root() else {
-            println!("SALTADO: EH3D_CORPUS no definido");
+        let test =
+            "the_damaged_copies_in_the_folder_make_the_command_line_refuse_or_read_with_a_warning";
+        let Some(root) = root_or_skip(test) else {
             return;
         };
         let dir = folder("copies");
-        tell("damaged", &walk(&root, "rechazo_generados", &dir, true));
+        let tally = walk(&root, "rechazo_generados", &dir, true);
         let _ = std::fs::remove_dir_all(&dir);
+        tell(test, "damaged", &tally);
     }
 }
