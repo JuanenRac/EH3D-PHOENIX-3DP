@@ -476,7 +476,7 @@ mod tests {
     fn client(token: &str) -> (ServerClient, SimPrinterServer) {
         let sim = SimPrinterServer::new();
         let mut s = Settings::default();
-        s.set("server_address", "192.168.0.180:18200").unwrap();
+        s.set("server_address", "10.20.30.40:18200").unwrap();
         s.set("server_token", token).unwrap();
         let c = ServerClient::new(s, Box::new(sim.clone()))
             .unwrap()

@@ -17,7 +17,7 @@ const CODE: &str = "k7Qx9pWz";
 fn client() -> (ServerClient, SimPrinterServer) {
     let sim = SimPrinterServer::new();
     let mut s = Settings::default();
-    s.set("server_address", "192.168.0.180:18200").unwrap();
+    s.set("server_address", "10.20.30.40:18200").unwrap();
     s.set("server_token", TOKEN).unwrap();
     let c = ServerClient::new(s, Box::new(sim.clone()))
         .unwrap()
@@ -231,7 +231,7 @@ fn the_switch_comes_back_as_not_changed_while_its_tag_is_the_same() {
     }
     // without a login the read is refused like every other
     let mut s = Settings::default();
-    s.set("server_address", "192.168.0.180:18200").unwrap();
+    s.set("server_address", "10.20.30.40:18200").unwrap();
     let mut anon = ServerClient::new(s, Box::new(SimPrinterServer::new())).unwrap();
     assert!(anon.bambu_lan_switch(None).is_err());
 }

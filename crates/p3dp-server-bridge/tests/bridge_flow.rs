@@ -13,7 +13,7 @@ const SAFE: &str = "G28\nM140 S60\nM104 S210\nG1 X10 Y10 E1 F1200\nM104 S0\nM140
 
 fn settings(token: &str) -> Settings {
     let mut s = Settings::default();
-    s.set("server_address", "192.168.0.180:18200").unwrap();
+    s.set("server_address", "10.20.30.40:18200").unwrap();
     s.set("server_token", token).unwrap();
     s.set("server_machine", "workshop").unwrap();
     s

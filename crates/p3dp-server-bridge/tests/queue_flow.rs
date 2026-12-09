@@ -19,7 +19,7 @@ fn limits() -> TempLimits {
 
 fn client() -> (ServerClient, SimPrinterServer) {
     let mut s = Settings::default();
-    s.set("server_address", "192.168.0.180:18200").unwrap();
+    s.set("server_address", "10.20.30.40:18200").unwrap();
     s.set("server_token", TOKEN).unwrap();
     s.set("server_machine", "workshop").unwrap();
     // the tests fix their own retry settings: one try, no waiting

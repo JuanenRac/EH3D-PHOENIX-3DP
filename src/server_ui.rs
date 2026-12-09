@@ -356,7 +356,7 @@ mod tests {
         let mut ui = ServerUi::new(&Settings::default());
         assert!(!ui.has_server() && ui.device_client().is_none());
         ui.refresh();
-        let mut ui = ServerUi::new(&settings("192.168.0.180:18200", ""));
+        let mut ui = ServerUi::new(&settings("10.20.30.40:18200", ""));
         assert!(ui.has_server() && ui.device_client().is_some());
         assert!(!format!("{ui:?}").contains("secret"));
     }
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn applying_the_form_makes_the_clients_again_and_gives_the_lines_to_keep() {
         let sim = SimPrinterServer::new();
-        let start = settings("192.168.0.180:18200", TOKEN);
+        let start = settings("10.20.30.40:18200", TOKEN);
         let bridge = ServerClient::new(start.clone(), Box::new(sim)).unwrap();
         let mut ui = ServerUi::with_bridge(bridge);
         assert!(ui.has_server());

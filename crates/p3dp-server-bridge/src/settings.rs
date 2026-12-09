@@ -453,7 +453,7 @@ mod tests {
     fn the_warning_for_a_token_in_the_clear() {
         let mut s = Settings::default();
         s.set("server_token", "t").unwrap();
-        s.set("server_address", "192.168.0.180:18200").unwrap();
+        s.set("server_address", "10.20.30.40:18200").unwrap();
         assert!(s.plain_token_warning().is_none());
         for local in [
             "localhost:1",
