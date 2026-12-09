@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/sim.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The simulators: a printer in memory with the HTTP of Moonraker or of OctoPrint in front of it. They are doubles written from the public description of those
 //! protocols, to test the drivers without a network; they are not the real servers and nothing proves a real one answers the same way.
 

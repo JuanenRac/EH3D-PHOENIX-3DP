@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-profiles/src/machines.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The catalog of printers of the suite (`eh3d-printers` of EH3D-COMMON) laid over the table of the program: for the models it covers, the figures that name a page of the maker
 //! win, the models the table lacks are added, and every figure that differs between the two is kept as a [`Difference`] so nothing changes in silence.
 

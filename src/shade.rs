@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/shade.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The solid look of the Prepare tab, without a window: the triangles of the parts on the bed turned into flat shaded polygons on the screen (nearest last, so a painter can lay them
 //! one over the other), the bed with its grid, its edge, the box of the printer and the three axes as lines, and the standard views (top, front, side, corner). The window only
 //! fills the polygons and strokes the lines it is given. The look is flat shading from one light that follows the camera a little and the sun above; that is all, and it is enough to read

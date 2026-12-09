@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-core/src/kv.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The settings file: lines of `key = value`, `#` starts a comment, blank lines are ignored. One reader for every file of settings of the program.
 
 use crate::error::CoreError;

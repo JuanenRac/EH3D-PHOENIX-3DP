@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/backoff.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The pauses between tries: they double up to a limit, with a jitter so that many clients do not knock at the same moment. A seed makes them repeatable.
 
 use p3dp_core::rng::Rng;

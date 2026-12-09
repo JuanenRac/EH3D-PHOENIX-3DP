@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/adhesion.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What helps the first layer to hold to the bed: a skirt (loops apart from the part), a brim (loops that touch it) and a raft (layers under it). They are paths like any other, so
 //! the preview shows them, the time counts them and the G-code writes them; and a loop that would leave the bed is caught by the same check as every other path.
 

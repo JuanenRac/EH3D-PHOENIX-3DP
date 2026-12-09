@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/tests/filament_checks.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The checkers of the filament and of the pauses of a program, and the figures too long to be numbers that the reader of the moves must not follow.
 
 use p3dp_core::{Dialect, TempLimits};

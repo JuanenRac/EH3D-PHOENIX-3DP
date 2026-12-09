@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/held.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What a slice took from the filament, held to the printer or refused, and why: one list for the command line and the window, in the eight languages. Nothing is cut down in
 //! silence: a speed over the printer refuses the slice, and every figure that is held is named with who states it.
 

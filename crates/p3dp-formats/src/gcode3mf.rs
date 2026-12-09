@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/gcode3mf.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The package a printer of the Bambu family is given: a 3MF package (a ZIP laid out by the Open Packaging Conventions, with the model part that the 3MF core specification asks
 //! for) that carries the G-code of one plate beside it, in `Metadata/plate_1.gcode`, with its MD5 checksum, a picture of the plate and a few facts about the print. Such a file
 //! is named `.gcode.3mf`.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/panels.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The panels, the workspaces and the menus of the window as data, with no window in them: which panels there are and what each is called in the eight languages, the factory arrangement of
 //! each workspace, how the four old tabs (Prepare, Preview, Device and Project) map onto the workspaces, the menu bar and which of its entries can be chosen at a given moment, and the
 //! rule that decides when the arrangement is written to the settings file. The window (`gui`) draws these with the frame of the suite (`eh3d-dock`) and only does what they say.

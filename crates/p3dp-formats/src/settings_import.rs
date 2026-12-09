@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/settings_import.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Reading every setting of a file that a person brings: a 3MF project of another program, or a profile saved as JSON or as `key = value` lines (INI). Nothing is interpreted
 //! here: each key comes out with its values as text, and **everything that was not read is listed with the reason**, so nothing is lost in silence. The layouts were learned
 //! from how such files look, never from the code of the programs that write them. Nothing is extracted to disk and nothing is written back.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - tools/workspace_pictures.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Writes one picture (SVG) of each workspace of the window, drawn from the model of the arrangement alone: the menu bar on top and, under it, the groups of panels of the workspace with their tabs.
 //!
 //!     cargo run --example workspace_pictures -- [--out images/layouts] [--lang en] [--size 1280x720]

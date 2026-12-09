@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/multi.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A print with several materials, as a plan: the tools (a spool of a feeder or a head of a toolchanger), the layers at which the tool changes, the purge that cleans the nozzle after
 //! each change and the tower that holds it. The change happens between two layers, so a part is divided by height (a colour or a material from a layer on); painting a colour on a
 //! surface and the offsets of the heads of a toolchanger are not here.

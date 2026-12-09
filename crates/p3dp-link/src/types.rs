@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/types.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The normalized state and the normalized commands: every protocol is mapped onto these, so the rest of the program knows one language.
 
 use p3dp_core::machine::Zone;

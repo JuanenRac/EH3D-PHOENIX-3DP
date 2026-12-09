@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/infill.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The fill of the inside of a layer: solid skins where nothing covers a spot on the layers above or below, bridges where a skin hangs over nothing, and the sparse infill in the
 //! pattern the settings ask for (rectilinear, grid or gyroid). Every pattern is made of polylines that are cut in short pieces; each piece is judged by its middle, and the pieces of
 //! a kind that follow one another are joined again, so a straight line is one path and a wave is one path. The gyroid is the zero set of

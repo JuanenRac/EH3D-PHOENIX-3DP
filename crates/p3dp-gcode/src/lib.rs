@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/src/lib.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! PHOENIX-3DP G-code: the writers of each dialect and the checker of a program against the limits of a model.
 //! A temperature or a move that is not allowed is an error and nothing is written for it: a value is never cut down to a limit.
 #![forbid(unsafe_code)]

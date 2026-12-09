@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/geom.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The plane geometry of a layer, in millimetres: areas, the inside of a set of loops, the offset of a loop inwards (with the loops that the offset crosses itself in cut apart), and
 //! the lines of a rectilinear infill clipped to a region. A loop is a closed list of points; the material of a layer lies on the LEFT of its loops (outer loops turn
 //! counter-clockwise, holes clockwise).

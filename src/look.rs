@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/look.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! How the window looks, as data and without the window: the colours, the mark of the program and the small drawings of the four tabs (all drawn here from a few points, not taken
 //! from anywhere), and the layout of the window by its size. The window draws these; the tests check them: that the text can be read on every background, that every drawing stays
 //! in its square, and that the parts of the layout fill the window without lying on one another.

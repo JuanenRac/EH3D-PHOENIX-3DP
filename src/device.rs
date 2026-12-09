@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/device.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What the Device tab shows and does about the printers of the EH3D server, with no window: the machines, their heaters, the layer, the queue, and the few things a person can
 //! do. The rules the tab keeps:
 //!

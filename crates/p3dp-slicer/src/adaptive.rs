@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/adaptive.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Layers whose height follows the shape: a wall that leans shows a step between two layers (the cusp), and the step is the height of the layer times how flat the wall lies, so a
 //! flat dome wants thin layers and a straight wall can have thick ones. The height of each layer is the one that keeps the step under `adaptive_cusp_mm`, kept between the thinnest and
 //! the thickest layer the person allows. A face that is exactly flat does not count: it has no step, it is a skin. The first layer keeps its own height, the last one is whatever is

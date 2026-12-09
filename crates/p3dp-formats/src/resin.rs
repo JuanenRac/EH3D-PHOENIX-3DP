@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/resin.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Files of resin (mSLA) printers, read from their headers only, and the time a job of layers takes to expose.
 //!
 //! Resin printers take layers as images, and most makers keep their file format to themselves. This module reads only what is open: a package in the form of a ZIP that holds a plain

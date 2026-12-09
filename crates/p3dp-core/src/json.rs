@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-core/src/json.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A small JSON reader and writer (RFC 8259) with no dependency: the answers of the printers and of the server are read with it. Depth and size are limited, and
 //! a number that is not finite never comes out of it.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/emit.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! From the plan to the moves of the head and to G-code. The moves are worked out once (`layer_moves`) and used for the time, the summaries and the file, so the three agree. The
 //! file is written by the writer of the program, which refuses a temperature over the limit and a coordinate outside the bed: this module cannot write what that one refuses.
 

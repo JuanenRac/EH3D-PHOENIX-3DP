@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/retry.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The rules for trying again, the same as the client of the server: a connection that could not be made is tried again for any method (nothing was sent); a time-out
 //! or a 502, 503 or 504 only for the methods that can be sent twice (never for a POST, which could do the thing twice).
 

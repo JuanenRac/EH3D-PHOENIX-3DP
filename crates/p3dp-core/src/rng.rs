@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-core/src/rng.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A small seeded generator (xorshift64*) for tests and for the jitter of the retries: the same seed always gives the same numbers.
 
 /// The generator. It is not for secrets.

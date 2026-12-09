@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-core/tests/product_core.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Behaviour of the core at its exact edges: the JSON reader, the settings reader, the limits, the lengths, the mesh checks, the temperature limits and the seeded generator.
 
 use p3dp_core::error::CoreError;

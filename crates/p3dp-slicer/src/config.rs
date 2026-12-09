@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/config.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The settings of a slice. Every value has a range and a conservative default, is read from a `key = value` file like the other settings of the program, and a value outside its
 //! range is an error that names the key: nothing is lowered or raised to fit. Whatever was tuned lives here and in the file, not in the code.
 

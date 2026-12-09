@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/src/extrusion.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The filament checker of a program: it reads how much filament a G-code program of someone else pushes or pulls in one move, and what it asks of a change of filament, and finds
 //! every figure that is absurd. It is a reader and nothing else: no line is changed, run or sent, and a length is never cut down to the limit. It also lists the lines that stop the
 //! print and wait for a person, which is not a fault but a thing to know before a program runs unattended.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/preview.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The Preview tab without the window: slices the model that is loaded, keeps the plan, the slider of layers, the kinds of line that are shown and the camera, and gives the lines of
 //! the plan already projected on the screen. The slicer and the viewer model do the work; this puts them in the order a person uses them.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-profiles/tests/product_profiles.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Edge cases of the profiles: the catalog of printers and how it is read, the checks of one profile, the file an owner writes and edits, what a printer says about several
 //! materials, the filaments and the resins with their checks against a printer. A profile is written to a file and read back; a value that is out of its range, a name that could
 //! begin another line of the file and a limit that is raised are all given to the code, which refuses or tells.

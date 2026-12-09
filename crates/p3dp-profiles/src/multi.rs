@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-profiles/src/multi.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What a printer has for several materials or colours, read from the words the catalog keeps (`AMS`, `CFS (4 colours, up to 16)`, `toolchanger (up to 5)`, `IDEX`...), as a number
 //! of tools the slicer can be asked for. The words come from the data sheets of the makers; a system that is only optional (a kit the owner may or may not have fitted) is told as
 //! such, and the slicer asks the owner to say it is there before it plans for it.

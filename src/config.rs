@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/config.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The settings file of the program: the limits of the readers, the link to the server and the language, in one file of `key = value` lines.
 //! A key that no part knows is an error that names the line, so a typo is not silently ignored.
 

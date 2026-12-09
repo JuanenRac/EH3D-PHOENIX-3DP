@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-profiles/src/catalog.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The catalog: the printers that come with the program, read from a table of facts that is part of the source.
 
 use crate::profile::{Connectivity, LimitSource, PrinterProfile, ProfileError, Technology};

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/project3mf.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Reading the projects that other programs save as 3MF, in read-only mode: which program made the package, which objects and plates it holds and a handful of the settings it was
 //! sliced with. It reads the small files of metadata that sit beside the model, and of the model itself only its metadata and the items of its `build`; the shapes (which these programs often split into component files) are not read here, and
 //! nothing is written back. The layouts it knows were learned from how the packages look (names of entries, names of tags and keys), never from the code or the texts of those programs.

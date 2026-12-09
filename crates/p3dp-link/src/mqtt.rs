@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/mqtt.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The part of MQTT 3.1.1 that a link to a printer needs, as bytes and nothing else: the packets are built and read here and no socket is opened. A client of a printer sends
 //! CONNECT (with a user and a password), SUBSCRIBE to one topic, PUBLISH at quality 0 and PINGREQ, and reads CONNACK, SUBACK, PUBLISH and PINGRESP. Quality 1 and 2 are
 //! refused on purpose (they need a store of unfinished packets, and a printer does not need them for a state and a few controls).

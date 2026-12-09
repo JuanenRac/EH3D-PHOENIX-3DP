@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/png_write.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A writer of PNG files for the pictures of the window (`--shot`), with no outside library: 8 bits per channel, RGBA, no filter, and the data of the image in the "stored" blocks
 //! of the zlib format (no compression, so the file is larger than it could be and the code is short enough to be checked by reading it). The CRC of each chunk and the Adler-32 of
 //! the data are worked out here and the tests read the file back with the inflate reader of the program.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-server-bridge/src/client.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The client of the `printer3d` plugin of the server. It speaks the routes of the machine plugins of the server (`/api/v1/work/machines`, `/api/v1/work/jobs`, the routes of the
 //! printer under a machine) over the one client of the suite, so the login, the renewal, the retries, the state of the link and the text of every refusal are the ones the other
 //! programs have. What is this program's own is here: the checks of a program before it leaves (the limits of temperature of the model, refused and never cut down), the job that

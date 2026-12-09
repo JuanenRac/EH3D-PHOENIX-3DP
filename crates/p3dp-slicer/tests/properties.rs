@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/tests/properties.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Properties of the slicer over shapes made from a fixed seed: the plastic laid down is the volume of the part, nothing leaves the bed, the head only goes up, and no temperature goes
 //! past the limits of the machine. The G-code is read back by a small reader of the tests, not by the code that wrote it.
 

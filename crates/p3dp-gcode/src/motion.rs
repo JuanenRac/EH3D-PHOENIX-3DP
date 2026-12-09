@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/src/motion.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The movements of a G-code program, read to be looked at and checked: the lines each layer lays down and travels, the filament they take and every move that leaves the build
 //! volume of a printer. It is a reader and nothing else: no line is changed, run or sent. What it cannot follow (a position that is not known, a move written in a way it does
 //! not read) is counted and said, never guessed; a macro with a name of its own is not followed.

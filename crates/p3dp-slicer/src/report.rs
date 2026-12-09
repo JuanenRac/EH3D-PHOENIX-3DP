@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/report.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What a plan comes to, in the terms a person plans a print by: the material it takes (length, volume, weight and cost, and how much of that each kind of line takes), the layers that go
 //! by so fast the plastic has no time to cool and the slowest layers, and where the print stands after each layer (time gone, time left, share done, filament used). All of it is
 //! computed from the plan and from the figures it is given; nothing is looked up, and a figure that makes no sense (a density of zero, a negative price) is refused, never assumed.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/timing.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The time a run of moves takes when the head has to speed up and slow down. Each move is a block with a length and a top speed; the speed at the joint of two blocks is limited by
 //! the angle between them (a straight joint keeps the speed, a joint that turns all the way back goes to the corner speed) and by how much the head can speed up or slow down over
 //! the length of the block, found by a pass back from the end and a pass forward from the start. Each block is then a trapezoid of speed. The result is longer than the plain

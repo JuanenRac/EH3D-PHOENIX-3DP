@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/src/writer.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The writer of G-code. One `Writer` is made for a dialect, the temperature limits of the model and its build volume; every call checks before it writes.
 
 use p3dp_core::machine::{TempError, Zone};

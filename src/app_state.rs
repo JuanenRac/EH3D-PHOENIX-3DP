@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/app_state.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What the window shows and changes, with no window: the tab, the printer chosen, the model loaded, the lines of the report and the simulated device. Everything the
 //! window does goes through here, so everything it does is tested.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/demo.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The model the window shows when it is asked for a demonstration (`--demo`) and no model is given: a goblet turned from a few radii, one closed solid with no holes, so that it
 //! can be sliced and looked at on every tab. It is built here from numbers; it is not a file taken from anywhere.
 

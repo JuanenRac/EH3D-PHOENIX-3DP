@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-server-bridge/src/settings.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The settings of the link to the server: the same keys, ranges and defaults as the common client of the suite, plus the switch of the stand-alone mode.
 
 use p3dp_core::kv;

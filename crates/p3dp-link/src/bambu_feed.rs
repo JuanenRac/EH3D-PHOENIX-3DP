@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/bambu_feed.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Where the messages of a Bambu report come from, as a contract that can only read. `ReportTransport` hands out one message at a time and has no way to send anything, so a
 //! screen or a command built on it cannot change what a printer does. Two implementations exist and both are in memory: `FakeTransport` (a printer made up by a seed, or a list of
 //! messages given by hand, with a way to fail on purpose) and `CaptureTransport` (the messages of a file that somebody saved). Their evidence is `simulator` and `capture`: no

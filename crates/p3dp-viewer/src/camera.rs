@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-viewer/src/camera.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The orbit camera of the viewer: it turns around a point on the plate, moves nearer or farther, slides across the view, projects a point of the world to the screen and
 //! turns a point of the screen into a ray. Every number that comes in is checked; a number that is not a number changes nothing. The z axis of the world is up, as on a printer.
 

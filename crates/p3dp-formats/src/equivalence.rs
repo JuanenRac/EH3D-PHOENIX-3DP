@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/equivalence.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The readers that work on a stream are held to the ones that had the whole document (`reference`): the same meshes, the same metadata and the same refusals, word for word,
 //! over made-up models and damaged copies of them. The last test, which is ignored by default, measures one against the other on a large model made on the spot.
 

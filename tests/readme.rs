@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - tests/readme.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What the READMEs say about the program is true: the number of tests is the real one, and the commands they show are commands of the program.
 
 use std::path::{Path, PathBuf};

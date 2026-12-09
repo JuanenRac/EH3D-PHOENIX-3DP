@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/src/template.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The start and end G-code a person writes for their own machine. The program writes its own start and end; these lines are added to them, never in their place, and every
 //! line is checked before one of them is written: only the commands of the list below, temperatures inside the limits of the model, moves inside its build volume (relative
 //! moves are added up, so a block cannot walk out of it step by step). A line that is not understood refuses the whole block: nothing is skipped, changed or cut down.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/moonraker.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The Moonraker driver (the server of Klipper): the HTTP interface, written from its public documentation. It works over any `HttpTransport`.
 //! The WebSocket push is a later step; here the state is read by asking for it.
 

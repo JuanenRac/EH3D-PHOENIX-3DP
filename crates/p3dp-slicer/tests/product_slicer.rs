@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/tests/product_slicer.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Edge cases of the slicer: the plane geometry of a layer (areas, the inside of loops, the offset of a loop, the crossings of a loop with itself, the lines of the infill), the time
 //! of a run of moves, every range and every rule between the settings, the choice of a filament, and the refusals of a plan. A model or a setting that is wrong is refused with a
 //! reason and never cut down to pass. The random numbers come from a seeded generator, so every run sees the same shapes.

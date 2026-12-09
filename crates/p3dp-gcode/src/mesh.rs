@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/src/mesh.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The map of the bed that a printer measured: read from the text a printer gives and judged for how flat the bed is.
 //!
 //! Two forms are read. The `[bed_mesh NAME]` section that Klipper saves in its configuration (`points =` followed by one line of comma separated heights for each row, with the

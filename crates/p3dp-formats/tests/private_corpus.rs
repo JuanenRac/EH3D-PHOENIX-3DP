@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/tests/private_corpus.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Tests with a private folder of sample files: real models, projects and programs of other slicers, and the damaged copies made from them. They are marked `#[ignore]` and do nothing when the
 //! environment variable `EH3D_CORPUS` is missing, so the CI never runs them; run them on a computer that has the folder:
 //!

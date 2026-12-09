@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/reference.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The readers as they were before they worked on a stream: the whole entry inflated in memory, one list with every tag. They are built only for the tests, which hold the new
 //! readers to give the same meshes and the same refusals, and measure one against the other. Nothing of the program uses them.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/resin_file.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The binary files of resin (mSLA) printers that this program reads, from the public descriptions of their formats and with hard limits: `.goo`, `.cbddlp` of version 2 and `.ctb` of versions 2 and 3 (version 3 NOT TESTED on real files).
 //!
 //! Only the header and the table of layers are read, and the run-length coding of every layer is walked (counted, never drawn) to check that it covers the layer exactly. Nothing is rendered.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/tests/shape.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The settings that follow the shape and the plastic: layers whose height follows the lean of the walls, the first layer drawn in against the flared foot, and the limit of the plastic
 //! the nozzle melts in a second. Shapes come from a fixed seed.
 

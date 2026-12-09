@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-server-bridge/tests/bambu_flow.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A Bambu Lab printer in LAN mode through the server: the program makes the machine with the fingerprint of the certificate pinned, never opens TLS itself, and tells the three
 //! troubles of the link by the stable codes of the server. Everything runs against the server in memory.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/eh3dcli.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The command `phoenix-3dp project list|save|import|open|take|extract FILE.eh3d ...`: the words after `project` for a project of the suite, apart from the window so that it can be
 //! tried without one. Nothing here is sent to a printer.
 

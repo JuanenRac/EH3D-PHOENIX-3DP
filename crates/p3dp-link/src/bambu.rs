@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/bambu.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Bambu Lab over the local network: EXPERIMENTAL and not connected to anything. This file holds the part of the design that is plain data and can be tested without a
 //! printer: the topics, the shape of the messages, the table of states and the checks of the serial number. The driver itself answers `Experimental` to everything.
 //! The cloud is not part of it. Nothing here has been tried on a Bambu printer.

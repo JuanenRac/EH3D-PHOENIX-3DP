@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/src/speed.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The speed checker of a program: it reads the feed rates of the moves of a G-code program that someone else wrote and finds every one that goes past the speed a model is stated to
 //! move at. It is a reader and nothing else: no line is changed, run or sent, and a speed is never cut down to the limit.
 

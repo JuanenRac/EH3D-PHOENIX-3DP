@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/tests/product_link.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The rules of the link at their exact edges: the tables of states, the pauses and the tries again, the helpers of the requests and the multipart bodies.
 
 use p3dp_core::machine::TempError;

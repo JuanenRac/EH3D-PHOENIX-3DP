@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-profiles/src/lib.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! PHOENIX-3DP profiles: what is known about each printer model, written from public data (never copied from the profile files of another program), with the
 //! flag that says whether anyone has tried it on a machine.
 #![forbid(unsafe_code)]

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/slice_job.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Slicing in the background, without a window: the slice runs on its own thread so the window keeps answering, and the window asks from time to time how it is going. The slicer
 //! does not report its steps, so the bar is an estimate from the time the last slice took; it never says it is done before the slice is, and it is full only when the slice is over.
 

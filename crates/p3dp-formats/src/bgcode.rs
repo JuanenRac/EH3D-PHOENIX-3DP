@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/bgcode.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The header of binary G-code files: the file starts with the four letters `GCDE`, a version, the kind of checksum, and then a run of blocks, each with a small header (its kind, how
 //! it is compressed and its sizes), its parameters, its data and, when the file has checksums, a CRC-32. This reader is read-only and goes no further than the headers: it lists the
 //! blocks, and it reads the metadata blocks that are stored as plain text (`key=value` lines) so the person can see which printer, which filament and what time the file says. It never

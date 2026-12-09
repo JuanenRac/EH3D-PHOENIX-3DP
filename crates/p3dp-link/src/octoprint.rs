@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/octoprint.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The OctoPrint driver: the REST interface, written from its public documentation. It works over any `HttpTransport`.
 
 use crate::driver::{guard, PrinterDriver};

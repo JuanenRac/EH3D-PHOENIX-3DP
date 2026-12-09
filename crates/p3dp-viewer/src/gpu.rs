@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-viewer/src/gpu.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The drawing of the lines of the viewer with wgpu (feature `gui`). A pipeline of lines over the vertices of a [`LineBatch`] (position and colour), a uniform with the matrix from the
 //! world to the clip space, and the calls that fill the buffers and draw. It makes no window and no surface: the program that has a surface gives the device, the queue and the
 //! format of its target, and a render pass to draw into.

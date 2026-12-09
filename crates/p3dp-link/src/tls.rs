@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/tls.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The seam where a TLS connection would be plugged in, and a simulator behind it. The program has no TLS of its own (the standard library has none and the build takes no crate from
 //! outside), so the link to a printer that speaks TLS (the MQTT and the FTP of a Bambu Lab printer in LAN mode) is written against two small traits: a `TlsConnector` that opens a
 //! channel and a `TlsChannel` that carries bytes and tells the certificate the other side showed. What is decided here does not depend on any library:

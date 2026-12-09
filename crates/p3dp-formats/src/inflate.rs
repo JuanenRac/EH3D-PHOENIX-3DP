@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/inflate.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Inflate (RFC 1951) written from the specification: stored, fixed and dynamic blocks. The size of the output is limited, so a bomb is refused.
 
 const MAX_BITS: usize = 15;

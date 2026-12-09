@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/package.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! From a sliced plan to the `.gcode.3mf` package of a printer of the Bambu family: the facts of the print, a picture of the plate drawn from the plan, and the G-code exactly as
 //! it was sliced. The container is `p3dp_formats::gcode3mf`; no printer has been given one of these packages.
 

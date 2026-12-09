@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **Every code file carries the header of authorship with the mail of the author:** the name of the repository and the path of the file, the author with his mail and the licence; `tools/headers.py` writes it (`--write`) and `tools/ci_validate.py` fails on a code file without it.
 - **The validation of the repository refuses the address of a real machine of the workshop:** `tools/ci_validate.py` (the shared copy) fails when a tracked file holds it and asks for an address of the documentation range (192.0.2.0/24).
 - **Addresses of the documentation range in the examples, texts and tests:** the address of a real machine is replaced by `192.0.2.10` in the settings, examples and docs, and by the private `10.20.30.40` where a test needs an address of the local network.
 - **The program logs in as a station of the workshop and reaches the server over HTTPS with its certificate pinned (security):** the settings file and the Server section of the settings window have the key of this station (`server_station_key`, write-only, never shown); the login sends it, so the server counts the login as made at the workshop and not on a phone. An `https://` address is reached only when the certificate of the server has one of the fingerprints of `server_tls_pin` (`server_tls_pinning = off` takes any certificate, for a bench only), and `server_plain_any_host` is read as the other programs read it. 1 new test.

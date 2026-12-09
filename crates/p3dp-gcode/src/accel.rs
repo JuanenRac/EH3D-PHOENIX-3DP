@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/src/accel.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The acceleration checker of a program: it reads the accelerations that a G-code program of someone else asks the machine for and finds every one that goes past the acceleration
 //! a model is stated to take. It is a reader and nothing else: no line is changed, run or sent, and an acceleration is never cut down to the limit.
 

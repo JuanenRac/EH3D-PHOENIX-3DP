@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/bgcode_gcode.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The G-code of a binary G-code file, unpacked to text.
 //!
 //! The blocks of G-code of a `.bgcode` file are stored with one of four compressions (none, deflate, and two sizes of heatshrink) and, on top of that, with one of three encodings of the

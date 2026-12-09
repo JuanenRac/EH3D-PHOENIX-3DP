@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/xml.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A small XML tag reader: it walks the tags of a document and gives their names and attributes. It does not build a tree and it never expands an
 //! external entity; only the five predefined entities and numeric references are replaced.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/summary.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What a file of G-code says about the print it holds, as numbers: the printer, the material, how much filament, the layer height, the nozzle and the time. The values come from the
 //! metadata of a binary G-code file or from the comment lines of a plain one (`; key = value`), under the names that the slicers write in them. Nothing here is computed from the
 //! G-code itself: a figure that the file does not state stays `None`, and a figure that cannot be read as a number is left out, never guessed.

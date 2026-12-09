@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/zip.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! ZIP packages (the container of 3MF): a reader of stored and deflated entries with limits against bombs, and a writer of stored entries.
 
 use crate::crc32::{crc32, Crc32};

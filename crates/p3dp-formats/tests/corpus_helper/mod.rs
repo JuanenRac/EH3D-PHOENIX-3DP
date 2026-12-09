@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/tests/corpus_helper/mod.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What the tests of damaged files share: the ten damaged copies of a sample (the same ten that every program of the suite is held to), a way to say what went wrong without naming a file,
 //! and the private folder of samples that some tests read when `EH3D_CORPUS` names it.
 //!

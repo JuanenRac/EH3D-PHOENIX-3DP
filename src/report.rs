@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/report.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The words of the reports: what a slice comes to (material, cost, time, the short and the slowest layers), what a resin print takes, the thumbnails of a file and what an edit of a
 //! profile means. The figures come from the libraries; here they are put in a language of the program, in the order of the places of each text, and a figure that makes no sense is an error
 //! and not a line with a made-up number.

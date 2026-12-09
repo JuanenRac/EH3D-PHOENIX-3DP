@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/objects.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The objects on the bed, without a window: each one is a mesh with a position, a turn and a scale that a person types or drags, and the bed keeps them apart. Everything the
 //! right panel of the Prepare tab does goes through here: place, turn, scale to a size in millimetres, stand the part the way that needs the fewest supports, arrange several parts
 //! on the bed with a gap between them, say which ones go past the edge, and join the parts into the one mesh the slicer takes. All of it is plain arithmetic and is tested.

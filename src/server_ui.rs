@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/server_ui.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The settings of the EH3D server, the state of the link and the login in the window, without the window. The panel itself is the one of `eh3d-view` of EH3D-COMMON, the same
 //! that the other programs of the suite show, with its words in the languages of the suite; this ties it to the settings of this program (`server_address`, `server_token`,
 //! `server_machine`, `server_timeout_s`, `server_retries`, `server_mdns`, `server_max_answer_mib`) and to the one client that the Device tab uses, so that a login made in the

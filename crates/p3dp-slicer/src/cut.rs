@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/cut.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The cut of a mesh by a horizontal plane: the loops in which the plane meets the surface, joined from the segments of the triangles it crosses.
 //!
 //! A vertex on the plane counts as above it, which is the same decision for every triangle that shares the vertex, so the segments of neighbouring triangles meet exactly and a

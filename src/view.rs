@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/view.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The preview of the model: an orbit camera that turns the edges of the mesh into lines on a plane. It is plain geometry with no window, so it is tested; the 3D viewer
 //! with a graphics card (wgpu) is a later step of the roadmap.
 

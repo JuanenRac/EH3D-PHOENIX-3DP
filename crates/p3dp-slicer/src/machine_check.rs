@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/machine_check.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Whether a job fits the machine and keeps to what its maker states: the size of the part with what is laid round it, the speeds, the acceleration, the flow, the nozzle and
 //! the filament. A speed over the limit refuses the slice; it is not cut down. The acceleration and the flow are held to the figure of the maker, and that is told: the first
 //! only changes the estimate of the time, and the second slows a line down without thinning it.

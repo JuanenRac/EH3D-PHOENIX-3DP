@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/tests/quality.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The quality settings that are numbers of the printer and passes of the head: the pressure advance (written in the command of each firmware, within its range) and the ironing of the
 //! top (one more pass over the solid skin with very little plastic). Shapes come from a fixed seed. Further down: the walls that hang, their order, the overlap of the infill,
 //! the retractions (only across a wall, wiping), the temperatures of the first layer, the pauses, the progress marks and the length of the skirt.

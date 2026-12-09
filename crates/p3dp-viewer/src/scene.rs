@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-viewer/src/scene.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The scene on the plate: the bed, the objects on it as boxes, which of them are selected, the click that picks the nearest one under the pointer and the box dragged over the screen
 //! that picks all those inside it or touched by it. It works on the boxes of the objects (the lowest and the highest corner), which is what a click needs; the triangles are not
 //! looked at.

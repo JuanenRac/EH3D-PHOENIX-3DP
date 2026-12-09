@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-server-bridge/src/queue.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The queue as a person reads it, and the rules for putting a job in it. The jobs of the server come as one list; here they are grouped by machine (what runs, what waits in its order,
 //! what is over), and a job is only put in when it does not repeat one that already waits and the machine's line is not too long. Both limits are set in the settings file of the program
 //! (`queue_refuse_duplicates`, `queue_max_waiting`); none of this starts anything, and the server keeps its own rules.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/tcp.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A transport over a plain TCP connection: HTTP/1.1, one request per connection, written with the standard library only. The drivers speak to an [`HttpTransport`], so this is what
 //! lets them reach a Moonraker or an OctoPrint on the local network.
 //!

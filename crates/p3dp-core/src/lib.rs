@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-core/src/lib.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! PHOENIX-3DP core: units in nanometres, the mesh and its checks, the limits that can be configured, a small JSON reader, a secret that never prints itself and the machine
 //! types (dialect and temperature limits) that every other crate shares. Plain safe Rust with no dependency.
 #![forbid(unsafe_code)]

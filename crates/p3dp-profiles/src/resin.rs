@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-profiles/src/resin.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The resins: generic profiles of the kinds of photopolymer resin that monochrome-screen printers are fed, each with the layer height, the exposures and the lift of its kind as a
 //! starting point, and the resin a model needs. The figures are the middle of the road of each kind, written from what makers print for generic resins and from public data sheets: the
 //! bottle in hand and an exposure test win, because the right exposure depends on the power of the light of the printer. Nothing here has been tried on a machine, so every row says

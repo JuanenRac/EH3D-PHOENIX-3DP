@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-server-bridge/src/sim.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The server in memory: a double of the `printer3d` routes of the server, over the server in memory of the suite (`eh3d_serverclient::sim::SimServer`), which does the login, the
 //! renewal, the health check and the failures on demand. It is a double, not the server: it keeps the order of the answers and the codes of the refusals that the real server has,
 //! and it checks a program against the limits of the machine the way the real one does, but it prints nothing and heats nothing.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/bambu_view.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What the program shows of a Bambu Lab printer, read only: the lines of the five panels (state, temperatures, progress, AMS and errors), the same lines as a text for the command
 //! `bambu-state`, their words in the eight languages and the session that feeds them (a made-up printer, or a capture of messages). There is no window in this file: the window only draws
 //! the lines, and nothing here reads from a printer or sends anything to one.

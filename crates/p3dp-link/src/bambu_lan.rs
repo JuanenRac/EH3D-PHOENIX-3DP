@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/bambu_lan.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The stand-alone link to a Bambu Lab printer in LAN mode, over the seam of `tls`: it opens a channel only to the pinned certificate, logs in to the MQTT of the printer with the
 //! access code, asks for the whole state, reads the report into the normalized state, and sends a pause, a resume or a stop. It is tried against the printer made in memory of
 //! `tls::sim`; no real TLS connector exists in this repository and nothing here has talked to a printer. The upload of a file (FTP over TLS) is not built, nor are the start of a

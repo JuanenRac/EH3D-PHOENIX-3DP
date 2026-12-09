@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/shot.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The picture mode of the window (`phoenix-3dp gui --shot FILE.png`): what is asked for, read and checked without a screen, and the file that is written. The window opens at the
 //! size asked, loads the model given with `--open`, waits a number of frames so that the drawing is complete, saves what it drew as a PNG file and closes by itself. In this mode the
 //! window keeps no settings and reaches for no network, so a run leaves nothing of the person's changed.

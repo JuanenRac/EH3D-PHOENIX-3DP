@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/lists.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The lists of printers and of filaments of the window, with their filters, without the window. A filter only chooses what is shown: it never changes a profile, and the printer
 //! that is chosen stays chosen when a filter hides it.
 

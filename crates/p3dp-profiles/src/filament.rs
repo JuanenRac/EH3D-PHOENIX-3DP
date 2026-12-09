@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-profiles/src/filament.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The filaments: generic profiles of the six families of material that most printers are fed (PLA, PETG, ABS, ASA, TPU and PA), each with the ranges of temperature of its family, and the
 //! check of a filament against a printer and a nozzle. Nothing is lowered or raised to make a pair fit: a pair that does not fit is a list of reasons, and a pair that does gives the
 //! temperatures to use, which never go past the limit of the printer.

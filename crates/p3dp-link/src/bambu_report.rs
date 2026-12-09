@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/bambu_report.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The state of a Bambu Lab printer as the local report of its MQTT link tells it, read only. A printer in LAN mode publishes JSON messages on `device/<serial>/report`: the first one
 //! (the answer to `pushall`) carries everything and the following ones carry only what changed, so the state is built by applying the messages one after the other.
 //!

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - tests/fuzz.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Fuzz tests with a fixed seed: valid files of every format are cut, damaged and mixed, and the readers must answer with an error or a mesh, never panic and never allocate
 //! what the header promises. The same seed gives the same files on every run.
 

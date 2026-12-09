@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/threemf.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! 3MF, the basic part: reads the mesh objects of the core specification (units, build items with their transform) and writes the own package of the program.
 //! What it does not read (components, the production extension with objects in other files) is refused with the name of what it found, never skipped.
 

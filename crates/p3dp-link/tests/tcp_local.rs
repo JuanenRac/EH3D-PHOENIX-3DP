@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/tests/tcp_local.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The transport over TCP against a socket of this computer: a server written for the tests that says what it is told to, and the two simulated printers served over it so that the
 //! drivers run over a real connection. Nothing here leaves 127.0.0.1.
 

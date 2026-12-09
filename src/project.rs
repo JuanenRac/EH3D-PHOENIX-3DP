@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/project.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The project: a model and the printer it was prepared for, kept in the own 3MF package of the program. Packages of other programs (Prusa, Bambu, Orca) are read as
 //! models only; what they hold besides the mesh (settings, plates, colours) is not read yet.
 

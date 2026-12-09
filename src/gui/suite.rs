@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/gui/suite.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The entries of the menu File for a project file of the suite (`.eh3d`): open it, save it and save it under another name without losing a branch, import a model or a program keeping the
 //! original, take a file of another branch and extract a branch.
 //!

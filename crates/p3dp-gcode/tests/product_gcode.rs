@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/tests/product_gcode.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The G-code writer and the checker at their exact edges: the lines of each dialect, the values that are refused with nothing written, and the commands the checker reads.
 
 use p3dp_core::machine::{TempError, Zone};

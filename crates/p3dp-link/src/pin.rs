@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/pin.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The fingerprint of a certificate, and the rule that a link to a printer which has a certificate of its own is made only against one. A Bambu printer on the local network
 //! answers with a certificate it made itself, so there is no authority to trust: the only safe way to know it is the printer in the hand is to hold the SHA-256 of its certificate
 //! and compare it. No fingerprint set means no connection, never "connect without checking".

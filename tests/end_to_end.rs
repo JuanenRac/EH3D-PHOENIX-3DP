@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - tests/end_to_end.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! From a model to a program to a printer, all in memory, through the public doors of the crates.
 
 use eh3d_phoenix_3dp::app_state::{demo_device, AppState};

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-viewer/src/math.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The little vector and matrix arithmetic the viewer needs, in `f64`: vectors of three numbers and matrices of four by four, row by row, applied to a column of numbers.
 
 pub type Vec3 = [f64; 3];

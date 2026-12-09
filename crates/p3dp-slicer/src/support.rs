@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/support.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Simple supports. The part is sampled on a square grid of columns; a column whose material starts over empty space and has no lower material inside the cone that the overhang
 //! angle allows gets lines of support under it, down to the bed or to the part below, with a gap of a few layers at the top and a clearance from the walls at the sides. The lines
 //! of a layer run along x on the even layers and along y on the odd ones, so they make a mesh. It is a first, plain support: no interface layers, no tree, no painting.

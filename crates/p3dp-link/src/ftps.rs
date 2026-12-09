@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/src/ftps.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The commands and the replies of the upload of a file to a printer by FTP over TLS, as text and nothing else: no socket is opened and nothing here is run. A command is built
 //! only from a short list of verbs, with an argument that cannot hold a line break (so a name cannot start a second command), and a reply is read with the rules of the protocol
 //! (a code of three digits, and a reply of several lines that ends with the same code and a space). The address in a reply to PASV must be the address of the control

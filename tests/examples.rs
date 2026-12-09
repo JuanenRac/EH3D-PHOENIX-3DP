@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - tests/examples.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The files of examples/ work with the commands the README shows.
 
 use eh3d_phoenix_3dp::cli::run;

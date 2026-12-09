@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-gcode/src/check.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The checker of a program: it reads G-code that someone else wrote (or that this program wrote earlier) and finds every temperature that goes beyond the limits of a model.
 
 use p3dp_core::machine::{TempError, Zone};

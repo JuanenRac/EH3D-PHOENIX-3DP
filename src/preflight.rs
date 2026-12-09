@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/preflight.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What to look at before printing, from what the database of materials of the suite says about the filament: the temperatures set against the ones the maker gives, the flow the slice asks
 //! of the nozzle against the flow the filament takes, the drying the maker advises, and the nozzle, the enclosure and the extruder the filament asks for. Nothing here stops a print: it is a
 //! list for the person, each line a warning or advice, in the eight languages. A filament that is not in the database (a profile file of the person) has no list.

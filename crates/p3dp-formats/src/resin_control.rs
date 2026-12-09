@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/resin_control.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The control of a resin (mSLA) print layer by layer, with limits that refuse. Three things are worked out here and none of them touches a file:
 //!
 //! * the exposure a resin needs, from the working curve of a photopolymer (the depth it cures to grows with the logarithm of the dose: `depth = penetration * ln(dose / critical)`),

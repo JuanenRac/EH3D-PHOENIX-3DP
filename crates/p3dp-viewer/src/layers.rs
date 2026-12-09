@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-viewer/src/layers.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The layers of a plan in the viewer: the range of layers that is shown (the two handles of a slider), and the lines of those layers as plain arrays of numbers that a graphics card
 //! takes as they are, each kind of path in its own colour. The colours are the program's own.
 

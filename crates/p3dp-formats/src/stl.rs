@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/stl.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! STL: reads the binary and the ASCII form (it tells them apart by the size, not by the word `solid`), and writes the binary form.
 
 use crate::error::FormatError;

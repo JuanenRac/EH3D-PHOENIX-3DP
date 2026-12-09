@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - tests/safety.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The promise that matters most: no temperature goes past the limits of the model, in any dialect, from any door. Every printer of the catalog, with a fixed seed.
 
 use p3dp_core::machine::Zone;

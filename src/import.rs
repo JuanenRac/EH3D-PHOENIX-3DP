@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/import.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Bringing the settings of a file of a person (a 3MF project, a JSON profile, an INI) to the settings of the slicer. Every key of the file ends in one of four places that the
 //! report shows: applied, not applied with the reason, read and not used, or not read. A value is taken as it is or not at all: nothing is rounded, lowered or guessed. The
 //! value of a key that the program does not use is never printed (a profile may hold keys of access to a printer). Nothing is sent anywhere.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-viewer/src/lib.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! PHOENIX-3DP viewer: the model of the 3D viewer, with no graphics code in it. An orbit camera with perspective (turn, zoom, slide, fit to a box, project a point, a ray through a
 //! pixel), the scene on the plate (objects as boxes, a click that picks the nearest, a box dragged over the screen), the range of layers of a plan and the lines of those layers as
 //! arrays of numbers for a graphics card. All of it is plain arithmetic and is tested without a screen.

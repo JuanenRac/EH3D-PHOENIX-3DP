@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/limits_ui.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Editing the temperature limits of a printer from the window, without the window: the draft a person types, the check of it against the rules of the profile, the warnings that go
 //! with an accepted edit (a limit raised past what the maker states, a profile that is no longer marked as tried), and keeping the result in the settings so that it comes back the
 //! next time. The limits of a model are the maker's unless the person changes them; a change is theirs and says so.

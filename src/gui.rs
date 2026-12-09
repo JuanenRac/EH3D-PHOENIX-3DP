@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/gui.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The window (built with the `gui` feature), laid out like a slicer: a bar on top with the tabs Prepare, Preview, Device and Project, a panel at the left (printer, filament and
 //! process), a 3D view in the middle (the bed with its grid, the parts as shaded solids, the standard views), a panel at the right (the parts and their numbers), and a bar at the bottom
 //! with the slice, its progress and the estimates. Everything that is decided is in the modules without a window and tested there: the parts and the bed are `objects` and `studio`, the

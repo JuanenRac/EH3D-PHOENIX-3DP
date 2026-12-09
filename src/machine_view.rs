@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/machine_view.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The printers of the catalog of the suite as text: the list, everything one record says with its pages, what to start from and the settings of a starting process. Nothing here
 //! has been tried on a machine and nothing is sent to one.
 

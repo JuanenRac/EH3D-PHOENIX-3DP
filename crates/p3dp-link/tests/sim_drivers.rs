@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-link/tests/sim_drivers.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The two drivers against the simulators, with the same scenarios: what the program sees must be the same whichever protocol is behind it.
 
 use p3dp_core::machine::Zone;

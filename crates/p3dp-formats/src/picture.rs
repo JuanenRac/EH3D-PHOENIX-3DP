@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/picture.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The formats of the small pictures that slicers put inside a G-code file (a thumbnail of the print): PNG, JPEG and QOI. The program does not decode them; it only says which one a
 //! block of bytes is, from the first bytes, so a picture that is not what its header says is not handed on to a window that would draw it.
 

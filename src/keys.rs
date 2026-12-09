@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/keys.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The keyboard shortcuts of the window, without the window: the actions that have one, the chords (`Ctrl+Shift+S`), the scheme of the family of programs of the suite and a scheme
 //! of its own, and the changes a person writes in the settings file (`key_open = Ctrl+Alt+O`, `key_slice = none`). Two actions on one chord is an error that names both, a chord
 //! that cannot be read is an error that names the line, and nothing is guessed. `Ctrl` is the command key on a Mac.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/plan.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The plan of a print: for every layer, the paths of the head in the order they are printed (supports, perimeters from the inside out, then the infill), in millimetres on the bed.
 //! The plan is the preview by layers (it is data, with no window) and the source of the G-code, so what is shown is what is written.
 

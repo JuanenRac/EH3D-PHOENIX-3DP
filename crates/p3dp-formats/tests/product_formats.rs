@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/tests/product_formats.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Edge cases of the readers and writers of the files a model and a print come in: the checksum and the inflate, the ZIP package, the XML reader, STL, OBJ, 3MF, the pictures,
 //! the figures of a print, the thumbnails of a G-code file and the header of a binary G-code file. Damaged, cut, hostile and odd files are given to every reader: it refuses them with
 //! a reason and never panics. The random bytes come from a seeded generator, so every run sees the same files.

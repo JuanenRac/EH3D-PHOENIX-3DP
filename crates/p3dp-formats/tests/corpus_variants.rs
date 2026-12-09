@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/tests/corpus_variants.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The ten damaged copies of a small file (empty, cut, filled with NUL bytes, with garbage at the end, with a byte order mark, with CR LF line ends, as UTF-16 of both orders and in Latin-1)
 //! are given to every reader of this crate. The files are made in the test (a few bytes each), so they run everywhere; the same ten copies of the private samples are in `private_corpus.rs`.
 //!

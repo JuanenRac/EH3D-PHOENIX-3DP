@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-slicer/src/lib.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! PHOENIX-3DP slicer: a minimal slicer written from the geometry of the problem. It cuts a closed mesh in flat layers, lays perimeters and a rectilinear infill with solid skins
 //! on the layers of the top and the bottom, and writes G-code for the dialects of the program through its writer. The plan of the paths per layer is data (a preview that needs no
 //! window), and it is what the G-code is made from.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/studio.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The work table of the Prepare tab, without a window: the parts on the bed, the camera of the 3D view, the slice that runs in the background and the estimates for the bar at the
 //! bottom. The window draws what is here and passes on what the person does; the rules (what goes past the edge, what the bar says, when a slice may start) are here and are tested.
 

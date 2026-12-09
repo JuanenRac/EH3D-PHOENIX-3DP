@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/md5.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The MD5 digest of RFC 1321, written from the text of the RFC. It is used for one thing: the checksum file that sits beside the G-code inside a printer package, so a damaged
 //! copy is told. It is not a protection against anybody: MD5 gives none.
 

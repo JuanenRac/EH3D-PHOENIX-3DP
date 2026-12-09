@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - crates/p3dp-formats/src/gcode_meta.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What a plain G-code file says about itself in its comment lines: the thumbnails that slicers put at the top as base64 text (`; thumbnail begin 220x124 5120` ... `; thumbnail end`)
 //! and the figures they write as `; key = value` (the filament used, the time, the layer height). It is read only: no line of the program is run or changed, and only the start and the end of the
 //! file are looked at, because that is where the comments are, so a very large file costs the same as a small one.
