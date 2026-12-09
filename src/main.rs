@@ -41,12 +41,23 @@ fn window(args: &[String], lang: Option<&str>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // the token of the server may live in the keychain of the system: only the window opens it, never a picture or a test
+    if parsed.shot.is_none() {
+        eh3d_serverclient::enable_system_keychain();
+    }
     let config = match &parsed.config {
         Some(path) => match std::fs::read_to_string(path)
             .map_err(|e| e.to_string())
             .and_then(|t| AppConfig::from_text(&t))
         {
-            Ok(c) => c,
+            Ok(mut c) => {
+                // the token of the server comes from the keychain of the system (one still in the file is moved there), by server_token_keychain
+                let vault = eh3d_serverclient::program_vault();
+                if let Some(w) = c.server.resolve_token(path, vault.as_deref()) {
+                    eprintln!("warning: {w}");
+                }
+                c
+            }
             Err(e) => {
                 eprintln!("{}: {e}", path.display());
                 return ExitCode::from(1);

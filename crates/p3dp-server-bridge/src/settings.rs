@@ -34,6 +34,9 @@ pub struct Settings {
     /// With an `https://` address: the SHA-256 fingerprints of the certificate of the server (comma-separated) and whether only those are taken (on).
     pub server_tls_pin: String,
     pub server_tls_pinning: bool,
+    /// The token is kept in the keychain of the system and not in the settings file: the switch `server_token_keychain` of the common client of the
+    /// suite (on by default). See [`Settings::resolve_token`].
+    pub server_token_keychain: bool,
 }
 
 impl Default for Settings {
@@ -51,6 +54,7 @@ impl Default for Settings {
             server_plain_any_host: false,
             server_tls_pin: String::new(),
             server_tls_pinning: true,
+            server_token_keychain: true,
         }
     }
 }
@@ -71,6 +75,7 @@ impl std::fmt::Debug for Settings {
             .field("server_plain_any_host", &self.server_plain_any_host)
             .field("server_tls_pin", &self.server_tls_pin)
             .field("server_tls_pinning", &self.server_tls_pinning)
+            .field("server_token_keychain", &self.server_token_keychain)
             .finish()
     }
 }
@@ -154,7 +159,7 @@ fn is_local_host(host: &str) -> bool {
 }
 
 impl Settings {
-    pub const KEYS: [&'static str; 12] = [
+    pub const KEYS: [&'static str; 13] = [
         "server_address",
         "server_token",
         "server_machine",
@@ -167,6 +172,7 @@ impl Settings {
         "server_plain_any_host",
         "server_tls_pin",
         "server_tls_pinning",
+        "server_token_keychain",
     ];
 
     /// Sets one key. A value out of its range is an error that names the key and changes nothing; a key that is not one of these gives `Ok(false)` (it belongs to the program).
@@ -229,6 +235,7 @@ impl Settings {
                 self.server_tls_pin = link.server_tls_pin.join(",");
             }
             "server_tls_pinning" => self.server_tls_pinning = kv::on_off(key, value)?,
+            "server_token_keychain" => self.server_token_keychain = kv::on_off(key, value)?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -272,13 +279,34 @@ impl Settings {
             if self.direct_mode { "on" } else { "off" }
         );
         out.push_str(&format!(
-            "server_station_key = {}\nserver_plain_any_host = {}\nserver_tls_pin = {}\nserver_tls_pinning = {}\n",
+            "server_station_key = {}\nserver_plain_any_host = {}\nserver_tls_pin = {}\nserver_tls_pinning = {}\nserver_token_keychain = {}\n",
             station,
             if self.server_plain_any_host { "on" } else { "off" },
             self.server_tls_pin,
-            if self.server_tls_pinning { "on" } else { "off" }
+            if self.server_tls_pinning { "on" } else { "off" },
+            if self.server_token_keychain { "on" } else { "off" }
         ));
         out
+    }
+
+    /// The token of the server by the switch `server_token_keychain`, for the settings read from the file at `path` (the keychain of the common
+    /// client of the suite): a token still written in the file is moved into the keychain `vault` and the line `server_token` of the file is left
+    /// empty; with no token in the file it is read from the keychain; with no keychain, or the switch off, it stays in the file, which only its owner
+    /// can read. Gives the warning to show, if any. The program passes `eh3d_serverclient::program_vault()`; a test passes a keychain in memory.
+    pub fn resolve_token(
+        &mut self,
+        path: &std::path::Path,
+        vault: Option<&dyn eh3d_serverclient::Vault>,
+    ) -> Option<String> {
+        let loaded = eh3d_serverclient::resolve_file_token(
+            vault,
+            crate::client::APP,
+            path,
+            self.server_token.expose(),
+            self.server_token_keychain,
+        );
+        self.server_token = Secret::new(loaded.token.expose());
+        loaded.warning
     }
 
     /// How the program reaches its printers: through the server if there is an address, else discovery if it is on, else straight to a printer if the stand-alone mode is on.
@@ -360,6 +388,40 @@ mod tests {
         for k in Settings::KEYS {
             assert!(text.contains(k), "{k}");
         }
+    }
+
+    #[test]
+    fn the_token_moves_from_the_settings_file_to_the_keychain_by_the_one_switch_of_the_client() {
+        let dir = std::env::temp_dir().join(format!("phoenix-3dp-keychain-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("p3dp.cfg");
+        let text = "server_address = 10.20.30.40:18200\nserver_token = tok-in-file\nserver_machine = printer-1\n";
+        std::fs::write(&file, text).unwrap();
+        let vault = eh3d_serverclient::MemoryVault::default();
+        let mut s = Settings::from_text(text).unwrap();
+        assert!(s.server_token_keychain, "on by default");
+        assert!(s.resolve_token(&file, Some(&vault)).is_none());
+        assert_eq!(s.server_token.expose(), "tok-in-file");
+        let written = std::fs::read_to_string(&file).unwrap();
+        assert!(!written.contains("tok-in-file"), "{written}");
+        assert!(written.contains("server_machine = printer-1"), "{written}");
+        // read again: the file has no token, the keychain has it
+        let mut again = Settings::from_text(&written).unwrap();
+        again.resolve_token(&file, Some(&vault));
+        assert_eq!(again.server_token.expose(), "tok-in-file");
+        // the switch off: the token stays in the file
+        let off = "server_token = tok-off\nserver_token_keychain = off\n";
+        std::fs::write(&file, off).unwrap();
+        let mut kept = Settings::from_text(off).unwrap();
+        kept.resolve_token(&file, Some(&eh3d_serverclient::MemoryVault::default()));
+        assert_eq!(kept.server_token.expose(), "tok-off");
+        assert!(std::fs::read_to_string(&file).unwrap().contains("tok-off"));
+        // no keychain: it stays, with a warning; a value that is not a switch is refused
+        let mut plain = Settings::from_text("server_token = tok-plain\n").unwrap();
+        assert!(plain.resolve_token(&file, None).is_some());
+        assert_eq!(plain.server_token.expose(), "tok-plain");
+        assert!(Settings::from_text("server_token_keychain = maybe\n").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

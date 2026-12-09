@@ -71,6 +71,14 @@ pub fn settings_of(settings: &Settings) -> Result<sc::Settings, String> {
             "off"
         },
     )?;
+    put(
+        "server_token_keychain",
+        if settings.server_token_keychain {
+            "on"
+        } else {
+            "off"
+        },
+    )?;
     Ok(s)
 }
 
@@ -101,6 +109,10 @@ pub fn apply_to(settings: &mut Settings, s: &sc::Settings) -> Result<(), String>
     put(
         "server_tls_pinning",
         if s.server_tls_pinning { "on" } else { "off" },
+    )?;
+    put(
+        "server_token_keychain",
+        if s.server_token_keychain { "on" } else { "off" },
     )
 }
 
