@@ -433,6 +433,7 @@ pub enum Word {
     UnsafeName,
     Twice,
     BadLine,
+    MoreBadLines,
     PrinterNamed,
     PrinterUnknown,
     DoesNotHold,
@@ -442,7 +443,7 @@ pub enum Word {
 }
 
 impl Word {
-    pub const ALL: [Word; 33] = [
+    pub const ALL: [Word; 34] = [
         Word::Project,
         Word::JsonProfile,
         Word::IniProfile,
@@ -470,6 +471,7 @@ impl Word {
         Word::UnsafeName,
         Word::Twice,
         Word::BadLine,
+        Word::MoreBadLines,
         Word::PrinterNamed,
         Word::PrinterUnknown,
         Word::DoesNotHold,
@@ -508,6 +510,7 @@ impl Word {
             Word::UnsafeName => ["an unsafe name", "un nombre peligroso", "ein unsicherer Name", "un nom dangereux", "un nome non sicuro", "安全でない名前", "不安全的名称", "um nome inseguro"],
             Word::Twice => ["a name used twice", "un nombre usado dos veces", "ein doppelt verwendeter Name", "un nom utilisé deux fois", "un nome usato due volte", "二重に使われた名前", "名称重复使用", "um nome usado duas vezes"],
             Word::BadLine => ["a line that is not a setting", "una línea que no es un ajuste", "eine Zeile, die keine Einstellung ist", "une ligne qui n'est pas un réglage", "una riga che non è un'impostazione", "設定ではない行", "不是设置项的行", "uma linha que não é uma definição"],
+            Word::MoreBadLines => ["{} more lines that are not settings", "{} líneas más que no son ajustes", "{} weitere Zeilen, die keine Einstellungen sind", "{} autres lignes qui ne sont pas des réglages", "altre {} righe che non sono impostazioni", "ほかに設定ではない行が {} 行", "另有 {} 行不是设置项", "mais {} linhas que não são definições"],
             Word::PrinterNamed => ["Printer named in the file: {} (in the catalog: {})", "Impresora citada en el fichero: {} (en el catálogo: {})", "In der Datei genannter Drucker: {} (im Katalog: {})", "Imprimante nommée dans le fichier : {} (dans le catalogue : {})", "Stampante indicata nel file: {} (nel catalogo: {})", "ファイル内のプリンター: {}（カタログ: {}）", "文件中指定的打印机：{}（目录中：{}）", "Impressora indicada no ficheiro: {} (no catálogo: {})"],
             Word::PrinterUnknown => ["Printer named in the file: {} (no single match in the catalog)", "Impresora citada en el fichero: {} (sin coincidencia única en el catálogo)", "In der Datei genannter Drucker: {} (keine eindeutige Entsprechung im Katalog)", "Imprimante nommée dans le fichier : {} (pas de correspondance unique dans le catalogue)", "Stampante indicata nel file: {} (nessuna corrispondenza unica nel catalogo)", "ファイル内のプリンター: {}（カタログに一意の一致がありません）", "文件中指定的打印机：{}（目录中没有唯一匹配）", "Impressora indicada no ficheiro: {} (sem correspondência única no catálogo)"],
             Word::DoesNotHold => ["The settings do not hold together and cannot be written: {}", "Los ajustes no son coherentes y no se pueden escribir: {}", "Die Einstellungen passen nicht zusammen und werden nicht geschrieben: {}", "Les réglages ne sont pas cohérents et ne peuvent pas être écrits : {}", "Le impostazioni non sono coerenti e non possono essere scritte: {}", "設定に矛盾があるため書き出せません: {}", "设置相互矛盾，无法写入：{}", "As definições não são coerentes e não podem ser escritas: {}"],
@@ -532,6 +535,17 @@ fn unread_word(u: Unread) -> Word {
         Unread::UnsafeName => Word::UnsafeName,
         Unread::Twice => Word::Twice,
         Unread::BadLine => Word::BadLine,
+        Unread::MoreBadLines(_) => Word::MoreBadLines,
+    }
+}
+
+/// The line of the report for a part of the file that was not read. The lines past the list are one line that says how many they are.
+fn unread_line(name: &str, why: Unread, lang: Lang) -> String {
+    match why {
+        Unread::MoreBadLines(n) => {
+            format!("  {}", fill(unread_word(why).tr(lang), &[&n.to_string()]))
+        }
+        _ => format!("  {name}: {}", unread_word(why).tr(lang)),
     }
 }
 
@@ -609,7 +623,16 @@ pub fn report_lines(report: &ImportReport, lang: Lang) -> Vec<String> {
             out.push(format!("  {}", named(&l.part, &l.key)));
         }
     }
-    let not_read = report.count(|f| matches!(f, Fate::NotRead(_))) + report.file.unread.len();
+    let unread: usize = report
+        .file
+        .unread
+        .iter()
+        .map(|(_, why)| match why {
+            Unread::MoreBadLines(n) => *n,
+            _ => 1,
+        })
+        .sum();
+    let not_read = report.count(|f| matches!(f, Fate::NotRead(_))) + unread;
     out.push(count(not_read, Word::NotRead));
     for l in &report.lines {
         if let Fate::NotRead(note) = l.fate {
@@ -622,7 +645,7 @@ pub fn report_lines(report: &ImportReport, lang: Lang) -> Vec<String> {
         }
     }
     for (name, why) in &report.file.unread {
-        out.push(format!("  {name}: {}", unread_word(*why).tr(lang)));
+        out.push(unread_line(name, *why, lang));
     }
     if let Some(name) = &report.printer_name {
         out.push(match &report.printer_id {
@@ -660,6 +683,23 @@ mod tests {
             .iter()
             .find(|(k, _)| *k == key)
             .map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn the_lines_past_the_list_are_counted_in_one_line_in_every_language() {
+        let text = format!(
+            "layer_height = 0.2\n{}",
+            "no setting\n".repeat(p3dp_formats::settings_import::MAX_PAIRS + 7)
+        );
+        let report = run(text.as_bytes());
+        let total = p3dp_formats::settings_import::MAX_PAIRS + 7;
+        for lang in Lang::ALL {
+            let lines = report_lines(&report, lang);
+            let more = format!("  {}", fill(Word::MoreBadLines.tr(lang), &["7"]));
+            assert_eq!(lines.iter().filter(|l| **l == more).count(), 1, "{lang:?}");
+            let head = fill(Word::NotRead.tr(lang), &[&total.to_string()]);
+            assert!(lines.contains(&head), "{lang:?}: {head}");
+        }
     }
 
     #[test]

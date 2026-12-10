@@ -81,6 +81,8 @@ pub enum Unread {
     Twice,
     /// A line with no `=`.
     BadLine,
+    /// How many more lines that are not settings there were past the most that are listed one by one. It comes once, with no name.
+    MoreBadLines(usize),
 }
 
 /// Everything that was found.
@@ -207,6 +209,8 @@ fn lines_into(
     unread: &mut Vec<(String, Unread)>,
 ) -> Result<(), FormatError> {
     let mut section = String::new();
+    // lines past the limit of the list are counted, not dropped without a word
+    let mut more = 0usize;
     for (i, raw) in text.trim_start_matches('\u{feff}').lines().enumerate() {
         let mut line = raw.trim();
         if commented {
@@ -224,20 +228,43 @@ fn lines_into(
         }
         let Some((k, v)) = line.split_once('=') else {
             // the heading that a program writes at the top of its file is not a setting
-            if !commented && unread.len() < MAX_PAIRS {
-                unread.push((format!("line {}", i + 1), Unread::BadLine));
+            if !commented {
+                if unread.len() < MAX_PAIRS {
+                    unread.push((format!("line {}", i + 1), Unread::BadLine));
+                } else {
+                    more += 1;
+                }
             }
             continue;
         };
         let k = k.trim();
         if k.is_empty() {
-            unread.push((format!("line {}", i + 1), Unread::BadLine));
+            if unread.len() < MAX_PAIRS {
+                unread.push((format!("line {}", i + 1), Unread::BadLine));
+            } else {
+                more += 1;
+            }
             continue;
         }
         let here = if section.is_empty() { part } else { &section };
         out.push(here, k, &split_values(v), None)?;
     }
+    if more > 0 {
+        count_more(unread, more);
+    }
     Ok(())
+}
+
+/// Adds `more` lines to the one entry that counts the lines past the list, which is made the first time.
+fn count_more(unread: &mut Vec<(String, Unread)>, more: usize) {
+    let counted = unread.iter_mut().find_map(|(_, why)| match why {
+        Unread::MoreBadLines(n) => Some(n),
+        _ => None,
+    });
+    match counted {
+        Some(n) => *n = n.saturating_add(more),
+        None => unread.push((String::new(), Unread::MoreBadLines(more))),
+    }
 }
 
 fn unsafe_name(name: &str) -> bool {
@@ -463,6 +490,15 @@ mod tests {
         assert_eq!(pair(&f, "notes").values, ["a, b"]);
         assert_eq!(f.unread.len(), 2);
         assert!(f.unread.iter().all(|u| u.1 == Unread::BadLine));
+        let mut many = Vec::new();
+        let bad = "no setting\n".repeat(MAX_PAIRS + 5);
+        lines_into(&bad, "p", false, &mut Builder::new(), &mut many).unwrap();
+        assert_eq!(many.len(), MAX_PAIRS + 1);
+        assert_eq!(many[MAX_PAIRS].1, Unread::MoreBadLines(5));
+        // a second reading into the same list adds to that entry and does not make another
+        lines_into(&bad, "p", false, &mut Builder::new(), &mut many).unwrap();
+        assert_eq!(many.len(), MAX_PAIRS + 1);
+        assert_eq!(many[MAX_PAIRS].1, Unread::MoreBadLines(MAX_PAIRS + 10));
     }
 
     #[test]
