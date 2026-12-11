@@ -566,8 +566,10 @@ impl DirectLink {
             .map_err(|_| Refusal::NotConnected)
     }
 
-    /// The stop: a connection of its own, at once, whatever the other one is doing.
+    /// The stop: written at once on the open conversation and also on a connection of its own, so it neither waits behind a reading nor depends on one of the two. A stop that
+    /// arrives twice stops once.
     pub fn stop(&self) {
+        let _ = self.tx.send(Message::Order(Order::Stop, self.switches));
         let mut target = self.target.clone();
         // after a first connection the certificate is known: the stop goes only to it
         if let Some(print) = lock(&self.shared)

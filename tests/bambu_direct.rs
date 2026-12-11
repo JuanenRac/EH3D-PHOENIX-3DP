@@ -433,11 +433,13 @@ fn the_open_link_reads_asks_before_it_moves_and_stops_at_once() {
     };
     link.order(step, true).unwrap();
     wait_until("the move", || printer.log().orders.len() == 1);
-    // the stop needs no yes and goes on a connection of its own
+    // the stop needs no yes; it goes on the open conversation and on a connection of its own
     let before = printer.log().connections;
     link.order(Order::Stop, false).unwrap();
-    wait_until("the stop", || printer.log().controls == vec!["stop"]);
-    assert!(printer.log().connections > before);
+    wait_until("the two stops", || {
+        printer.log().controls == vec!["stop", "stop"]
+    });
+    assert_eq!(printer.log().connections, before + 1);
     wait_until("the outcome", || {
         matches!(link.snapshot().outcome, Some(Outcome::Sent(_)))
     });
