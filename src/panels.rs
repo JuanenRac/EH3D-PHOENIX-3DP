@@ -78,9 +78,11 @@ pub mod id {
     pub const BAMBU_AMS: &str = "bambu_ams";
     /// The errors of a Bambu Lab printer.
     pub const BAMBU_ERRORS: &str = "bambu_errors";
+    /// The direct link to a Bambu Lab printer: its settings, its switches and its orders.
+    pub const BAMBU_LINK: &str = "bambu_link";
 
     /// Every panel, in the order of the View menu.
-    pub const ALL: [&str; 18] = [
+    pub const ALL: [&str; 19] = [
         VIEW3D,
         OBJECTS,
         PRINT_SETTINGS,
@@ -99,6 +101,7 @@ pub mod id {
         BAMBU_PROGRESS,
         BAMBU_AMS,
         BAMBU_ERRORS,
+        BAMBU_LINK,
     ];
 
     /// The panels of the Bambu Lab printer, in the order of the tabs of the workspace Run.
@@ -183,6 +186,11 @@ pub fn defs() -> Vec<PanelDef> {
                 .min(240.0, 140.0),
         );
     }
+    v.push(
+        PanelDef::new(id::BAMBU_LINK, crate::bambu_words::D::Title.text8())
+            .icon("Bl")
+            .min(260.0, 200.0),
+    );
     v
 }
 
@@ -210,7 +218,7 @@ pub fn workspaces() -> Vec<Workspace> {
                     id::BAMBU_AMS,
                     id::BAMBU_ERRORS,
                 ]),
-                t(&[id::QUEUE]),
+                t(&[id::QUEUE, id::BAMBU_LINK]),
             ),
         ),
     ));
@@ -467,10 +475,8 @@ pub fn disabled_entries(f: &MenuFacts) -> Vec<String> {
         &["edit.duplicate", "edit.remove", "edit.orient"],
     );
     when(!f.several_parts, &["edit.arrange"]);
-    when(
-        !f.has_server,
-        &["tools.queue", "tools.refresh", "tools.emergency_stop"],
-    );
+    // the stop is never turned off: it stops whatever there is
+    when(!f.has_server, &["tools.queue", "tools.refresh"]);
     when(!f.has_plan, &["tools.layer_up", "tools.layer_down"]);
     let mut v: Vec<String> = off.into_iter().map(str::to_string).collect();
     v.sort();
@@ -611,7 +617,7 @@ mod tests {
     #[test]
     fn the_panels_have_names_that_hold_and_titles_in_the_eight_languages() {
         let d = defs();
-        assert_eq!(d.len(), 18);
+        assert_eq!(d.len(), 19);
         let names: Vec<&str> = d.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(names, id::ALL.to_vec());
         for p in &d {
@@ -867,12 +873,13 @@ mod tests {
             "edit.remove",
             "edit.arrange",
             "tools.refresh",
-            "tools.emergency_stop",
             "file.export",
             "file.new",
         ] {
             assert!(nothing.iter().any(|x| x == id), "{id}");
         }
+        // the stop can always be chosen, with or without a server
+        assert!(!nothing.iter().any(|x| x == "tools.emergency_stop"));
         // every id that can be off is an entry of the bar
         let bar = menu_bar(&Scheme::of(SchemeId::Family));
         let ids = bar_ids(&bar);

@@ -82,14 +82,27 @@
         {
           "name": "p3dp-link/",
           "desc": {
-            "en": "drivers, normalized state, TCP, simulators, Bambu LAN (protocol bytes, no connection)",
-            "es": "controladores, estado normalizado, TCP, simuladores, Bambu LAN (bytes del protocolo, sin conexión)",
-            "de": "Treiber, normierter Zustand, TCP, Simulatoren, Bambu LAN (Protokollbytes, keine Verbindung)",
-            "fr": "pilotes, état normalisé, TCP, simulateurs, Bambu LAN (octets du protocole, pas de connexion)",
-            "it": "driver, stato normalizzato, TCP, simulatori, Bambu LAN (byte del protocollo, nessuna connessione)",
-            "ja": "ドライバー、正規化された状態、TCP、シミュレーター、Bambu LAN（プロトコルのバイト列のみ、接続なし）",
-            "zh": "驱动、规范化状态、TCP、模拟器、Bambu LAN（协议字节，不建立连接）",
-            "pt": "controladores, estado normalizado, TCP, simuladores, Bambu LAN (bytes do protocolo, sem ligação)"
+            "en": "drivers, normalized state, TCP, simulators, Bambu LAN and its orders",
+            "es": "controladores, estado normalizado, TCP, simuladores, Bambu LAN y sus órdenes",
+            "de": "Treiber, normierter Zustand, TCP, Simulatoren, Bambu LAN und seine Befehle",
+            "fr": "pilotes, état normalisé, TCP, simulateurs, Bambu LAN et ses ordres",
+            "it": "driver, stato normalizzato, TCP, simulatori, Bambu LAN e i suoi comandi",
+            "ja": "ドライバー、正規化された状態、TCP、シミュレーター、Bambu LAN とその命令",
+            "zh": "驱动、规范化状态、TCP、模拟器、Bambu LAN 及其指令",
+            "pt": "controladores, estado normalizado, TCP, simuladores, Bambu LAN e as suas ordens"
+          }
+        },
+        {
+          "name": "p3dp-tls/",
+          "desc": {
+            "en": "the TLS of the direct link to a printer",
+            "es": "el TLS del enlace directo con la impresora",
+            "de": "das TLS der direkten Druckerverbindung",
+            "fr": "le TLS de la liaison directe avec l'imprimante",
+            "it": "il TLS del collegamento diretto alla stampante",
+            "ja": "プリンター直接接続の TLS",
+            "zh": "打印机直接连接的 TLS",
+            "pt": "o TLS da ligação direta à impressora"
           }
         },
         {
@@ -240,6 +253,32 @@
             "ja": "Bambu Lab の読み取り専用パネル：状態、温度、AMS、エラー",
             "zh": "Bambu Lab 只读面板：状态、温度、AMS、错误",
             "pt": "painéis Bambu Lab só de leitura: estado, temperaturas, AMS, erros"
+          }
+        },
+        {
+          "name": "ribbon.rs",
+          "desc": {
+            "en": "what the ribbon of the window holds",
+            "es": "lo que contiene la cinta de la ventana",
+            "de": "was das Menüband des Fensters enthält",
+            "fr": "ce que contient le ruban de la fenêtre",
+            "it": "cosa contiene la barra multifunzione",
+            "ja": "リボンの内容",
+            "zh": "功能区的内容",
+            "pt": "o que o friso da janela contém"
+          }
+        },
+        {
+          "name": "glyphs.rs",
+          "desc": {
+            "en": "the drawings of the buttons",
+            "es": "los dibujos de los botones",
+            "de": "die Zeichnungen der Schaltflächen",
+            "fr": "les dessins des boutons",
+            "it": "i disegni dei pulsanti",
+            "ja": "ボタンのアイコン",
+            "zh": "按钮图标",
+            "pt": "os desenhos dos botões"
           }
         },
         {
@@ -533,6 +572,19 @@
             "ja": "モデルからプログラム、模擬プリンターまでのテスト",
             "zh": "从模型到程序再到模拟打印机的测试",
             "pt": "testes de um modelo a um programa a uma impressora simulada"
+          }
+        },
+        {
+          "name": "bambu_direct.rs",
+          "desc": {
+            "en": "the direct link against a simulated printer over TLS",
+            "es": "el enlace directo contra una impresora simulada por TLS",
+            "de": "die direkte Verbindung gegen einen simulierten Drucker über TLS",
+            "fr": "la liaison directe avec une imprimante simulée en TLS",
+            "it": "il collegamento diretto con una stampante simulata in TLS",
+            "ja": "TLS の模擬プリンターに対する直接接続",
+            "zh": "通过 TLS 对模拟打印机的直接连接",
+            "pt": "a ligação direta contra uma impressora simulada por TLS"
           }
         },
         {

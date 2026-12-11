@@ -5,8 +5,8 @@
 // =============================================================================
 //! Where the messages of a Bambu report come from, as a contract that can only read. `ReportTransport` hands out one message at a time and has no way to send anything, so a
 //! screen or a command built on it cannot change what a printer does. Two implementations exist and both are in memory: `FakeTransport` (a printer made up by a seed, or a list of
-//! messages given by hand, with a way to fail on purpose) and `CaptureTransport` (the messages of a file that somebody saved). Their evidence is `simulator` and `capture`: no
-//! implementation talks to a printer, because the connection (MQTT over TLS with the certificate pinned) is not built in this repository.
+//! messages given by hand, with a way to fail on purpose) and `CaptureTransport` (the messages of a file that somebody saved). Their evidence is `simulator` and `capture`: neither
+//! talks to a printer. The open conversation with one is `bambu_session`, whose evidence is `printer`.
 //!
 //! `drain` applies every message of a transport to a `BambuState` and tells what happened to each one: a message that cannot be read is told and skipped, never a reason to stop.
 
@@ -16,13 +16,15 @@ use p3dp_core::json::{self, Value};
 use p3dp_core::rng::Rng;
 use std::collections::VecDeque;
 
-/// What a transport stands for. Nothing is ever «validated» by either of these: a result with this evidence says what a program does with messages, not what a printer does.
+/// Where the figures come from. Nothing is ever «validated» by a simulator or a capture: a result with that evidence says what a program does with messages, not what a printer does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Evidence {
     /// A printer made up in memory.
     Simulator,
     /// Messages that were saved in a file.
     Capture,
+    /// Whatever answered the direct link at the address of the settings.
+    Printer,
 }
 
 impl Evidence {
@@ -31,6 +33,7 @@ impl Evidence {
         match self {
             Evidence::Simulator => "simulator",
             Evidence::Capture => "capture",
+            Evidence::Printer => "printer",
         }
     }
 }

@@ -1,0 +1,585 @@
+// =============================================================================
+// EH3D-PHOENIX-3DP - src/gui/bambu_panel.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
+//! The panel of the direct link to a Bambu Lab printer, the question before an order and the stop of the window. Everything that is decided is in `bambu_direct`: this file draws it
+//! and passes on what the person does.
+
+use super::{col, App};
+use crate::bambu_direct::{
+    forget_code, keep_code, network_connectors, refusal_text, stored_code, switch_key, valid_code,
+    DirectLink, Phase, Snapshot,
+};
+use crate::bambu_words::D;
+use crate::i18n::Lang;
+use crate::panels::{self, id as pid};
+use crate::ribbon::{self, BambuAct};
+use eframe::egui;
+use p3dp_core::Secret;
+use p3dp_link::bambu_orders::{Axis, Group, Order};
+use p3dp_link::JobState;
+use std::time::Duration;
+
+/// What the window holds for the direct link.
+pub(super) struct LinkUi {
+    pub link: Option<DirectLink>,
+    /// The code being typed.
+    code_text: String,
+    /// A code kept for this run only, when the computer has no keychain.
+    session_code: Option<Secret>,
+    /// Whether the keychain holds a code, and for which serial number it was asked.
+    kept: Option<(String, bool)>,
+    /// The order that waits for the person to say yes.
+    confirm: Option<Order>,
+    /// What the last action of the panel has to say.
+    note: Option<String>,
+    move_mm: f64,
+    extrude_mm: f64,
+    nozzle_c: u16,
+    bed_c: u16,
+    fan_pct: u8,
+    file: String,
+}
+
+impl Default for LinkUi {
+    fn default() -> LinkUi {
+        LinkUi {
+            link: None,
+            code_text: String::new(),
+            session_code: None,
+            kept: None,
+            confirm: None,
+            note: None,
+            move_mm: 1.0,
+            extrude_mm: 5.0,
+            nozzle_c: 200,
+            bed_c: 60,
+            fan_pct: 40,
+            file: "/cache/".to_string(),
+        }
+    }
+}
+
+impl App {
+    /// What the link says now, if there is one.
+    pub(super) fn link_snapshot(&self) -> Option<Snapshot> {
+        self.direct.link.as_ref().map(DirectLink::snapshot)
+    }
+
+    /// Fills in what the ribbon needs to know about the link.
+    pub(super) fn link_facts(&self, f: &mut ribbon::Facts) {
+        f.link_allowed = self.state.config.bambu.enabled;
+        let Some(link) = self.direct.link.as_ref() else {
+            return;
+        };
+        let s = link.snapshot();
+        f.link_active = s.phase != Phase::Closed;
+        f.link_connected = s.phase == Phase::Connected;
+        f.link_printing = matches!(
+            s.state.state,
+            Some(JobState::Printing | JobState::Preparing)
+        );
+        f.link_may_resume = link.may(&Order::Resume).is_ok();
+        f.link_may_home = link.may(&Order::Home).is_ok();
+    }
+
+    /// Looks at the link each frame: keeps the certificate of a first connection in the settings file and asks to be drawn again while the link lives.
+    pub(super) fn link_tick(&mut self, ctx: &egui::Context) {
+        let Some(link) = self.direct.link.as_ref() else {
+            return;
+        };
+        ctx.request_repaint_after(Duration::from_millis(500));
+        if let Some(print) = link.take_remembered() {
+            let value = self.state.config.bambu.remembered_value(&print);
+            self.state.config.bambu.remembered = value.clone();
+            self.keep_lines(&[("bambu_remembered_certificate", value)]);
+        }
+    }
+
+    fn link_code(&self) -> Option<Secret> {
+        let vault = eh3d_serverclient::program_vault();
+        stored_code(vault.as_deref(), &self.state.config.bambu.serial)
+            .or_else(|| self.direct.session_code.clone())
+    }
+
+    fn link_connect(&mut self) {
+        let lang = self.lang();
+        let config = self.state.config.bambu.clone();
+        match config.target(self.link_code()) {
+            Ok(target) => {
+                self.direct.note = None;
+                self.direct.link = Some(DirectLink::start(
+                    target,
+                    &config,
+                    network_connectors(config.timeout_s),
+                ));
+            }
+            Err(problem) => {
+                self.direct.note = Some(problem.text(lang));
+                self.pending_dock
+                    .push(eh3d_dock::menu::DockAction::ShowPanel(
+                        pid::BAMBU_LINK.to_string(),
+                    ));
+            }
+        }
+    }
+
+    fn link_disconnect(&mut self) {
+        self.direct.link = None;
+        self.direct.confirm = None;
+    }
+
+    /// Asks for an order: one that needs a yes waits for it, the others go at once.
+    fn link_ask(&mut self, order: Order) {
+        let lang = self.lang();
+        let Some(link) = self.direct.link.as_ref() else {
+            self.direct.note = Some(D::RefNotConnected.tr(lang).to_string());
+            return;
+        };
+        if order.needs_confirmation() {
+            match link.may(&order) {
+                Ok(()) => self.direct.confirm = Some(order),
+                Err(r) => self.direct.note = Some(refusal_text(&r, lang)),
+            }
+        } else if let Err(r) = link.order(order, false) {
+            self.direct.note = Some(refusal_text(&r, lang));
+        }
+    }
+
+    /// What a button of the ribbon asks of the printer.
+    pub(super) fn link_ribbon(&mut self, act: BambuAct) {
+        match act {
+            BambuAct::Connect => self.link_connect(),
+            BambuAct::Disconnect => self.link_disconnect(),
+            BambuAct::Pause => self.link_ask(Order::Pause),
+            BambuAct::Resume => self.link_ask(Order::Resume),
+            BambuAct::LightOn => self.link_ask(Order::Light(true)),
+            BambuAct::LightOff => self.link_ask(Order::Light(false)),
+            BambuAct::Home => self.link_ask(Order::Home),
+            BambuAct::SimStep => {
+                self.bambu.step();
+                self.pending_dock
+                    .push(eh3d_dock::menu::DockAction::ShowPanel(
+                        pid::BAMBU_STATUS.to_string(),
+                    ));
+            }
+        }
+    }
+
+    /// The stop of the window: the stop of the server, when there is one, and the stop of the printer of the direct link, when it is set up. Nothing is asked.
+    pub(super) fn stop_all(&mut self) {
+        let lang = self.lang();
+        self.direct.confirm = None;
+        let mut sent = false;
+        if self.server.has_server() {
+            self.emergency_stop();
+            sent = true;
+        }
+        if let Some(link) = self.direct.link.as_ref() {
+            link.stop();
+            sent = true;
+        } else if self.state.config.bambu.enabled && self.shot.is_none() {
+            // no link is open: a link is made for the stop, with what the settings give
+            let config = self.state.config.bambu.clone();
+            if let Ok(target) = config.target(self.link_code()) {
+                let link = DirectLink::start(target, &config, network_connectors(config.timeout_s));
+                link.stop();
+                self.direct.link = Some(link);
+                sent = true;
+            }
+        }
+        let word = if sent {
+            &ribbon::W_STOP_SENT
+        } else {
+            &ribbon::W_NOTHING_TO_STOP
+        };
+        self.note = Some(ribbon::say(word, lang).to_string());
+    }
+
+    /// The question before an order that heats, moves, pushes filament or starts a job.
+    pub(super) fn link_confirm_window(&mut self, ctx: &egui::Context) {
+        let Some(order) = self.direct.confirm.clone() else {
+            return;
+        };
+        let lang = self.lang();
+        let mut answer = None;
+        egui::Window::new(D::ConfirmTitle.tr(lang))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.label(egui::RichText::new(order.short()).strong().size(17.0));
+                ui.add(egui::Label::new(D::ConfirmCare.tr(lang)).wrap());
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(D::Cancel.tr(lang)).clicked() {
+                        answer = Some(false);
+                    }
+                    if ui.button(D::Send.tr(lang)).clicked() {
+                        answer = Some(true);
+                    }
+                });
+            });
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            answer = Some(false);
+        }
+        match answer {
+            Some(true) => {
+                self.direct.confirm = None;
+                if let Some(link) = self.direct.link.as_ref() {
+                    if let Err(r) = link.order(order, true) {
+                        self.direct.note = Some(refusal_text(&r, lang));
+                    }
+                }
+            }
+            Some(false) => self.direct.confirm = None,
+            None => {}
+        }
+    }
+
+    pub(super) fn panel_bambu_link(&mut self, ui: &mut egui::Ui) {
+        self.page(ui, |a, ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("bambu_link")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let lang = a.lang();
+                    a.banner(ui, D::Notice.tr(lang));
+                    ui.add_space(6.0);
+                    a.link_setup(ui, lang);
+                    ui.separator();
+                    a.link_state(ui, lang);
+                    ui.separator();
+                    a.link_switches(ui, lang);
+                    a.link_orders(ui, lang);
+                });
+        });
+    }
+
+    /// The address, the serial number, the certificate and the access code.
+    fn link_setup(&mut self, ui: &mut egui::Ui, lang: Lang) {
+        let mut enabled = self.state.config.bambu.enabled;
+        if ui.checkbox(&mut enabled, D::DirectOn.tr(lang)).changed() {
+            self.state.config.bambu.enabled = enabled;
+            self.keep_lines(&[("bambu_direct", if enabled { "on" } else { "off" }.into())]);
+            if !enabled {
+                self.link_disconnect();
+            }
+        }
+        // what is typed is kept in the settings file only when it is right
+        for (label, key) in [
+            (D::Address, "bambu_host"),
+            (D::Serial, "bambu_serial"),
+            (D::Fingerprint, "bambu_fingerprint"),
+        ] {
+            ui.label(label.tr(lang));
+            let c = &self.state.config.bambu;
+            let current = match key {
+                "bambu_host" => c.host.clone(),
+                "bambu_serial" => c.serial.clone(),
+                _ => c.fingerprint.clone(),
+            };
+            let id = ui.make_persistent_id(key);
+            let mut text = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or(current);
+            let width = panels::path_field_width(ui.available_width(), 0.0);
+            let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(width));
+            if r.changed() {
+                ui.data_mut(|d| d.insert_temp(id, text.clone()));
+            }
+            if r.lost_focus() {
+                match self.state.config.bambu.set(key, text.trim()) {
+                    Ok(_) => {
+                        self.keep_lines(&[(key, text.trim().to_string())]);
+                        self.direct.note = None;
+                    }
+                    Err(e) => self.direct.note = Some(e),
+                }
+                ui.data_mut(|d| d.remove::<String>(id));
+            }
+        }
+        let mut remember = self.state.config.bambu.remember_certificate;
+        if ui
+            .checkbox(&mut remember, D::RememberCert.tr(lang))
+            .changed()
+        {
+            self.state.config.bambu.remember_certificate = remember;
+            let value = if remember { "on" } else { "off" };
+            self.keep_lines(&[("bambu_remember_certificate", value.into())]);
+        }
+        if remember {
+            ui.add(egui::Label::new(egui::RichText::new(D::RememberRisk.tr(lang)).small()).wrap());
+        }
+        if let Some(print) = self.state.config.bambu.remembered_for_serial() {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(crate::i18n::fill(
+                        D::CertRemembered.tr(lang),
+                        &[&print.to_hex()],
+                    ))
+                    .small(),
+                )
+                .wrap(),
+            );
+            if ui.button(D::ForgetCert.tr(lang)).clicked() {
+                self.link_disconnect();
+                self.state.config.bambu.remembered.clear();
+                self.keep_lines(&[("bambu_remembered_certificate", String::new())]);
+                self.direct.note = Some(D::CertForgotten.tr(lang).to_string());
+            }
+        }
+        ui.label(D::AccessCode.tr(lang));
+        let width = panels::path_field_width(ui.available_width(), 0.0).min(200.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut self.direct.code_text)
+                .password(true)
+                .desired_width(width),
+        );
+        let serial = self.state.config.bambu.serial.clone();
+        if self.direct.kept.as_ref().is_none_or(|(s, _)| *s != serial) {
+            let vault = eh3d_serverclient::program_vault();
+            let there = stored_code(vault.as_deref(), &serial).is_some();
+            self.direct.kept = Some((serial.clone(), there));
+        }
+        let has_code = self.direct.kept.as_ref().is_some_and(|(_, k)| *k)
+            || self.direct.session_code.is_some();
+        ui.horizontal_wrapped(|ui| {
+            if !self.direct.code_text.is_empty() && ui.button(D::StoreCode.tr(lang)).clicked() {
+                let typed = std::mem::take(&mut self.direct.code_text);
+                let vault = eh3d_serverclient::program_vault();
+                match keep_code(vault.as_deref(), &serial, &typed) {
+                    Ok(()) => self.direct.note = Some(D::CodeKept.tr(lang).to_string()),
+                    Err(e) => {
+                        // with no keychain the code lives in memory until the window closes
+                        if vault.is_none() && valid_code(typed.trim()) {
+                            self.direct.session_code = Some(Secret::new(typed.trim()));
+                        }
+                        self.direct.note = Some(e.text(lang));
+                    }
+                }
+                self.direct.kept = None;
+            }
+            if has_code && ui.button(D::ForgetCode.tr(lang)).clicked() {
+                let vault = eh3d_serverclient::program_vault();
+                self.direct.session_code = None;
+                self.direct.note = Some(match forget_code(vault.as_deref(), &serial) {
+                    Ok(()) => D::CodeForgotten.tr(lang).to_string(),
+                    Err(e) => e.text(lang),
+                });
+                self.direct.kept = None;
+            }
+            if has_code {
+                ui.label(egui::RichText::new(D::CodeIsKept.tr(lang)).color(col(self.look.good)));
+            }
+        });
+    }
+
+    /// Whether the link is open, why not, and the buttons that open and close it.
+    fn link_state(&mut self, ui: &mut egui::Ui, lang: Lang) {
+        let snapshot = self.link_snapshot();
+        let phase = snapshot.as_ref().map_or(Phase::Closed, |s| s.phase);
+        let colour = match phase {
+            Phase::Connected => self.look.good,
+            Phase::Waiting => self.look.danger,
+            _ => self.look.dim,
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                egui::RichText::new(phase.word().tr(lang))
+                    .strong()
+                    .color(col(colour)),
+            );
+            if phase == Phase::Closed {
+                if self.state.config.bambu.enabled && ui.button(D::Connect.tr(lang)).clicked() {
+                    self.link_connect();
+                }
+            } else if ui.button(D::Disconnect.tr(lang)).clicked() {
+                self.link_disconnect();
+            }
+        });
+        if let Some(s) = &snapshot {
+            if let Some(p) = &s.problem {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(p.text(lang)).color(col(self.look.danger)),
+                    )
+                    .wrap(),
+                );
+            }
+            if let Some(o) = &s.outcome {
+                ui.add(egui::Label::new(o.text(lang)).wrap());
+            }
+        }
+        if let Some(n) = &self.direct.note {
+            ui.add(egui::Label::new(n.as_str()).wrap());
+        }
+    }
+
+    /// The switches of the orders, all off until the person switches them on.
+    fn link_switches(&mut self, ui: &mut egui::Ui, lang: Lang) {
+        ui.label(egui::RichText::new(D::SwitchesTitle.tr(lang)).strong());
+        let mut switches = self.state.config.bambu.switches;
+        for (group, word) in [
+            (Group::Heat, D::AllowHeat),
+            (Group::Motion, D::AllowMotion),
+            (Group::Extrusion, D::AllowExtrusion),
+            (Group::Job, D::AllowStart),
+        ] {
+            let on = match group {
+                Group::Heat => &mut switches.heat,
+                Group::Motion => &mut switches.motion,
+                Group::Extrusion => &mut switches.extrusion,
+                _ => &mut switches.job,
+            };
+            if ui.checkbox(on, word.tr(lang)).changed() {
+                let value = if *on { "on" } else { "off" };
+                self.keep_lines(&[(switch_key(group), value.into())]);
+            }
+        }
+        if switches != self.state.config.bambu.switches {
+            self.state.config.bambu.switches = switches;
+            self.direct.confirm = None;
+            if let Some(link) = self.direct.link.as_mut() {
+                link.set_switches(switches);
+            }
+        }
+    }
+
+    /// The orders that can be given now: a group that is switched off, or that the printer cannot take, is not shown.
+    fn link_orders(&mut self, ui: &mut egui::Ui, lang: Lang) {
+        let Some(snapshot) = self.link_snapshot() else {
+            return;
+        };
+        if snapshot.phase != Phase::Connected {
+            return;
+        }
+        let switches = self.state.config.bambu.switches;
+        let limits = self.state.config.bambu.limits;
+        let state = snapshot.state.state;
+        let printing = matches!(state, Some(JobState::Printing | JobState::Preparing));
+        let idle = matches!(
+            state,
+            Some(JobState::Idle | JobState::Finished | JobState::Failed)
+        );
+        let mut asked = None;
+        ui.separator();
+        ui.label(egui::RichText::new(D::Orders.tr(lang)).strong());
+        ui.horizontal_wrapped(|ui| {
+            let danger = egui::RichText::new(D::Stop.tr(lang))
+                .strong()
+                .color(col(self.look.danger));
+            if ui.button(danger).clicked() {
+                asked = Some(Order::Stop);
+            }
+            if printing && ui.button(D::Pause.tr(lang)).clicked() {
+                asked = Some(Order::Pause);
+            }
+            if switches.job
+                && state == Some(JobState::Paused)
+                && ui.button(D::Resume.tr(lang)).clicked()
+            {
+                asked = Some(Order::Resume);
+            }
+            if ui.button(D::LightOnOrder.tr(lang)).clicked() {
+                asked = Some(Order::Light(true));
+            }
+            if ui.button(D::LightOffOrder.tr(lang)).clicked() {
+                asked = Some(Order::Light(false));
+            }
+        });
+        if idle && switches.motion {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(D::Home.tr(lang)).clicked() {
+                    asked = Some(Order::Home);
+                }
+                ui.add(
+                    egui::DragValue::new(&mut self.direct.move_mm)
+                        .range(0.1..=limits.max_move_mm)
+                        .speed(0.1)
+                        .suffix(" mm"),
+                );
+                for (axis, name) in [(Axis::X, "X"), (Axis::Y, "Y"), (Axis::Z, "Z")] {
+                    for (sign, mark) in [(-1.0, "-"), (1.0, "+")] {
+                        if ui.button(format!("{name}{mark}")).clicked() {
+                            asked = Some(Order::Move {
+                                axis,
+                                mm: sign * self.direct.move_mm,
+                            });
+                        }
+                    }
+                }
+            });
+        }
+        let hot = snapshot
+            .state
+            .nozzle
+            .actual
+            .is_some_and(|t| t >= f64::from(limits.min_extrude_c));
+        if idle && switches.extrusion && hot {
+            ui.horizontal_wrapped(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut self.direct.extrude_mm)
+                        .range(0.1..=limits.max_extrude_mm)
+                        .speed(0.1)
+                        .suffix(" mm"),
+                );
+                if ui.button(D::Extrude.tr(lang)).clicked() {
+                    asked = Some(Order::Extrude {
+                        mm: self.direct.extrude_mm,
+                    });
+                }
+                if ui.button(D::Retract.tr(lang)).clicked() {
+                    asked = Some(Order::Extrude {
+                        mm: -self.direct.extrude_mm,
+                    });
+                }
+            });
+        }
+        if idle && switches.heat {
+            ui.horizontal_wrapped(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut self.direct.nozzle_c)
+                        .range(0..=limits.max_nozzle_c)
+                        .suffix(" °C"),
+                );
+                if ui.button(D::SetNozzle.tr(lang)).clicked() {
+                    asked = Some(Order::Nozzle(self.direct.nozzle_c));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut self.direct.bed_c)
+                        .range(0..=limits.max_bed_c)
+                        .suffix(" °C"),
+                );
+                if ui.button(D::SetBed.tr(lang)).clicked() {
+                    asked = Some(Order::Bed(self.direct.bed_c));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut self.direct.fan_pct)
+                        .range(0..=100)
+                        .suffix(" %"),
+                );
+                if ui.button(D::SetFan.tr(lang)).clicked() {
+                    asked = Some(Order::PartFan(self.direct.fan_pct));
+                }
+            });
+        }
+        if idle && switches.job {
+            ui.label(D::FileOnPrinter.tr(lang));
+            let width = panels::path_field_width(ui.available_width(), 0.0);
+            ui.add(egui::TextEdit::singleline(&mut self.direct.file).desired_width(width));
+            if ui.button(D::StartFile.tr(lang)).clicked() {
+                asked = Some(Order::StartFile(self.direct.file.trim().to_string()));
+            }
+        }
+        match asked {
+            Some(Order::Stop) => self.stop_all(),
+            Some(order) => self.link_ask(order),
+            None => {}
+        }
+    }
+}

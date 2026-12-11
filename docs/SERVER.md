@@ -57,7 +57,7 @@ The connection to each printer (one owner per printer, so the clients never open
 
 ## The Bambu local link and its TLS
 
-The program opens no TLS connection of its own. A Bambu Lab printer in LAN mode is reached by the server (MQTT on TLS, with the user and the access code of the printer), which compares the SHA-256 fingerprint of the certificate that the printer shows with the one pinned on the machine, in constant time, before anything is written to it. The client of this program makes the machine (`MachineConnection::BambuLan`: the address, the serial number, the fingerprint and the access code); it sends nothing without a fingerprint of 64 hexadecimal digits, takes out the colons and the capitals, writes the access code once and never prints it, and tells the three troubles of the link by their codes, which the common client of the suite has in eight languages:
+A Bambu Lab printer in LAN mode can be reached through the server or by the program itself (the direct link at the end of this section). Through the server, it is reached by the server (MQTT on TLS, with the user and the access code of the printer), which compares the SHA-256 fingerprint of the certificate that the printer shows with the one pinned on the machine, in constant time, before anything is written to it. The client of this program makes the machine (`MachineConnection::BambuLan`: the address, the serial number, the fingerprint and the access code); it sends nothing without a fingerprint of 64 hexadecimal digits, takes out the colons and the capitals, writes the access code once and never prints it, and tells the three troubles of the link by their codes, which the common client of the suite has in eight languages:
 
 | Code | Status | What it means |
 |---|---|---|
@@ -70,7 +70,23 @@ The switch is read from the light list of values that any login may read (`GET /
 ### Why the program has no TLS, and what a TLS of its own would need
 
 * **A. Through the server (chosen).** Nothing to add: the server already holds the TLS, the pinned fingerprint and the check in constant time.
-* **B. A TLS crate behind the seam of `p3dp-link`.** The seam is written (`tls`: a connector, a channel, and a channel that only exists after the certificate was compared with the pinned fingerprint) and so is a driver over it (`bambu_lan`), both tried against a printer made in memory. What is missing is a connector over a TLS library: a small crate outside this workspace, so the offline cache of the CI is not touched and the rule of no outside crates holds for this one. It is the way to take if the stand-alone mode with Bambu is ever wanted.
-* **C. The TLS of each system** (SChannel, Secure Transport, the library of Linux): the most code and the least testable. Not recommended.
+* **B. The direct link of the program.** Written: `p3dp-tls` is a connector over rustls behind the seam of `p3dp-link`, and `bambu_session` keeps the conversation. The certificate is the one of `bambu_fingerprint`, or the one remembered at the first connection when `bambu_remember_certificate` is on; another one gets not one byte. The access code lives in the keychain of the system and never in the settings file. It is off until `bambu_direct = on`, and every order that heats, moves, pushes filament or starts a job has its own switch, off by default, and a confirmation.
 
-The tests that a TLS of its own would need, in this order, before it could be called done: `tls::a_tls_connection_is_opened_only_to_the_pinned_certificate` (a server made in the test with a certificate it signed itself: the pinned one passes, another is refused before a byte is written); a handshake that fails halfway leaves no channel half open; a certificate that changes between two connections is refused; with the feature off the build has no TLS crate and an `https://` address is refused with the reason; the access code lives in a store that is encrypted at rest; and, on a real Bambu Lab A1 or P1S in the local network, one print started and stopped with the emergency stop in reach. The first four run on a computer and, with the connector replaced by the printer made in memory, they already do (`tls::only_the_pinned_certificate_gets_a_channel_and_no_byte_reaches_another_printer`, `tls::a_handshake_that_fails_leaves_no_channel_open`, `tls::a_certificate_that_changes_between_two_connections_is_refused` and `tls::with_no_connector_every_secure_connection_is_refused_and_says_why`); they are to be run again over the real connector when it exists. The last two need the owner and the printer.
+## The settings of the direct link
+
+| Key | Default | What it is |
+|---|---|---|
+| `bambu_direct` | off | whether the program may talk to the printer at all |
+| `bambu_host`, `bambu_serial` | empty | the address and the serial number of the printer |
+| `bambu_port` | 8883 | the port of MQTT on TLS |
+| `bambu_fingerprint` | empty | the SHA-256 of the certificate; it wins over a remembered one |
+| `bambu_remember_certificate` | off | take the certificate of the first connection and require it afterwards |
+| `bambu_remembered_certificate` | empty | written by the program |
+| `bambu_timeout_s` | 10 | how long to wait for the printer (2 to 60) |
+| `bambu_refresh_s` | 300 | how often the whole state is asked for again (5 to 3600) |
+| `bambu_allow_heat`, `bambu_allow_motion`, `bambu_allow_extrusion`, `bambu_allow_start` | off | the switches of the orders |
+| `bambu_max_move_mm`, `bambu_max_extrude_mm` | 10 | the longest single move and push of filament (0.1 to 50) |
+| `bambu_max_nozzle_c`, `bambu_max_bed_c` | 260, 80 | the highest temperatures that are sent (up to 300 and 120) |
+| `bambu_min_extrude_c` | 170 | filament moves only with the nozzle at least this hot |
+
+The tests run a simulated printer over TLS on a socket of the same computer (`tests/bambu_direct.rs`). No real printer has been reached by this program.
