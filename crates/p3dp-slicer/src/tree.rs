@@ -327,7 +327,7 @@ mod tests {
         // one branch is at the average of the two where they joined, and the walls of the layer are drawn once
         let at_join = circles_at(&b, joined - 1);
         assert_eq!(at_join.len(), 1);
-        assert!((at_join[0].0[0] - 45.0).abs() < 0.5, "{:?}", at_join);
+        assert!((at_join[0].0[0] - 45.0).abs() < 0.5, "{at_join:?}");
         assert_eq!(circles_at(&b, 49).len(), 2);
         assert_eq!(circles_at(&b, 500).len(), 0);
     }
