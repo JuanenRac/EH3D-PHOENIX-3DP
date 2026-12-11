@@ -588,6 +588,19 @@
           }
         },
         {
+          "name": "bambu_upload.rs",
+          "desc": {
+            "en": "the upload, the start of a project and the camera against a simulated printer over TLS",
+            "es": "la subida, el inicio de un proyecto y la cámara contra una impresora simulada por TLS",
+            "de": "Hochladen, Projektstart und Kamera gegen einen simulierten Drucker über TLS",
+            "fr": "le téléversement, le lancement d'un projet et la caméra avec une imprimante simulée en TLS",
+            "it": "il caricamento, l'avvio di un progetto e la telecamera con una stampante simulata in TLS",
+            "ja": "TLS の模擬プリンターに対するアップロード、プロジェクト開始、カメラ",
+            "zh": "通过 TLS 对模拟打印机的上传、项目启动和摄像头",
+            "pt": "o carregamento, o início de um projeto e a câmara contra uma impressora simulada por TLS"
+          }
+        },
+        {
           "name": "eh3dfile.rs",
           "desc": {
             "en": "tests of the project of the suite",
