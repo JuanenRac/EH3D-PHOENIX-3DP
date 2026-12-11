@@ -300,7 +300,7 @@ mod tests {
 
     fn lan(cert: &[u8]) -> LanSettings {
         LanSettings::new(
-            "192.168.0.14",
+            "192.0.2.14",
             SERIAL,
             CODE,
             &Fingerprint::of_der(cert).to_hex(),

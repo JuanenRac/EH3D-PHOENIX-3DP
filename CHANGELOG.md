@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The tests of the printer link use an address of the documentation range:** `192.0.2.14` in the tests of the direct link and of the pinned certificate.
 - **The lines of a profile that are not settings are all counted:** past 20000 of them the import dropped the rest without saying; the report now ends the list with how many more there were, once, in the eight languages (the translations have not been reviewed by a native speaker), and counts them in the number of what was not read. 1 new test.
 - **The token of the server in the keychain of the system (security):** with `server_token_keychain` on (the default, the one switch of the common client of the suite), a token written in the settings file is moved to the Windows Credential Manager, the macOS keychain or the Secret Service when the window reads the file, and its line is left empty; later runs read it from there. Off, or with no keychain, it stays in the file, which only its owner can read, with a warning. Only the window opens the keychain, never a picture or a test. 1 new test.
 
