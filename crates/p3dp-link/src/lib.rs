@@ -9,7 +9,9 @@
 
 pub mod backoff;
 pub mod bambu;
+pub mod bambu_camera;
 pub mod bambu_feed;
+pub mod bambu_ftps;
 pub mod bambu_lan;
 pub mod bambu_orders;
 pub mod bambu_report;

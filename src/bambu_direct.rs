@@ -16,6 +16,8 @@ use eh3d_serverclient::keychain::{service_of, Vault};
 use p3dp_core::kv;
 use p3dp_core::Secret;
 use p3dp_link::bambu::{valid_serial, MQTT_PORT};
+use p3dp_link::bambu_camera::{CameraTarget, CAMERA_PORT};
+use p3dp_link::bambu_ftps::{UploadLimits, UploadTarget, FTPS_PORT};
 use p3dp_link::bambu_orders::{check, Group, Order, OrderLimits, Refusal, Switches};
 use p3dp_link::bambu_report::BambuState;
 use p3dp_link::bambu_session::{BambuSession, DirectTarget, OpenError, Trust};
@@ -50,9 +52,18 @@ pub struct DirectConfig {
     pub timeout_s: u64,
     /// How often the whole state is asked for again on an open line.
     pub refresh_s: u64,
+    /// The port of the FTP over TLS of the printer (the upload of files).
+    pub ftps_port: u16,
+    /// The port of the camera of the printer.
+    pub camera_port: u16,
+    /// The most time the whole upload of a file may take.
+    pub upload_timeout_s: u64,
     pub switches: Switches,
     pub limits: OrderLimits,
 }
+
+/// A megabyte of the settings file, as bytes.
+const MIB: u64 = 1024 * 1024;
 
 impl Default for DirectConfig {
     fn default() -> DirectConfig {
@@ -66,6 +77,9 @@ impl Default for DirectConfig {
             remembered: String::new(),
             timeout_s: 10,
             refresh_s: 300,
+            ftps_port: FTPS_PORT,
+            camera_port: CAMERA_PORT,
+            upload_timeout_s: 300,
             switches: Switches::default(),
             limits: OrderLimits::default(),
         }
@@ -80,6 +94,7 @@ pub fn switch_key(group: Group) -> &'static str {
         Group::Motion => "bambu_allow_motion",
         Group::Extrusion => "bambu_allow_extrusion",
         Group::Job => "bambu_allow_start",
+        Group::Upload => "bambu_allow_upload",
     }
 }
 
@@ -147,6 +162,11 @@ impl DirectConfig {
             "bambu_allow_motion" => self.switches.motion = flag()?,
             "bambu_allow_extrusion" => self.switches.extrusion = flag()?,
             "bambu_allow_start" => self.switches.job = flag()?,
+            "bambu_allow_upload" => self.switches.upload = flag()?,
+            "bambu_ftps_port" => self.ftps_port = int(1, 65_535)? as u16,
+            "bambu_camera_port" => self.camera_port = int(1, 65_535)? as u16,
+            "bambu_upload_timeout_s" => self.upload_timeout_s = int(10, 3600)? as u64,
+            "bambu_max_upload_mb" => self.limits.max_upload_bytes = int(1, 2048)? as u64 * MIB,
             "bambu_max_move_mm" => self.limits.max_move_mm = float(0.1, 50.0)?,
             "bambu_max_extrude_mm" => self.limits.max_extrude_mm = float(0.1, 50.0)?,
             "bambu_max_nozzle_c" => self.limits.max_nozzle_c = int(0, 300)? as u16,
@@ -160,7 +180,7 @@ impl DirectConfig {
     /// The lines of the settings file.
     pub fn to_text(&self) -> String {
         format!(
-            "bambu_direct = {}\nbambu_host = {}\nbambu_port = {}\nbambu_serial = {}\nbambu_fingerprint = {}\nbambu_remember_certificate = {}\nbambu_remembered_certificate = {}\nbambu_timeout_s = {}\nbambu_refresh_s = {}\nbambu_allow_heat = {}\nbambu_allow_motion = {}\nbambu_allow_extrusion = {}\nbambu_allow_start = {}\nbambu_max_move_mm = {}\nbambu_max_extrude_mm = {}\nbambu_max_nozzle_c = {}\nbambu_max_bed_c = {}\nbambu_min_extrude_c = {}\n",
+            "bambu_direct = {}\nbambu_host = {}\nbambu_port = {}\nbambu_serial = {}\nbambu_fingerprint = {}\nbambu_remember_certificate = {}\nbambu_remembered_certificate = {}\nbambu_timeout_s = {}\nbambu_refresh_s = {}\nbambu_allow_heat = {}\nbambu_allow_motion = {}\nbambu_allow_extrusion = {}\nbambu_allow_start = {}\nbambu_max_move_mm = {}\nbambu_max_extrude_mm = {}\nbambu_max_nozzle_c = {}\nbambu_max_bed_c = {}\nbambu_min_extrude_c = {}\nbambu_allow_upload = {}\nbambu_ftps_port = {}\nbambu_camera_port = {}\nbambu_upload_timeout_s = {}\nbambu_max_upload_mb = {}\n",
             on_off(self.enabled),
             self.host,
             self.port,
@@ -179,7 +199,50 @@ impl DirectConfig {
             self.limits.max_nozzle_c,
             self.limits.max_bed_c,
             self.limits.min_extrude_c,
+            on_off(self.switches.upload),
+            self.ftps_port,
+            self.camera_port,
+            self.upload_timeout_s,
+            self.limits.max_upload_bytes / MIB,
         )
+    }
+
+    /// The fingerprint that both the upload and the camera require. They never take a certificate on its first use: an access code and a file would go to whoever answers.
+    pub fn pinned_fingerprint(&self) -> Result<Fingerprint, Problem> {
+        match self.trust()? {
+            Trust::Pinned(print) => Ok(print),
+            Trust::FirstUse => Err(Problem::NoCertificate),
+        }
+    }
+
+    /// What the upload of a file needs, or the first thing that is missing. Nothing is sent anywhere.
+    pub fn upload_target(&self, code: Option<Secret>) -> Result<UploadTarget, Problem> {
+        let session = self.target(code)?;
+        Ok(UploadTarget {
+            host: session.host,
+            port: self.ftps_port,
+            password: session.access_code,
+            fingerprint: self.pinned_fingerprint()?,
+        })
+    }
+
+    /// What the camera needs, or the first thing that is missing. Nothing is sent anywhere.
+    pub fn camera_target(&self, code: Option<Secret>) -> Result<CameraTarget, Problem> {
+        let session = self.target(code)?;
+        Ok(CameraTarget {
+            host: session.host,
+            port: self.camera_port,
+            access_code: session.access_code,
+            fingerprint: self.pinned_fingerprint()?,
+        })
+    }
+
+    /// The limits of the upload of a file.
+    pub fn upload_limits(&self) -> UploadLimits {
+        UploadLimits {
+            max_bytes: self.limits.max_upload_bytes,
+            timeout: Duration::from_secs(self.upload_timeout_s),
+        }
     }
 
     /// The certificate remembered for the serial number that is set.
@@ -295,6 +358,25 @@ pub fn refusal_text(r: &Refusal, lang: Lang) -> String {
         Refusal::TooCold { min_c } => fill(D::RefTooCold.tr(lang), &[&min_c.to_string()]),
         Refusal::BadFan => D::RefBadFan.tr(lang).to_string(),
         Refusal::BadFile => D::RefBadFile.tr(lang).to_string(),
+        Refusal::TooBig { max_bytes } => {
+            fill(D::RefTooBig.tr(lang), &[&(max_bytes / MIB).to_string()])
+        }
+    }
+}
+
+/// What a refused upload says: a file that cannot be uploaded has its own words.
+pub fn upload_refusal_text(r: &Refusal, lang: Lang) -> String {
+    match r {
+        Refusal::BadFile => D::RefBadUpload.tr(lang).to_string(),
+        other => refusal_text(other, lang),
+    }
+}
+
+/// What a refused order says, for the order that was asked for: a project that cannot be started has its own words.
+pub fn order_refusal_text(order: &Order, r: &Refusal, lang: Lang) -> String {
+    match (order, r) {
+        (Order::StartProject { .. }, Refusal::BadFile) => D::RefBadProject.tr(lang).to_string(),
+        _ => refusal_text(r, lang),
     }
 }
 

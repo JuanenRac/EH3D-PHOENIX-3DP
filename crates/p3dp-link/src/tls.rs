@@ -359,7 +359,7 @@ pub mod sim {
                             });
                         }
                     }
-                    if ["gcode_line", "gcode_file", "ledctrl"]
+                    if ["gcode_line", "gcode_file", "project_file", "ledctrl"]
                         .iter()
                         .any(|c| text.contains(&format!("\"command\":\"{c}\"")))
                     {

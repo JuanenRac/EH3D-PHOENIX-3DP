@@ -145,7 +145,9 @@ value out of range is dropped and counted, never cut down. The exit code is 1 wh
 `bambu_fingerprint`, or `bambu_remember_certificate = on`). `set-code` reads the access code from the keyboard and keeps it in the keychain of the system (without one, the variable
 EH3D_BAMBU_CODE gives it); it is never written to a file. `fingerprint` shows the certificate at that address and sends nothing. `status` shows the five panels. Stop, pause and the light are
 always allowed; the other orders need their switch (`bambu_allow_heat`, `bambu_allow_motion`, `bambu_allow_extrusion`, `bambu_allow_start`, all off) and --yes, and are refused while a
-job is under way. It has been tried only against a simulator, never against a real printer.";
+job is under way. `start-project NAME [PLATE]` starts a .3mf that is on the printer (the switch of the jobs). `upload FILE` writes a .3mf or .gcode to the storage of the printer by FTP over
+TLS: it needs `bambu_allow_upload = on` (off) and --yes, is refused while a job is under way, over `bambu_max_upload_mb` or after `bambu_upload_timeout_s`, and goes only to the pinned
+certificate. `camera PICTURE.jpg [COUNT]` reads pictures of the camera into new files, read only. It has been tried only against a simulator, never against a real printer.";
 
 /// `project list|save|import|open|take|extract`: a project of the suite (`.eh3d`). `--config` gives the limits and `--lang` is taken like in every command.
 fn suite_project(args: &[String]) -> Outcome {
