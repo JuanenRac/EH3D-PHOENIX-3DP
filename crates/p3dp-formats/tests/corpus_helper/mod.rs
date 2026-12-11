@@ -143,7 +143,7 @@ pub fn label(variant: Variant, code: &str, base: &[u8]) -> String {
 /// The stable code of a refusal of a reader.
 pub fn code_of(error: &FormatError) -> &'static str {
     match error {
-        FormatError::TooLarge { .. } => "too_large",
+        FormatError::TooLarge { .. } | FormatError::TooLargeEntry { .. } => "too_large",
         FormatError::Malformed { .. } => "malformed",
         FormatError::Unsupported { .. } => "unsupported",
         FormatError::Core(_) => "core",

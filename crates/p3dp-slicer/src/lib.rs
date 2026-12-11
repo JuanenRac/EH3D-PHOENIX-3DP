@@ -27,6 +27,7 @@ pub mod plan;
 pub mod report;
 pub mod support;
 pub mod timing;
+pub mod tree;
 
 pub use config::{Adhesion, InfillPattern, Placement, Seam, SliceConfig, Supports, ThinRegions};
 pub use emit::{LayerSummary, Move, TimeCheck, UserGcode};

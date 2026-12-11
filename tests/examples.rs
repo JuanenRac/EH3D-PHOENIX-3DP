@@ -64,6 +64,11 @@ fn the_settings_example_is_valid_and_says_what_the_defaults_are() {
         )
     );
     assert!(c.limit_overrides.is_empty());
+    assert_eq!(
+        c.calibration, d.calibration,
+        "the example says what the defaults of the calibrations are"
+    );
+    assert_eq!(c.toolset_max_offset_mm, d.toolset_max_offset_mm);
     let r = run(
         &args(&[
             "printers",

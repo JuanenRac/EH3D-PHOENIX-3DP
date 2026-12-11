@@ -8,11 +8,13 @@
 #![forbid(unsafe_code)]
 
 pub mod catalog;
+pub mod export;
 pub mod filament;
 pub mod machines;
 pub mod multi;
 pub mod profile;
 pub mod resin;
+pub mod toolset;
 
 pub use catalog::Catalog;
 pub use filament::{FilamentCatalog, FilamentProfile, Material, Nozzle};

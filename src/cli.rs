@@ -24,11 +24,13 @@ use p3dp_formats::picture::PictureFormat;
 use p3dp_formats::project3mf::read_project;
 use p3dp_formats::{bgcode, bgcode_gcode, gcode_meta, resin, resin_control, resin_file};
 use p3dp_formats::{write_mesh, Format};
+use p3dp_gcode::calibration::{self, Kind as CalibrationKind};
 use p3dp_gcode::{
     check_accelerations, check_block, check_extrusion, check_program, check_speeds, pauses,
     read_motion, risky_commands, BlockJob, ExtrusionLimits, Place,
 };
 use p3dp_link::bambu_feed::{Evidence, FakeTransport};
+use p3dp_profiles::export::{export, Target as ExportTarget};
 use p3dp_profiles::filament::{FilamentCatalog, Nozzle};
 use p3dp_profiles::{
     motion_limits, suite_machines, MotionLimits, PrinterProfile, ResinCatalog, ResinKind,
@@ -87,6 +89,8 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp check-profile --file PROFILE [--gcode FILE]
   phoenix-3dp check-profile ID|--file PROFILE --set \"key=value;key=value\" [--save FILE] [--force]
   phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
+  phoenix-3dp calibrate temperature-tower|pressure-advance|retraction|max-flow|flow|first-layer --printer ID [--start N] [--end N] [--steps N] [--layers N] [--out FILE.gcode] [--force] [--config FILE]
+  phoenix-3dp export-profile ID --target prusa-ini|orca-json [--out FILE] [--force]
   phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
   phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
   phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH --config FILE [--yes]
@@ -116,6 +120,9 @@ branch 3dp only; their exit code is 1 when there is something to read and 2 when
 `mesh` reads the map of the bed that Klipper saves or Marlin prints and tells its range, mean, deviation and largest step; going past a limit is a warning (exit code 0), and a failure
 (exit code 1) with --strict or `mesh_strict = on`. The limits are `mesh_max_range_mm` (1) and `mesh_max_step_mm` (0.3) of the settings file, `mesh_limits_<printer id> = RANGE,STEP` for one printer
 (--printer, or `default_printer`), and --max-range and --max-step win over all of them.
+`calibrate` writes the G-code of a small test piece in which one setting changes from step to step (the temperature of the nozzle, the pressure advance, the retraction, the speed that grows the flow, the factor of the flow, or the
+level of a first layer), for the dialect, the temperature limits and the volume of the printer; without --out it only lists the steps. The figures it starts from are the `calibration_*` keys of the settings file, careful ones for a 0.4 mm nozzle and PLA; a step past a limit of the printer is refused, never cut down, and nothing has been printed on a real printer.
+`export-profile` writes a printer of the catalog as the settings file of another slicer (the shape and the height of the bed, the nozzle and the flavour of the G-code), without opening it in that program.
 `slice` makes the layers and the G-code of a closed model for a printer of the catalog and refuses, never cuts down, what does not fit or goes past a limit;
 without --out it only reports; with --process it starts from that process for the nozzle (the keys of --settings win over it); the highest speed, acceleration and flow
 the maker states are kept to. --start-gcode and --end-gcode add your own lines to the ones of the program, checked line by line against the limits and the volume. `fit` tells,
@@ -244,6 +251,8 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         "filaments" => filaments(rest, env_lang),
         "resins" => resins(rest, env_lang),
         "mesh" => mesh_check(rest),
+        "calibrate" => calibrate(rest, env_lang),
+        "export-profile" => export_profile(rest, env_lang),
         "bambu-state" => bambu_state(rest, env_lang),
         "bambu-direct" => {
             crate::bambu_directcli::run(rest, env_lang, crate::bambu_directcli::Deps::system())
@@ -259,6 +268,175 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         }
         "project" => project(rest, env_lang),
         other => Outcome::usage(&format!("{other:?} is not a command")),
+    }
+}
+
+/// The number of a flag that is a number, if the flag is given.
+fn number_flag(p: &Parsed, name: &str) -> Result<Option<f64>, String> {
+    match p.flags.get(name) {
+        None => Ok(None),
+        Some(v) => v
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|x| x.is_finite())
+            .map(Some)
+            .ok_or_else(|| format!("--{name} takes a number")),
+    }
+}
+
+/// The number of a flag that is a whole number, if the flag is given.
+fn count_flag(p: &Parsed, name: &str) -> Result<Option<u32>, String> {
+    match p.flags.get(name) {
+        None => Ok(None),
+        Some(v) => v
+            .trim()
+            .parse::<u32>()
+            .map(Some)
+            .map_err(|_| format!("--{name} takes a whole number")),
+    }
+}
+
+/// `calibrate KIND --printer ID`: the G-code of a calibration piece for a printer of the catalog (see the module `calibration` of the G-code crate).
+fn calibrate(args: &[String], env_lang: Option<&str>) -> Outcome {
+    let p = match parse(
+        args,
+        &[
+            "printer", "config", "lang", "out", "start", "end", "steps", "layers",
+        ],
+        &["force"],
+    ) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    let [name] = p.positional.as_slice() else {
+        return Outcome::usage(
+            "calibrate takes one kind: temperature-tower, pressure-advance, retraction, max-flow, flow or first-layer",
+        );
+    };
+    let Some(kind) = CalibrationKind::from_name(name) else {
+        return Outcome::usage(&format!("{name:?} is not a calibration"));
+    };
+    let Some(id) = p.flags.get("printer") else {
+        return Outcome::usage("calibrate needs --printer ID (see `phoenix-3dp printers`)");
+    };
+    let mut state = match state_of(&p, env_lang) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(e),
+    };
+    if !state.select_printer(id) {
+        return Outcome::fail(state.status.text(state.lang));
+    }
+    let Some(profile) = state.printer().cloned() else {
+        return Outcome::fail(format!("{id}: no such printer in the catalog"));
+    };
+    let (Technology::Fdm, Some(limits)) = (profile.technology, profile.limits) else {
+        return Outcome::fail(format!(
+            "{id}: a resin printer takes layers, and these calibrations are for filament printers"
+        ));
+    };
+    let settings = state.config.calibration.clone();
+    let mut sweep = calibration::default_sweep(kind, &settings);
+    for (flag, slot) in [("start", &mut sweep.start), ("end", &mut sweep.end)] {
+        match number_flag(&p, flag) {
+            Ok(Some(v)) => *slot = v,
+            Ok(None) => {}
+            Err(e) => return Outcome::usage(&e),
+        }
+    }
+    for (flag, slot) in [
+        ("steps", &mut sweep.steps),
+        ("layers", &mut sweep.layers_per_step),
+    ] {
+        match count_flag(&p, flag) {
+            Ok(Some(v)) => *slot = v,
+            Ok(None) => {}
+            Err(e) => return Outcome::usage(&e),
+        }
+    }
+    let made = match calibration::generate(
+        kind,
+        &sweep,
+        &settings,
+        profile.dialect,
+        limits,
+        profile.volume_mm,
+    ) {
+        Ok(c) => c,
+        Err(e) => return Outcome::fail(format!("{id}: {e}")),
+    };
+    let mut out = format!(
+        "{} for {}: {} steps, {} layers\n",
+        kind.name(),
+        profile.title(),
+        made.values.len(),
+        made.layers
+    );
+    for (i, v) in made.values.iter().enumerate() {
+        out.push_str(&format!(
+            "  step {}: {} ({})\n",
+            i + 1,
+            p3dp_gcode::writer::num(*v),
+            kind.unit()
+        ));
+    }
+    out.push_str(&format!(
+        "{} lines of G-code; nothing has been printed on a real printer\n",
+        made.gcode.lines().count()
+    ));
+    if p3dp_gcode::requires_package(profile.dialect) {
+        out.push_str(
+            "this printer refuses a loose G-code file: the program has to go inside a package\n",
+        );
+    }
+    if let Some(target) = p.flags.get("out") {
+        if !target.to_ascii_lowercase().ends_with(".gcode") {
+            return Outcome::usage("--out takes a name that ends in .gcode");
+        }
+        if let Err(e) = write_new(target, &made.gcode, p.flags.contains_key("force")) {
+            return Outcome::fail(e);
+        }
+        out.push_str(&format!("written to {target}\n"));
+    }
+    Outcome::ok(out)
+}
+
+/// `export-profile ID --target prusa-ini|orca-json`: a printer of the catalog as the settings file of another slicer.
+fn export_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
+    let p = match parse(args, &["target", "config", "lang", "out"], &["force"]) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    let [id] = p.positional.as_slice() else {
+        return Outcome::usage("export-profile takes the id of a printer");
+    };
+    let Some(target) = p
+        .flags
+        .get("target")
+        .and_then(|t| ExportTarget::from_name(t))
+    else {
+        return Outcome::usage("export-profile needs --target prusa-ini or orca-json");
+    };
+    let mut state = match state_of(&p, env_lang) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(e),
+    };
+    if !state.select_printer(id) {
+        return Outcome::fail(state.status.text(state.lang));
+    }
+    let Some(profile) = state.printer().cloned() else {
+        return Outcome::fail(format!("{id}: no such printer in the catalog"));
+    };
+    let text = match export(&profile, target) {
+        Ok(t) => t,
+        Err(e) => return Outcome::fail(e.to_string()),
+    };
+    match p.flags.get("out") {
+        None => Outcome::ok(text),
+        Some(file) => match write_new(file, &text, p.flags.contains_key("force")) {
+            Ok(()) => Outcome::ok(format!("{file}: written for {}\n", target.name())),
+            Err(e) => Outcome::fail(e),
+        },
     }
 }
 
@@ -2664,6 +2842,102 @@ mod tests {
         assert!(!ok.out.contains("endsolid"), "{}", ok.out);
         let _ = std::fs::remove_file(&cut);
         let _ = std::fs::remove_file(&whole);
+    }
+
+    #[test]
+    fn calibrate_lists_the_steps_and_writes_the_gcode_only_when_asked() {
+        let r = run(
+            &args("calibrate temperature-tower --printer creality-k1"),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(r.out.contains("temperature-tower for "), "{}", r.out);
+        assert!(r.out.contains("step 1: 210 (C)"), "{}", r.out);
+        assert!(r.out.contains("nothing has been printed"), "{}", r.out);
+        let file = tmp("tower.gcode");
+        let mut a = args("calibrate pressure-advance --printer creality-k1 --steps 3 --layers 4 --end 0.06 --out");
+        a.push(file.clone());
+        let r = run(&a, None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("SET_PRESSURE_ADVANCE ADVANCE=0.03"), "{text}");
+        assert!(r.out.contains("written to "), "{}", r.out);
+        // a file that is there is not replaced without --force
+        assert_eq!(run(&a, None).code, 1);
+        a.push("--force".to_string());
+        assert_eq!(run(&a, None).code, 0);
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn calibrate_refuses_what_is_not_allowed() {
+        for line in [
+            "calibrate",
+            "calibrate benchy --printer creality-k1",
+            "calibrate flow",
+            "calibrate flow --printer creality-k1 --steps many",
+            "calibrate flow --printer creality-k1 --start fast",
+            "calibrate flow --printer creality-k1 --colour red",
+        ] {
+            assert_eq!(run(&args(line), None).code, 2, "{line}");
+        }
+        for line in [
+            "calibrate flow --printer ghost",
+            "calibrate temperature-tower --printer creality-k1 --start 900",
+            "calibrate temperature-tower --printer creality-k1 --steps 0",
+            "calibrate max-flow --printer creality-k1 --end 99",
+        ] {
+            let r = run(&args(line), None);
+            assert_eq!(r.code, 1, "{line}: {}", r.err);
+            assert!(r.out.is_empty());
+        }
+        let r = run(
+            &args("calibrate flow --printer creality-k1 --out tower.txt"),
+            None,
+        );
+        assert_eq!(r.code, 2, "{}", r.err);
+        // a resin printer has no calibration of these
+        let resin = p3dp_profiles::Catalog::builtin()
+            .unwrap()
+            .profiles
+            .iter()
+            .find(|p| p.technology == Technology::Msla)
+            .map(|p| p.id.clone());
+        if let Some(id) = resin {
+            let r = run(&args(&format!("calibrate flow --printer {id}")), None);
+            assert_eq!(r.code, 1, "{}", r.err);
+        }
+    }
+
+    #[test]
+    fn export_profile_writes_the_settings_of_another_slicer() {
+        let r = run(&args("export-profile creality-k1 --target prusa-ini"), None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(r.out.contains("gcode_flavor = klipper"), "{}", r.out);
+        assert!(r.out.contains("bed_shape = 0x0,"), "{}", r.out);
+        let r = run(&args("export-profile creality-k1 --target orca-json"), None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(p3dp_core::json::parse(&r.out).is_ok(), "{}", r.out);
+        let file = tmp("printer.ini");
+        let mut a = args("export-profile creality-k1 --target ini --out");
+        a.push(file.clone());
+        assert_eq!(run(&a, None).code, 0);
+        assert!(std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("printer_technology = FFF"));
+        assert_eq!(run(&a, None).code, 1, "the file is not replaced");
+        let _ = std::fs::remove_file(&file);
+        for line in [
+            "export-profile",
+            "export-profile creality-k1",
+            "export-profile creality-k1 --target cura",
+        ] {
+            assert_eq!(run(&args(line), None).code, 2, "{line}");
+        }
+        assert_eq!(
+            run(&args("export-profile ghost --target ini"), None).code,
+            1
+        );
     }
 
     #[test]

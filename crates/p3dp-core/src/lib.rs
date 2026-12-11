@@ -13,6 +13,7 @@ pub mod kv;
 pub mod limits;
 pub mod machine;
 pub mod mesh;
+pub mod plates;
 pub mod rng;
 pub mod secret;
 pub mod units;
