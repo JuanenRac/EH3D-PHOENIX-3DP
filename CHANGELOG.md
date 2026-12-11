@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The tests of the printer link use an address of the documentation range:** `192.0.2.14` in the tests of the direct link and of the pinned certificate.
 - **The program talks to a Bambu Lab printer in LAN mode by itself, with no server (off by default, tried only against a simulated printer on the same computer, never against a real printer):** with `bambu_direct = on`, the address and the serial number, it opens MQTT over TLS (the new crate `p3dp-tls`, rustls), shows the five panels with what the printer reports and keeps the conversation open. `bambu_refresh_s` says how often the whole state is asked for again.
 - **The certificate of the printer is pinned or remembered (security):** a fingerprint written in `bambu_fingerprint` is the only certificate taken; with `bambu_remember_certificate = on` (off by default) and none written, the certificate of the first connection that takes the access code is kept in the settings file and required from then on. Another certificate gets not one byte. `bambu-direct fingerprint` shows the certificate at an address without sending anything.
 - **The access code of the printer lives in the keychain of the system (security):** it is typed in the window or given to `bambu-direct set-code`, and no key of the settings file can hold it. Without a keychain the window keeps it until it closes, and the command line reads `EH3D_BAMBU_CODE`.

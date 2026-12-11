@@ -460,11 +460,11 @@ mod tests {
     #[test]
     fn only_the_pinned_certificate_gets_a_channel_and_no_byte_reaches_another_printer() {
         let mut printer = SimPrinter::new(CERT, "01P00A123456789", "12345678");
-        let ch = connect_pinned(&mut printer, "192.168.0.14", 8883, &pinned()).unwrap();
+        let ch = connect_pinned(&mut printer, "192.0.2.14", 8883, &pinned()).unwrap();
         assert_eq!(ch.fingerprint(), &pinned());
         drop(ch);
         let mut other = SimPrinter::new(OTHER, "01P00A123456789", "12345678");
-        let e = connect_pinned(&mut other, "192.168.0.14", 8883, &pinned()).unwrap_err();
+        let e = connect_pinned(&mut other, "192.0.2.14", 8883, &pinned()).unwrap_err();
         assert!(e.to_string().contains("not the one pinned"), "{e}");
         let s = other.seen();
         assert_eq!((s.connections, s.bytes, s.open), (1, 0, 0), "{s:?}");
