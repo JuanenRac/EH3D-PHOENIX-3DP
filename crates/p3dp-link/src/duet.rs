@@ -103,12 +103,12 @@ impl<T: HttpTransport> DuetDriver<T> {
         let r = check_status(r)?;
         let v = json::parse(&r.text()).map_err(|e| LinkError::BadReply(e.to_string()))?;
         match v.get("err").and_then(Value::as_f64) {
-            Some(e) if e == 0.0 => {
+            Some(0.0) => {
                 self.connected = true;
                 Ok(())
             }
-            Some(e) if e == 1.0 => Err(LinkError::Auth),
-            Some(e) if e == 2.0 => Err(LinkError::Http {
+            Some(1.0) => Err(LinkError::Auth),
+            Some(2.0) => Err(LinkError::Http {
                 status: 503,
                 detail: "the board has no free session".to_string(),
             }),
