@@ -17,7 +17,9 @@ pub fn read(text: &str, limits: &Limits) -> Result<Mesh, FormatError> {
     let mut mesh = Mesh::new();
     // a UTF-8 byte order mark would stick to the first word and the first vertex would be lost, and every face after it would point at the wrong corners
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let clock = p3dp_core::Clock::start(limits);
     for (i, raw) in text.lines().enumerate() {
+        clock.check()?;
         let ln = i + 1;
         let line = raw.split('#').next().unwrap_or("").trim();
         let mut parts = line.split_ascii_whitespace();

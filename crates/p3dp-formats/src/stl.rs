@@ -87,7 +87,9 @@ fn read_binary(bytes: &[u8], n: usize, limits: &Limits) -> Result<Mesh, FormatEr
         )));
     }
     let mut soup = Vec::with_capacity(n);
+    let clock = p3dp_core::Clock::start(limits);
     for t in 0..n {
+        clock.check()?;
         let base = 84 + t * 50 + 12; // skip the normal
         let mut tri = [[0.0f64; 3]; 3];
         for (v, corner) in tri.iter_mut().enumerate() {
@@ -112,6 +114,7 @@ fn read_ascii(text: &str, limits: &Limits) -> Result<(Mesh, bool), FormatError> 
     let mut words = text.split_ascii_whitespace();
     let mut corners: Vec<[f64; 3]> = Vec::new();
     let mut ended = false;
+    let clock = p3dp_core::Clock::start(limits);
     while let Some(w) = words.next() {
         if w.eq_ignore_ascii_case("endsolid") {
             ended = true;
@@ -129,6 +132,7 @@ fn read_ascii(text: &str, limits: &Limits) -> Result<(Mesh, bool), FormatError> 
                 *slot = v;
             }
             corners.push(c);
+            clock.check()?;
             if corners.len() / 3 > limits.max_triangles {
                 return Err(bad(format!("more than {} triangles", limits.max_triangles)));
             }

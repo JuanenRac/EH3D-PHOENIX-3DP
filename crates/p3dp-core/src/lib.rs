@@ -19,7 +19,7 @@ pub mod secret;
 pub mod units;
 
 pub use error::CoreError;
-pub use limits::Limits;
+pub use limits::{Clock, Limits};
 pub use machine::{Dialect, TempLimits};
 pub use mesh::{Mesh, Point3};
 pub use secret::Secret;

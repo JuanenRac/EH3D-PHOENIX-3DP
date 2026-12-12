@@ -158,7 +158,9 @@ impl Mesh {
         }
         let mut mesh = Mesh::new();
         let mut seen: HashMap<Point3, u32> = HashMap::new();
+        let clock = crate::limits::Clock::start(limits);
         for tri in soup {
+            clock.check()?;
             let mut idx = [0u32; 3];
             for (k, c) in tri.iter().enumerate() {
                 let p = Point3::from_mm(c[0], c[1], c[2])?;
