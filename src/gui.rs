@@ -12,6 +12,7 @@
 
 use crate::app_state::{demo_device, AppState, Status, Tab};
 use crate::bambu_view::{self, Panel as BambuPanel, Tone, W as BambuWord};
+use crate::bambu_words::D as BambuNote;
 use crate::config::AppConfig;
 use crate::demo;
 use crate::device::{self, DevicePanel, Done};
@@ -26,6 +27,7 @@ use crate::package;
 use crate::panels::{self, id as pid, Cmd, LayoutWatch, MenuFacts};
 use crate::preflight::{self, Severity};
 use crate::preview::{self, PreviewState};
+use crate::ribbon;
 use crate::server_ui::{self, ServerUi};
 use crate::shade::{self, LineKind, ShadedTriangle, StdView};
 use crate::shot::{self, ShotRequest, WindowArgs};
@@ -34,16 +36,16 @@ use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Pos2, S
 use eh3d_attachpanel::{AttachPanel, Program};
 use eh3d_dock::about::Phoenix;
 use eh3d_dock::core::AboutInfo;
-use eh3d_dock::gui::{primary_button, program_mark, Dock};
+use eh3d_dock::gui::{primary_button, Dock};
 use eh3d_dock::icons::Icon;
 use eh3d_dock::menu::{Chosen, DockAction, MenuBar, StdAction};
 use eh3d_dock::style;
-use eh3d_dock::texts::{tr as dock_word, DockText};
 use eh3d_dock::tokens::ThemeMode;
 use eh3d_printers::Level;
 use eh3d_view::server_gui;
 use p3dp_core::Mesh;
 use p3dp_formats::ReadNote;
+use p3dp_link::bambu_feed::Evidence;
 use p3dp_link::PrinterState;
 use p3dp_profiles::filament::{FilamentCatalog, FilamentProfile, Material, Nozzle};
 use p3dp_profiles::Technology;
@@ -54,7 +56,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+mod bambu_panel;
+mod ribbonui;
 mod suite;
+
+/// The width of the stop in the ribbon.
+const STOP_WIDTH: f32 = 110.0;
 
 fn col(c: look::Rgb) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
@@ -279,10 +286,14 @@ struct App {
     suite: suite::SuiteState,
     /// The panel of the attachments of that project.
     attachments: AttachPanel,
-    /// What the panels of the Bambu Lab printer have read (a made-up printer or a capture of messages; nothing is read from a printer).
+    /// What the panels of the Bambu Lab printer show while there is no direct link: a made-up printer or a capture of messages.
     bambu: bambu_view::Session,
     /// The path of the capture file being typed.
     bambu_path: String,
+    /// The direct link to a Bambu Lab printer.
+    direct: bambu_panel::LinkUi,
+    /// The window with what does not exist yet.
+    show_not_yet: bool,
 }
 
 impl App {
@@ -320,6 +331,8 @@ impl App {
             attachments,
             bambu: bambu_view::Session::new(),
             bambu_path: String::new(),
+            direct: bambu_panel::LinkUi::default(),
+            show_not_yet: false,
             look: state.config.theme.palette(),
             config_path: args.config.clone(),
             filaments: FilamentCatalog::builtin().unwrap_or(FilamentCatalog {
@@ -568,7 +581,7 @@ impl App {
             Cmd::Refresh => self.refresh_device(),
             Cmd::ResetView => self.run_action(Action::ResetView),
             Cmd::FitView => self.run_action(Action::FitView),
-            Cmd::EmergencyStop => self.emergency_stop(),
+            Cmd::EmergencyStop => self.stop_all(),
             Cmd::LoadDemo => self.load_demo(),
             Cmd::Arrange => self.studio.arrange(volume, &self.state.config),
             Cmd::AutoOrient => {
@@ -829,87 +842,93 @@ impl App {
 
     // ---- the bars
 
-    fn top_bar(&mut self, ui: &mut egui::Ui) {
+    /// The ribbon: the stop first, then the buttons of the view in use. Gives the room kept for the stop and what was asked for.
+    fn ribbon_bar(&mut self, ui: &mut egui::Ui) -> ribbonui::Shown {
         let lang = self.lang();
-        style::tool_bar(ui, "top", |ui| {
-            program_mark(ui, &panels::header_brand(), 24.0);
-            ui.label(
-                egui::RichText::new("EH3D-PHOENIX-3DP")
+        let menu = self.menu_facts();
+        let mut facts = ribbon::Facts {
+            view: self.state.tab,
+            has_parts: menu.has_parts,
+            has_selection: menu.has_selection,
+            several_parts: menu.several_parts,
+            slicing: menu.slicing,
+            has_plan: menu.has_plan,
+            has_server: menu.has_server,
+            light: self.state.config.theme == Theme::Light,
+            ..ribbon::Facts::default()
+        };
+        self.link_facts(&mut facts);
+        ribbonui::show(
+            ui,
+            &ribbon::groups(&facts),
+            lang,
+            STOP_WIDTH,
+            ribbon::say(&ribbon::W_ALWAYS, lang),
+        )
+    }
+
+    /// The stop, drawn above everything in the room the ribbon kept for it, so no window and no question covers it. There is no question in front of it.
+    fn stop_button(&mut self, ctx: &egui::Context, slot: egui::Rect) {
+        let lang = self.lang();
+        let ink = col(look::readable_on(
+            self.look.danger,
+            [255, 255, 255],
+            self.look.background,
+        ));
+        let fill = col(self.look.danger);
+        let mut pressed = false;
+        egui::Area::new(egui::Id::unique("stop"))
+            .order(egui::Order::Tooltip)
+            .fixed_pos(slot.min)
+            .show(ctx, |ui| {
+                let words = egui::RichText::new(ribbon::say(&ribbon::W_STOP, lang))
                     .strong()
-                    .size(15.0)
-                    .color(col(self.look.accent)),
-            );
-            style::tool_separator(ui);
-            let words = server_ui::view_lang(lang);
-            let ctx = ui.ctx().clone();
-            for (icon, text, action) in [
-                (Icon::New, DockText::New, StdAction::New),
-                (Icon::Open, DockText::Open, StdAction::Open),
-                (Icon::Save, DockText::Save, StdAction::Save),
-            ] {
-                if style::tool_button(ui, icon, dock_word(words, text), false, true) {
-                    self.run_cmd(Cmd::Std(action), &ctx);
-                }
-            }
-            let export = Msg::ExportGcode.tr(lang);
-            if style::tool_button(ui, Icon::Export, export, false, self.preview.plan.is_some()) {
-                self.run_cmd(Cmd::ExportGcode, &ctx);
-            }
-            style::tool_separator(ui);
-            for tab in Tab::ALL {
-                let icon = match tab {
-                    Tab::Prepare => Icon::Cube,
-                    Tab::Preview => Icon::Layers,
-                    Tab::Device => Icon::Printer,
-                    Tab::Project => Icon::Folder,
-                };
-                let on = self.state.tab == tab;
-                if style::tool_button_labelled(ui, icon, tab.msg().tr(lang), on, true) {
-                    self.state.tab = tab;
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                egui::ComboBox::from_id_salt("language")
-                    .selected_text(self.state.lang.native_name())
-                    .show_ui(ui, |ui| {
-                        for l in Lang::ALL {
-                            ui.selectable_value(&mut self.state.lang, l, l.native_name());
-                        }
-                    });
-                let theme = self.state.config.theme;
-                let theme_name = match theme {
-                    Theme::Dark => Msg::ThemeDark,
-                    Theme::Light => Msg::ThemeLight,
-                };
-                let label = format!("{}: {}", Msg::ThemeName.tr(lang), theme_name.tr(lang));
-                if style::tool_button(ui, Icon::Theme, &label, false, true) {
-                    self.set_theme(theme.toggled());
-                }
-                if style::tool_button(ui, Icon::Help, Msg::HelpTitle.tr(lang), false, true) {
-                    self.show_help = !self.show_help;
-                }
-                self.server.refresh();
-                let badge = self.server.panel.badge();
-                server_gui::link_badge(ui, badge, server_ui::view_lang(lang));
-                if self.server.has_server() {
-                    let ink = col(look::readable_on(
-                        self.look.danger,
-                        [255, 255, 255],
-                        self.look.background,
-                    ));
-                    let stop = egui::Button::new(
-                        egui::RichText::new(Msg::EmergencyStop.tr(lang))
-                            .strong()
-                            .color(ink),
-                    )
-                    .fill(col(self.look.danger));
-                    // there is no question in front of it
-                    if ui.add(stop).clicked() {
-                        self.emergency_stop();
-                    }
+                    .size(20.0)
+                    .color(ink);
+                pressed = ui
+                    .add_sized(slot.size(), egui::Button::new(words).fill(fill))
+                    .on_hover_text(Msg::EmergencyStop.tr(lang))
+                    .clicked();
+            });
+        if pressed {
+            self.stop_all();
+        }
+    }
+
+    /// Does what a button of the ribbon asks.
+    fn run_ribbon(&mut self, act: ribbon::Act, ctx: &egui::Context) {
+        match act {
+            ribbon::Act::Show(tab) => self.state.tab = tab,
+            ribbon::Act::Cmd(cmd) => self.run_cmd(cmd, ctx),
+            ribbon::Act::Panel(id) => self
+                .pending_dock
+                .push(DockAction::ShowPanel(id.to_string())),
+            ribbon::Act::Bambu(a) => self.link_ribbon(a),
+            ribbon::Act::ToggleTheme => self.set_theme(self.state.config.theme.toggled()),
+            ribbon::Act::Help => self.show_help = !self.show_help,
+            ribbon::Act::Language(l) => self.state.lang = l,
+            ribbon::Act::NotYet => self.show_not_yet = !self.show_not_yet,
+        }
+    }
+
+    /// What does not exist yet, listed and turned off.
+    fn not_yet_window(&mut self, ctx: &egui::Context) {
+        if !self.show_not_yet {
+            return;
+        }
+        let lang = self.lang();
+        let mut open = true;
+        egui::Window::new(ribbon::say(&ribbon::W_NOT_YET_TITLE, lang))
+            .open(&mut open)
+            .default_width(420.0)
+            .show(ctx, |ui| {
+                ui.add(egui::Label::new(ribbon::say(&ribbon::W_NOT_YET_HINT, lang)).wrap());
+                ui.separator();
+                for word in &ribbon::NOT_YET {
+                    ui.add_enabled(false, egui::Button::new(ribbon::say(word, lang)).wrap());
                 }
             });
-        });
+        self.show_not_yet = open;
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
@@ -923,6 +942,9 @@ impl App {
             };
             ui.label(egui::RichText::new(text).color(col(color)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.server.refresh();
+                let badge = self.server.panel.badge();
+                server_gui::link_badge(ui, badge, server_ui::view_lang(lang));
                 ui.label(
                     egui::RichText::new(Msg::SimulatorOnly.tr(lang)).color(col(self.look.dim)),
                 );
@@ -935,12 +957,12 @@ impl App {
         let lang = self.lang();
         let volume = self.volume();
         egui::Panel::bottom("slice_bar").show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let slicing = self.studio.is_slicing();
                 let can = !self.studio.plate.is_empty() && !slicing;
                 let button = primary_button(Phoenix::Printer3d, Msg::SliceNow.tr(lang))
                     .min_size(egui::vec2(150.0, 30.0));
-                if ui.add_enabled(can, button).clicked() {
+                if can && ui.add(button).clicked() {
                     self.slice();
                 }
                 if slicing {
@@ -1666,14 +1688,26 @@ impl App {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     let lang = a.lang();
-                    a.banner(ui, BambuWord::ReadOnly.tr(lang));
-                    ui.add_space(6.0);
-                    if which == BambuPanel::Status {
-                        a.bambu_controls(ui);
-                    }
-                    let lines = bambu_view::lines(which, &a.bambu.state, a.bambu.source, lang);
+                    // with a direct link open the panels show the printer; without it, the made-up one or the capture
+                    let linked = a.direct.link.as_ref().map(|l| l.snapshot().state);
+                    let lines = match &linked {
+                        Some(state) => {
+                            a.banner(ui, BambuNote::Notice.tr(lang));
+                            ui.add_space(6.0);
+                            bambu_view::lines(which, state, Some(Evidence::Printer), lang)
+                        }
+                        None => {
+                            a.banner(ui, BambuWord::ReadOnly.tr(lang));
+                            ui.add_space(6.0);
+                            if which == BambuPanel::Status {
+                                a.bambu_controls(ui);
+                            }
+                            bambu_view::lines(which, &a.bambu.state, a.bambu.source, lang)
+                        }
+                    };
                     for l in lines {
-                        ui.label(egui::RichText::new(l.text).color(a.tone_color(l.tone)));
+                        let text = egui::RichText::new(l.text).color(a.tone_color(l.tone));
+                        ui.add(egui::Label::new(text).wrap());
                     }
                 });
         });
@@ -1875,13 +1909,7 @@ impl App {
             if ui.button(Msg::LoadDemo.tr(lang)).clicked() {
                 self.load_demo();
             }
-            if ui
-                .add_enabled(
-                    self.studio.plate.len() > 1,
-                    egui::Button::new(Msg::Arrange.tr(lang)),
-                )
-                .clicked()
-            {
+            if self.studio.plate.len() > 1 && ui.button(Msg::Arrange.tr(lang)).clicked() {
                 self.studio.arrange(volume, &self.state.config);
             }
         });
@@ -2718,10 +2746,7 @@ impl App {
                     )),
             );
             let can = self.preview.plan.is_some();
-            if ui
-                .add_enabled(can, egui::Button::new(Msg::ExportGcode.tr(lang)))
-                .clicked()
-            {
+            if can && ui.button(Msg::ExportGcode.tr(lang)).clicked() {
                 self.export_gcode();
             }
         });
@@ -2941,7 +2966,8 @@ impl Shell {
         let lang = app.lang();
         let app = Rc::new(RefCell::new(app));
         let mut dock = Dock::new(panels::defs(), panels::workspaces());
-        let draw: [(&str, PanelDraw); 18] = [
+        let draw: [(&str, PanelDraw); 19] = [
+            (pid::BAMBU_LINK, App::panel_bambu_link),
             (pid::VIEW3D, App::panel_view3d),
             (pid::OBJECTS, App::panel_objects),
             (pid::PRINT_SETTINGS, App::panel_print_settings),
@@ -3035,6 +3061,7 @@ impl eframe::App for Shell {
             app.handle_keys(&ctx);
             app.shot_tick(&ctx);
             app.poll_slice(&ctx);
+            app.link_tick(&ctx);
             app.take_dropped(&ctx);
             // the parts as meshes are made again when one moved; what is on the bed is the model of the program
             let _ = app.studio.world_parts();
@@ -3062,13 +3089,17 @@ impl eframe::App for Shell {
         egui::Panel::top("menu").show(ui, |ui| {
             chosen = self.dock.menu_bar(ui, &self.bar);
         });
-        {
+        let stop_slot = {
             let mut app = self.app.borrow_mut();
-            app.top_bar(ui);
+            let shown = app.ribbon_bar(ui);
+            if let Some(act) = shown.chosen {
+                app.run_ribbon(act, &ctx);
+            }
             app.suite_bar(ui);
             app.status_bar(ui);
             app.slice_bar(ui);
-        }
+            shown.stop_slot
+        };
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.dock.show(ui));
@@ -3077,7 +3108,10 @@ impl eframe::App for Shell {
         {
             let mut app = self.app.borrow_mut();
             app.help_window(&ctx);
+            app.not_yet_window(&ctx);
             app.suite_windows(&ctx);
+            app.link_confirm_window(&ctx);
+            app.stop_button(&ctx, stop_slot);
         }
         // the arrangement is kept in the settings file when it changed
         self.ticks = self.ticks.wrapping_add(1);

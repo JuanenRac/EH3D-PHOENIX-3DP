@@ -2,7 +2,7 @@
 
 ## Current state
 
-EH3D-PHOENIX-3DP works on a computer against simulators: the command line reads, checks, converts and slices models, writes and checks G-code, and drives simulated Moonraker and OctoPrint printers and a double of the server; a docking window with five workspaces does the same with panels. The window has not been looked at on a screen by a person, the stand-alone Bambu link has no real TLS connector (only a seam and a printer made in memory), and nothing has run on a real printer.
+EH3D-PHOENIX-3DP works on a computer against simulators: the command line reads, checks, converts and slices models, writes and checks G-code, and drives simulated Moonraker and OctoPrint printers and a double of the server; a docking window with five workspaces does the same with panels. The window has not been looked at on a screen by a person, the direct Bambu link (off by default) has only talked to a simulated printer on the same computer, and nothing has run on a real printer.
 
 ## Recent work
 
@@ -10,12 +10,12 @@ The window became the docking frame of the suite with five workspaces for tasks,
 
 ## Capabilities
 
-The official state of each capability is in `REQUIREMENTS.md`. The register has 212 requirements: 195 implemented, 9 prototype, 8 planned and 0 validated. By progress: 195 done, 9 partial, 2 pending and 6 blocked. This page never states a state that `REQUIREMENTS.md` does not.
+The official state of each capability is in `REQUIREMENTS.md`. The register has 223 requirements: 206 implemented, 10 prototype, 7 planned and 0 validated. By progress: 206 done, 10 partial, 2 pending and 5 blocked. This page never states a state that `REQUIREMENTS.md` does not.
 
 ## Open questions
 
 * Which printers are the first to be verified on hardware (a Bambu Lab A1 and a P1S are planned).
-* Whether the stand-alone mode ever needs a TLS of its own: the Bambu link through the server has it, and a TLS of the program would need a crate behind a feature.
+* The first reading of a real printer by the direct link, with a person beside the printer.
 * Whether slicing may also run in the server.
 
 ## What it needs from other repositories

@@ -88,6 +88,8 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp check-profile ID|--file PROFILE --set \"key=value;key=value\" [--save FILE] [--force]
   phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
   phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
+  phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
+  phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH --config FILE [--yes]
   phoenix-3dp convert IN OUT [--printer ID] [--force]
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
@@ -131,7 +133,12 @@ without a key, is read the same way and marked NOT TESTED on real files; .ctb of
 `bambu-state` shows the state of a Bambu Lab printer as the five panels of the window do (status, temperatures, progress, AMS and errors), read only, from a capture of the messages of its
 report (a JSON array of messages, an object with `messages`, one message or one message in each line) or, with --simulate, from a printer made up by --seed (1) and --steps (20, from 1 to 1000);
 --upto N reads only the first N messages, to see the print at that point. A message that cannot be read is told as a warning with its stable code (`bambu-report-...`) and skipped, and a
-value out of range is dropped and counted, never cut down. The exit code is 1 when the file cannot be read or no report with a state was found. Nothing is read from a printer or sent to one.";
+value out of range is dropped and counted, never cut down. The exit code is 1 when the file cannot be read or no report with a state was found. Nothing is read from a printer or sent to one.
+`bambu-direct` talks to a Bambu Lab printer in LAN mode with no server, and is off until the settings file says `bambu_direct = on` (with `bambu_host`, `bambu_serial` and the certificate:
+`bambu_fingerprint`, or `bambu_remember_certificate = on`). `set-code` reads the access code from the keyboard and keeps it in the keychain of the system (without one, the variable
+EH3D_BAMBU_CODE gives it); it is never written to a file. `fingerprint` shows the certificate at that address and sends nothing. `status` shows the five panels. Stop, pause and the light are
+always allowed; the other orders need their switch (`bambu_allow_heat`, `bambu_allow_motion`, `bambu_allow_extrusion`, `bambu_allow_start`, all off) and --yes, and are refused while a
+job is under way. It has been tried only against a simulator, never against a real printer.";
 
 /// `project list|save|import|open|take|extract`: a project of the suite (`.eh3d`). `--config` gives the limits and `--lang` is taken like in every command.
 fn suite_project(args: &[String]) -> Outcome {
@@ -238,6 +245,9 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         "resins" => resins(rest, env_lang),
         "mesh" => mesh_check(rest),
         "bambu-state" => bambu_state(rest, env_lang),
+        "bambu-direct" => {
+            crate::bambu_directcli::run(rest, env_lang, crate::bambu_directcli::Deps::system())
+        }
         "fit" => fit_job(rest, env_lang),
         "slice" => slice(rest, env_lang),
         "project"

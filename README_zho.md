@@ -13,12 +13,12 @@
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.1.3-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
-  <img src="https://img.shields.io/badge/Tests-1461-4CAF50.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1494-4CAF50.svg" alt="Tests">
 </p>
 
 ---
 
-**诚实检查 - 今天真正能运行的内容：** 一个由八个库和一个命令行程序（`phoenix-3dp`）组成的 Rust 工作区，带有 1461 个可在电脑上运行的测试。它读取并检查 STL、OBJ 和 3MF 模型，包含一个由公开数据建立的 120 个打印机配置的目录（没有一个在机器上试过），为 Marlin、Klipper、RepRapFirmware 和 Bambu 方言写出 G 代码，温度上限会拒绝超限的值而不是截断它，并能操作 Moonraker 和 OctoPrint 打印机以及 EH3D 服务器，但仅限模拟器（内存中的，以及本机的套接字）。它能把封闭模型切成平整的层，生成外壁、直线填充和实心表层（一个小型切片器，有网格和螺旋体填充、桥接、简易支撑、接缝、可变线宽、移动时抬升、裙边/帽檐/筏板、花瓶模式、短层降速、随移动距离变化的回抽，以及带加速度的时间估算；已有按高度划分的多材料（带清洗塔）、顶面熨平、压力提前、高度随形状变化的层、为防象脚而内缩的首层和流量上限，但尚无颜色涂绘）；窗口（套件的可停靠框架，有五个工作区，用 `--features gui` 构建）还没有人在屏幕上看过；没有任何内容在真实打印机上运行过。
+**诚实检查 - 今天真正能运行的内容：** 一个由八个库和一个命令行程序（`phoenix-3dp`）组成的 Rust 工作区，带有 1494 个可在电脑上运行的测试。它读取并检查 STL、OBJ 和 3MF 模型，包含一个由公开数据建立的 120 个打印机配置的目录（没有一个在机器上试过），为 Marlin、Klipper、RepRapFirmware 和 Bambu 方言写出 G 代码，温度上限会拒绝超限的值而不是截断它，并能操作 Moonraker 和 OctoPrint 打印机以及 EH3D 服务器，但仅限模拟器（内存中的，以及本机的套接字）。它能把封闭模型切成平整的层，生成外壁、直线填充和实心表层（一个小型切片器，有网格和螺旋体填充、桥接、简易支撑、接缝、可变线宽、移动时抬升、裙边/帽檐/筏板、花瓶模式、短层降速、随移动距离变化的回抽，以及带加速度的时间估算；已有按高度划分的多材料（带清洗塔）、顶面熨平、压力提前、高度随形状变化的层、为防象脚而内缩的首层和流量上限，但尚无颜色涂绘）；窗口（套件的可停靠框架，有五个工作区，用 `--features gui` 构建）还没有人在屏幕上看过；没有任何内容在真实打印机上运行过。
 
 ---
 
@@ -33,7 +33,7 @@
 |---|---|
 | 版本 | `0.1.3` |
 | 成熟度 | 可用 |
-| 测试 | 1461 |
+| 测试 | 1494 |
 | 技术栈 | Rust |
 | 真实硬件 | 未试验：这里的任何内容都没有在打印机上运行过，包括 Bambu Lab A1 和 P1S。 |
 
@@ -51,13 +51,13 @@
 | 模型和文件 | 🟡 | 读取 STL（文本和二进制）、OBJ 和基础 3MF，带有大小限制，遇到不支持的内容会指明并拒绝；写出自有的 3MF 包、二进制 STL、OBJ 和 G 代码文件；其他程序的 3MF 项目会读取其中的对象、构建板和部分设置（只读）；已用模糊测试检查，没有用其他程序的真实文件集合检查。 |
 | 打印机配置 | 🟠 | 由公开数据建立的 120 个型号（打印空间、喷嘴、方言、连接方式、前 46 个型号为厂商标称的上限（包括 Bambu Lab A1 和 P1S），其余为程序的保守上限，各配置会注明是哪一种；套件打印材料数据库中的耗材（477 种，包括通用配置和厂商公布的配置）会对照打印机和喷嘴检查，另有同一数据库的七种树脂，编辑配置时会说明改了什么）；没有一个在机器上试过，所以全部标为 `verified = false`。 |
 | G 代码 | 🟡 | 四种方言的写出器，带有安全的开头和结尾；超过上限的温度会被拒绝且不写入任何内容；检查器能找出程序中超限的行；从未在打印机上运行过。 |
-| 打印机驱动 | 🟠 | Moonraker 和 OctoPrint 通过传输层工作，只用它们协议的模拟器试过；独立的 Bambu LAN 驱动通过固定了证书的安全通道读取状态并暂停、恢复、停止打印，只用内存中做出的打印机试过（尚无 TLS 连接器，所以不会真正连接）。 Bambu Lab 的状态从其报告消息（模拟打印机或记录文件）中只读读取，并设有严格上限，显示在五个面板和 `bambu-state` 中；不会从打印机读取任何内容。 |
+| 打印机驱动 | 🟠 | Moonraker 和 OctoPrint 经由传输层，仅用其协议模拟器测试；与局域网模式 Bambu Lab 打印机的直接连接（基于 TLS 的 MQTT，固定证书，默认关闭）可读取状态并发送指令，仅在同一台计算机上的模拟打印机上测试。同样的五个面板也可显示虚构打印机或记录文件（`bambu-state`）。本程序从未读取或指挥过任何真实打印机。 |
 | 服务器连接 | 🟠 | 连接的设置，以及建立在套件通用客户端（登录、续期、重试、八种语言的错误信息）之上的服务器打印机插件客户端，已针对内存中的服务器试过；从未对真实服务器试过。 |
 | 切片器 | 🟡 | 封闭网格的平整层、外壁、直线、网格或螺旋体填充、实心表层、桥接、简易支撑、接缝、可变线宽、按方言生成的 G 代码、以数据形式提供的逐层预览，以及带加速度的时间估算；已用固定种子形状上的性质测试检查（挤出的塑料量等于零件体积，没有任何内容超出热床，没有温度超过上限）；还没有用它在打印机上打印过。 |
 | 命令行 | 🟡 | `phoenix-3dp`（`printers`、`info`、`check-profile`、`convert`、`filaments`、`resins`、`slice`、`project`、`version`）运行库中的函数并打印结果；每个错误都以消息和非零退出码返回。 |
-| 测试 | 🟡 | 1461 个测试通过（`cargo test --workspace`），包含正常情况、边界情况、损坏的输入，涉及随机的地方使用固定种子。 |
+| 测试 | 🟡 | 1494 个测试通过（`cargo test --workspace`），包含正常情况、边界情况、损坏的输入，涉及随机的地方使用固定种子。 |
 | 安全 | 🟡 | 纯安全 Rust（`forbid(unsafe_code)`）：上限是拒绝而不是截断；令牌绝不打印；收到的文件不会引发 panic；没有独立审查。 |
-| 窗口 | 🟠 | 用 `--features gui` 写成，作为套件的可停靠框架，有五个工作区（准备、检查、运行、配置和紧凑），其面板可取下、放回、移动、组成标签页、浮动和折叠，另有菜单栏：带筛选的打印机和耗材列表、带滑块的分层方案、需要确认才能开始的服务器队列、紧急停止、可修改的快捷键、图片模式（`--shot`）、以着色实体显示零件的热床 3D 视图、带自动摆放方向和排列的零件面板、带预估的后台切片、可编辑的温度上限以及深色和浅色外观；布局保存在设置文件中；逻辑已在无屏幕下测试，README 展示了程序自身在虚拟屏幕上拍摄的窗口照片，以及由模型生成的工作区示意图；还没有人在真实屏幕上使用过这个窗口。 |
+| 窗口 | 🟠 | 用 `--features gui` 写成，作为套件的可停靠框架，有五个工作区（准备、检查、运行、配置和紧凑），其面板可取下、放回、移动、组成标签页、浮动和折叠，另有菜单栏：带筛选的打印机和耗材列表、带滑块的分层方案、需要确认才能开始的服务器队列、紧急停止、可修改的快捷键、图片模式（`--shot`）、以着色实体显示零件的热床 3D 视图、带自动摆放方向和排列的零件面板、带预估的后台切片、可编辑的温度上限以及深色和浅色外观；布局保存在设置文件中；逻辑已在无屏幕下测试，README 展示了程序自身在虚拟屏幕上拍摄的窗口照片，以及由模型生成的工作区示意图；还没有人在真实屏幕上使用过这个窗口。菜单栏下方是含四个视图的功能区，停止按钮始终排在最前。 |
 | 真实硬件 | 🔴 | 未试验：这里的任何内容都没有在打印机上运行过，包括 Bambu Lab A1 和 P1S。 |
 | 文档 | 🟡 | 八种语言的 README、变更日志、`docs/` 文件夹（架构、路线图、尚未完成的内容、服务器）以及由 `docs/` 绘制的两张图。 |
 
@@ -69,12 +69,12 @@
 * **套件打印机与你自己的文件：** `machines` 和 `machine` 显示 EH3D-COMMON 的打印机目录（Bambu Lab A1、P1P 和 P1S、三款 Creality、两款 Artillery），每项数值都附厂商页面，并给出起步耗材和工艺；这些机型以目录数值为准，并新增两款 Artillery，因此本程序提供 122 台打印机。`import` 导入 3MF 项目或你自己的 JSON、INI 配置中的设置，并逐一说明已应用、未应用、未使用或未读取的键；未使用键的值绝不显示。不会向任何打印机发送内容。
 * **遵守机器限制：** `slice` 支持按喷嘴选用 `--process draft|standard|fine|strong`，遵守厂商标称的最大速度、加速度和流量（超速会被拒绝并指明，绝不削减；流量限制只减慢线条而不使其变细），并可用 `--start-gcode` 和 `--end-gcode` 加入你自己的起始和结束 G-code，逐行按温度和打印体积检查。`fit` 无需切片即可说明带裙边或底筏的零件能否放下（含旋转后）、哪些超出限制、哪些仍需在厂商页面核实。以上均未在打印机上试验过。
 * **G 代码**（`p3dp-gcode`）：Marlin、Klipper、RepRapFirmware 和 Bambu 的写出器，各自带有安全的文件头、开头和结尾；不允许的温度或移动会被拒绝，绝不截断。检查器可读取任何程序，找出超过型号上限的行。
-* **连接**（`p3dp-link`）：一个驱动 trait、一套规范化状态（十五种状态、温度、作业、警报）和一份命令列表；Moonraker 和 OctoPrint 基于传输层实现（仅用标准库编写的普通 HTTP，带时间和大小限制，已在本机套接字上试过），并针对各协议的内存模拟器测试；Bambu LAN 是其主题和消息的设计，标为实验性。
+* **连接**（`p3dp-link`）：一个驱动 trait、一套规范化状态（十五种状态、温度、作业、警报）和一份命令列表；Moonraker 和 OctoPrint 基于传输层实现（仅用标准库编写的普通 HTTP，带时间和大小限制，已在本机套接字上试过），并针对各协议的内存模拟器测试；Bambu 局域网还有自带的直接连接（`p3dp-tls`），默认关闭。
 * **服务器**（`p3dp-server-bridge`）：设置项 `server_address`、`server_token`、`server_machine`、`server_timeout_s`、`server_retries` 和 `server_mdns`，以及建立在套件通用客户端（`eh3d-serverclient`）之上的服务器 `printer3d` 插件客户端：作业进入队列并等待有人启动，温度上限在发送任何内容之前检查，并提供停止；已用内存中的服务器测试。
 * **切片器**（`p3dp-slicer`）：封闭网格的平整层、外壁、带实心表层的直线、网格或螺旋体填充、桥接、简易支撑、接缝、可变线宽、移动时抬升、顶面熨平、压力提前、高度随形状变化的层、为防象脚而内缩的首层、流量上限、按高度划分的多材料（带清洗塔）、通过程序的写出器生成各方言的 G 代码，以及以数据形式提供的逐层预览和使用加速度的时间估算；放不进热床、超过温度上限或不是封闭网格的内容会被拒绝，绝不截断。
 * **查看器**（`p3dp-viewer`）：不含图形代码的 3D 查看器模型：透视的环绕相机、在热床上的点击选择和框选、层的范围，以及供显卡使用的计划线条。用 wgpu 绘制的部分在默认关闭的功能之后，从未构建过。
 * **其他文件：** 二进制 G 代码（`bgcode`）和开放的树脂层包（`.sl1`）只读取文件头，并给出曝光时间估算；树脂打印机的二进制文件（`.goo`，以及版本 2 的 `.cbddlp` 和 `.ctb`）按其格式的公开说明并带严格上限读取：先统计每一层的游程并应用说明中的校验和或加密，再给出文件头、像素大小、层数和曝光时间；版本 3 的 `.ctb`（无论有无密钥）以同样方式读取，但未经真实文件验证，并会注明；版本 4 和 5 的 `.ctb`，以及 `.photon`、`.pwmx`、`.phz`、`.fdg`、`.lys` 会以 `unsupported format (version)` 或 `unsupported format (type)` 被拒绝。二进制 G 代码的缩略图会被列出，最大的一张可以取出（`project 文件 --thumbnail 输出`）；普通 G 代码注释中的数值和缩略图（用丝量、时间、层高）也以同样方式读取，只读开头和结尾。二进制 G 代码内部的 G 代码可以解包为文本（`project 文件 --extract-gcode 输出`），`check-profile --gcode` 会像检查普通 G 代码一样检查它。
-* **尚未完成：** 3D 查看器的绘制（其模型已有）、颜色涂绘、Bambu LAN 连接以及其他传输层。路线图在 `docs/ROADMAP.md`，缺少的内容在 `docs/NOT_YET.md`。
+* **尚未完成：** 3D 查看器的绘制（模型已有）、涂色、Bambu 直接连接的文件上传和摄像头，以及其他传输方式。路线图见 `docs/ROADMAP.md`，缺失项见 `docs/NOT_YET.md`。
 
 ## 🧩 在 EH3D 中的角色
 
@@ -152,6 +152,8 @@ EH3D-PHOENIX-3DP 是 EH3D Fabrication Suite 中 PHOENIX 家族的 3D 打印程�
 * **从模型到打印机文件：** 零件可在热床上旋转、缩放和复制，可单独修改设置、选择起始工艺并加入您自己的起始和结束 G-code；因打印机而限制的内容会连同原因一起说明。对 Bambu 打印机，以 `.gcode.3mf` 结尾的名称会写出打包文件（G-code、校验和、图片、数据），`project` 可检查并打开它。尚未交给任何打印机：厂商未公开其完整结构。
 * **带附件的套件项目（`.eh3d`）：** 一个文件为套件中的每个程序各留一个分支，本程序只写入 `3dp/`：零件及其摆放、切片设置、打印机、耗材和切片得到的 G 代码。可在“文件 > 套件项目”和 `project` 命令中打开、保存、另存为、导入模型或程序（保留原件并附报告）、从其他分支取用模型（带引用，来源变化时会提示）以及提取分支；会移除签名或改动此处未读取内容的写入会先询问；期间被其他程序保存过的项目不会被覆盖。“附件”面板把数据手册、说明书、文档和其他项目保存在文件内并显示它们（用随包附带的 PDFium 库显示 PDF 页面，显示图片、文本以及办公文档的文字）；程序、脚本、带宏的文件、压缩包和未知类型在离开项目前会先询问，不运行任何内容，也不下载任何内容。项目还会保存您自己的起始和结束 G 代码，窗口仅在您勾选后使用。项目中的 G 代码会显示出来，其温度与打印机上限进行比对（`project open` 命令同样如此），但不会载入切片计划，也不会向打印机发送任何内容。尚未有人在屏幕上试用过。各层可以逐层绘制，每个移动都与打印空间比对，直接改动机器本身的指令会列出（`project layers` 和 `check-profile --gcode` 也一样）。项目可以保存您的打印机配置，它只能降低限值和打印空间。
 * **更细的质量设置：**悬垂外壁降速并开风扇、支撑界面层、首层温度、填充重叠、先打印外壁、接缝放在最尖的角、仅跨越外壁时回抽、回抽时擦嘴、在指定层前暂停、进度标记、裙边最小长度；它们在设置文件和窗口的“质量”一栏中。除进度标记外，不指定就全部关闭，并且都没有实际打印过。
+* **无需服务器连接 Bambu Lab 打印机：** 设置 `bambu_direct = on`、地址和序列号后，程序在局域网模式下直接与打印机通信。证书按指纹固定（或在你开启时于首次连接时记住），访问码保存在系统钥匙串中。停止、暂停和灯光始终可用；加热、运动、挤出和开始任务默认关闭，需逐项开启，每条此类指令都要确认，任务进行中一律拒绝。仅用模拟器测试，从未连接真实打印机。
+* **按任务划分的功能区：** 四个视图（准备、预览、打印机、项目），每个按钮都有文字和自绘图标；按钮仅在可用时出现，尚未实现的功能单独列出且不可点击，停止按钮始终排在最前。
 
 ## 🔒 安全与防护
 
@@ -166,6 +168,7 @@ EH3D-PHOENIX-3DP 是 EH3D Fabrication Suite 中 PHOENIX 家族的 3D 打印程�
 | 自行启动作业的队列 | 请求带有 `auto_start: false` 并要求确认；服务器能否自行启动作业是服务器的策略 |
 | 不稳定的网络 | 只在不会发生两次的地方重试：连接被拒绝时任何请求都会重试，超时仅对可以重发的请求重试，POST 绝不重试 |
 | 不安全的内存使用 | 使用 `forbid(unsafe_code)` 的纯安全 Rust |
+| 向打印机发出无人想发的指令，或有人冒充其地址应答 | 直接连接默认关闭；证书固定，其他证书收不到一个字节；加热、运动、挤出和开始默认关闭，逐条确认并对照打印机状态；访问码留在钥匙串中 |
 
 **不在防护范围内的内容：** 写得干净的程序不等于可以放心运行的程序。上限是厂商标称的值，没有在机器上核对过；驱动只接触过模拟器；没有经过独立审查。请私下报告漏洞（见 [SECURITY.md](SECURITY.md)）。
 
@@ -184,6 +187,8 @@ phoenix-3dp check-profile --file PROFILE [--gcode FILE]
 phoenix-3dp check-profile ID|--file PROFILE --set "key=value;key=value" [--save FILE] [--force]
 phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
 phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
+phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
+phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH --config FILE [--yes]
 phoenix-3dp convert IN OUT [--printer ID] [--force]
 phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
 phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
@@ -201,7 +206,7 @@ phoenix-3dp gui [SETTINGS] [--open MODEL] [--printer ID] [--shot FILE.png [--win
 
 ## ⚙️ 配置
 
-设置是一个由 `键 = 值` 行组成的文件（`--config 文件`）：读取器上限（`limit_*`）、与服务器的连接（`server_address`、`server_token`、`server_machine`、`server_timeout_s`、`server_retries`、`server_mdns`、`server_max_answer_mib`）、`direct_mode`（独立模式，默认关闭）、`lang`、`default_printer`、价格(`price_filament_per_kg`, `price_resin_per_litre`, `resin_waste_percent`)、报告(`report_slowest_layers`, `report_short_layer_s`)、队列(`queue_refuse_duplicates`, `queue_max_waiting`)以及普通 G 代码的搜索范围(`limit_gcode_head_kib`, `limit_gcode_tail_kib`, `limit_gcode_thumbnails`)，以及 `mesh` 所判断的热床网格上限（`mesh_max_range_mm`、`mesh_max_step_mm`、针对某台打印机的 `mesh_limits_<打印机 id> = RANGE,STEP`，以及 `mesh_strict`：关闭时超限只是警告，开启时为失败）。打印机配置是同类的另一个文件（`examples/my-printer.cfg`）。未知的键或超出范围的值都是会指明所在行的错误；所有默认值都偏保守。参见 `examples/phoenix-3dp.cfg`。窗口把自己的选择保存在同一个文件中：`theme`（`dark` 或 `light`）、`grid_mm`、`arrange_gap_mm`、`arrange_on_add`、`ui_hints`、`peek_wall_alpha`（向内看时预览中壁的不透明度）、以 `dock.` 开头的行中保存的面板布局，以及每台更改过温度上限的打印机的 `printer_limits_<id>`。 项目附件的上限为 `attachments.max_mb`（可附加或取出的最大文件，1024）以及 `viewer.max_attachment_mb`、`viewer.max_pdf_mb`、`viewer.max_image_mb`、`viewer.max_text_mb`、`viewer.max_office_mb` 和 `viewer.max_preview_mb`（程序内显示的范围），均为 1 到 4096 的整数。 本工位密钥（`server_station_key`，只写，在“服务器”部分）随登录一起发送，服务器据此将登录视为在车间完成；`https://` 地址只有在服务器证书按指纹固定时才会连接（`server_tls_pin`；`server_tls_pinning = off` 接受任何证书，仅用于测试台）。 服务器令牌保存在系统钥匙串中（Windows 凭据管理器、macOS 钥匙串或 Secret Service），而不是设置文件中；首次运行时会把文件中的令牌迁移过去。没有钥匙串时令牌留在文件中，仅所有者可读，并给出警告（`server_token_keychain = off` 让令牌留在文件中）。
+设置是一个由 `键 = 值` 行组成的文件（`--config 文件`）：读取器上限（`limit_*`）、与服务器的连接（`server_address`、`server_token`、`server_machine`、`server_timeout_s`、`server_retries`、`server_mdns`、`server_max_answer_mib`）、`direct_mode`（独立模式，默认关闭）、`lang`、`default_printer`、价格(`price_filament_per_kg`, `price_resin_per_litre`, `resin_waste_percent`)、报告(`report_slowest_layers`, `report_short_layer_s`)、队列(`queue_refuse_duplicates`, `queue_max_waiting`)以及普通 G 代码的搜索范围(`limit_gcode_head_kib`, `limit_gcode_tail_kib`, `limit_gcode_thumbnails`)，以及 `mesh` 所判断的热床网格上限（`mesh_max_range_mm`、`mesh_max_step_mm`、针对某台打印机的 `mesh_limits_<打印机 id> = RANGE,STEP`，以及 `mesh_strict`：关闭时超限只是警告，开启时为失败）。打印机配置是同类的另一个文件（`examples/my-printer.cfg`）。未知的键或超出范围的值都是会指明所在行的错误；所有默认值都偏保守。参见 `examples/phoenix-3dp.cfg`。窗口把自己的选择保存在同一个文件中：`theme`（`dark` 或 `light`）、`grid_mm`、`arrange_gap_mm`、`arrange_on_add`、`ui_hints`、`peek_wall_alpha`（向内看时预览中壁的不透明度）、以 `dock.` 开头的行中保存的面板布局，以及每台更改过温度上限的打印机的 `printer_limits_<id>`。 项目附件的上限为 `attachments.max_mb`（可附加或取出的最大文件，1024）以及 `viewer.max_attachment_mb`、`viewer.max_pdf_mb`、`viewer.max_image_mb`、`viewer.max_text_mb`、`viewer.max_office_mb` 和 `viewer.max_preview_mb`（程序内显示的范围），均为 1 到 4096 的整数。 本工位密钥（`server_station_key`，只写，在“服务器”部分）随登录一起发送，服务器据此将登录视为在车间完成；`https://` 地址只有在服务器证书按指纹固定时才会连接（`server_tls_pin`；`server_tls_pinning = off` 接受任何证书，仅用于测试台）。 服务器令牌保存在系统钥匙串中（Windows 凭据管理器、macOS 钥匙串或 Secret Service），而不是设置文件中；首次运行时会把文件中的令牌迁移过去。没有钥匙串时令牌留在文件中，仅所有者可读，并给出警告（`server_token_keychain = off` 让令牌留在文件中）。与 Bambu Lab 打印机的直接连接有自己的键，默认全部关闭或取保守值：`bambu_direct`, `bambu_host`, `bambu_serial`, `bambu_port`, `bambu_fingerprint`, `bambu_remember_certificate`, `bambu_timeout_s`, `bambu_refresh_s`, `bambu_allow_heat`, `bambu_allow_motion`, `bambu_allow_extrusion`, `bambu_allow_start`, `bambu_max_move_mm`, `bambu_max_extrude_mm`, `bambu_max_nozzle_c`, `bambu_max_bed_c`, `bambu_min_extrude_c`。访问码绝不在其中。
 
 ## 🚀 快速开始
 
@@ -219,7 +224,7 @@ cargo run --release --features gui -- gui   # the window
 
 ## 🧪 测试
 
-测试套件有 1461 个测试（`cargo test --workspace`，CI 中在 Windows 和 Linux 上运行），涉及随机的地方使用固定种子。它们检查正常情况、边界情况和损坏的输入：被截断的文件、乱码和恶意文件头绝不会 panic，目录中任何打印机的温度都不会超过其上限。CI 还会运行 `cargo fmt --all --check`、把警告当作错误的 `cargo clippy` 以及 `python -I tools/ci_validate.py`。
+测试套件有 1494 个测试（`cargo test --workspace`，CI 中在 Windows 和 Linux 上运行），涉及随机的地方使用固定种子。它们检查正常情况、边界情况和损坏的输入：被截断的文件、乱码和恶意文件头绝不会 panic，目录中任何打印机的温度都不会超过其上限。CI 还会运行 `cargo fmt --all --check`、把警告当作错误的 `cargo clippy` 以及 `python -I tools/ci_validate.py`。
 
 ## 🏗️ 构建与发布
 
@@ -241,7 +246,8 @@ EH3D-PHOENIX-3DP/
 │   ├── p3dp-formats/                            STL、OBJ、3MF、项目、bgcode、G-code 注释和树脂的读取器；写出器、ZIP、PNG
 │   ├── p3dp-profiles/                           依据公开事实的打印机、耗材、树脂、配置文件及其编辑
 │   ├── p3dp-gcode/                              四种方言的 G 代码写出器和检查器
-│   ├── p3dp-link/                               驱动、规范化状态、TCP、模拟器、Bambu LAN（协议字节，不建立连接）
+│   ├── p3dp-link/                               驱动、规范化状态、TCP、模拟器、Bambu LAN 及其指令
+│   ├── p3dp-tls/                                打印机直接连接的 TLS
 │   ├── p3dp-server-bridge/                      服务器连接设置、插件客户端、队列规则和看板
 │   ├── p3dp-slicer/                             切片器：层、外壁、填充、桥接、支撑、裙边、帽檐、筏板、G-code
 │   └── p3dp-viewer/                             3D 查看器的模型：相机、选择、层、空走
@@ -254,6 +260,8 @@ EH3D-PHOENIX-3DP/
 │   ├── gui/suite.rs                             套件项目的窗口
 │   ├── app_state.rs                             无窗口的窗口状态：标签页、打印机、模型、报告、模拟设备
 │   ├── bambu_view.rs                            Bambu Lab 只读面板：状态、温度、AMS、错误
+│   ├── ribbon.rs                                功能区的内容
+│   ├── glyphs.rs                                按钮图标
 │   ├── config.rs                                设置文件：上限、服务器连接、语言、默认打印机、价格、报告和队列
 │   ├── demo.rs                                  用于截图的演示模型：由几个半径旋转而成的高脚杯
 │   ├── device.rs                                服务器的打印机、队列及其规则、需确认的开始、紧急停止
@@ -277,6 +285,7 @@ EH3D-PHOENIX-3DP/
 │   └── gui.rs                                   窗口（egui，gui 特性）：工具栏、面板、3D 视图和操作传达
 ├── tests/
 │   ├── end_to_end.rs                            从模型到程序再到模拟打印机的测试
+│   ├── bambu_direct.rs                          通过 TLS 对模拟打印机的直接连接
 │   ├── eh3dfile.rs                              套件项目的测试
 │   ├── examples.rs                              测试 examples/ 中的文件能配合命令使用
 │   ├── fuzz.rs                                  固定种子的模糊测试：截断、损坏和恶意文件
@@ -324,7 +333,7 @@ EH3D-PHOENIX-3DP/
 * 切片器很小：支撑是简易的（没有树状支撑，界面层只是排得更密的线），桥接没有调校，多材料仅按高度切换（没有颜色涂绘，也没有换刀头的偏移），也没有用它在打印机上打印过。
 * 还没有连接过任何打印机，包括 Bambu Lab A1 和 P1S；每个配置都标为 `verified = false`。
 * 3MF 读取器只取网格（组件和生产扩展会被拒绝）；其他程序的项目只读取其对象、构建板和设置，绝不修改。
-* 驱动有一个普通 HTTP 传输层，只在本机套接字和模拟器上试过；没有 TLS，也没有 WebSocket 推送；Bambu LAN 经由服务器进行，服务器持有固定证书的 TLS（仅在内存中的服务器上试过），程序自身不打开 TLS，Bambu 云不在其范围内。
+* Moonraker 和 OctoPrint 驱动使用明文 HTTP 传输，仅对本机端口和模拟器测试；没有 TLS 和 WebSocket。Bambu 连接无论直接还是经服务器都只见过模拟器：从未读取或指挥真实打印机，不能上传文件，也不包含 Bambu 云。
 * 窗口（套件可停靠框架中的五个工作区）还没有人在屏幕上看过；README 中的图片是由其模型生成的示意图。
 
 **下一步**
@@ -333,7 +342,7 @@ EH3D-PHOENIX-3DP/
 * H2：在真机上打印的校准立方体（网格和螺旋体填充、接缝、可变线宽、桥接和简易支撑已编写，并用固定种子的形状测试过）。
 * H3：带继承的配置编辑器，以及配置与服务器的同步。
 * H4 至 H6：自适应层高、其余质量设置、树状支撑和高级填充，以及颜色涂绘和换刀头。
-* H7：其他传输层（WebSocket 推送、PrusaLink、Duet）、直接的 Bambu LAN 连接（其 TLS 由服务器提供）。
+* H7：其他传输方式（WebSocket、PrusaLink、Duet）、直接连接上的第一台真实打印机、文件上传和摄像头。
 * H8：有真实机器证据的配置（Bambu Lab A1 和 P1S 是计划中的首批）、引导式校准和碰撞模拟。完整计划见 `docs/ROADMAP.md`。
 
 ## 🌍 语言

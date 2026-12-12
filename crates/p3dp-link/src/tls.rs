@@ -3,19 +3,20 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! The seam where a TLS connection would be plugged in, and a simulator behind it. The program has no TLS of its own (the standard library has none and the build takes no crate from
-//! outside), so the link to a printer that speaks TLS (the MQTT and the FTP of a Bambu Lab printer in LAN mode) is written against two small traits: a `TlsConnector` that opens a
-//! channel and a `TlsChannel` that carries bytes and tells the certificate the other side showed. What is decided here does not depend on any library:
+//! The seam where a TLS connection is plugged in, and a simulator behind it. This crate has no TLS of its own (the standard library has none), so the link to a printer that speaks
+//! TLS (the MQTT of a Bambu Lab printer in LAN mode) is written against two small traits: a `TlsConnector` that opens a channel and a `TlsChannel` that carries bytes and tells the
+//! certificate the other side showed. What is decided here does not depend on any library:
 //!
-//! * a channel is handed out only by `connect_pinned`, after the certificate was compared with the fingerprint that was pinned, so no byte of the program can be written to a
-//!   printer that did not show that certificate (the type of the channel that the link works with can only be made that way);
+//! * a channel is handed out by `connect_pinned`, after the certificate was compared with the fingerprint that was pinned, so no byte of the program can be written to a
+//!   printer that did not show that certificate (the type of the channel that the link works with can only be made here);
+//! * the one other way is `connect_first_use`, which takes the certificate that is shown so that it can be remembered and required from then on; the program calls it only when
+//!   the person switched that on and no fingerprint is known;
 //! * a certificate that is not the pinned one, a handshake that fails and a certificate that changes between two connections are refused, and a channel that was opened is closed
 //!   again, never left half open;
 //! * with no connector (`NoTls`) every secure connection is refused and says why.
 //!
-//! The real connector would be a small crate outside this workspace (so the offline cache of the continuous integration is not touched) that implements `TlsConnector` over a TLS
-//! library, with the check of `pin` as the only way to accept a certificate. It is not written: `sim` holds a printer made in memory that speaks MQTT behind the same traits, so the
-//! logic above and the exchange of the link run on a computer. Nothing here has opened a real TLS connection.
+//! The real connector is the crate `p3dp-tls`, over a TLS library. `sim` holds a printer made in memory that speaks MQTT behind the same traits, so the logic above and the
+//! exchange of the link run on a computer. Nothing here has talked to a real printer.
 
 use crate::error::LinkError;
 use crate::pin::{self, Fingerprint};
@@ -51,7 +52,7 @@ impl TlsConnector for NoTls {
     }
 }
 
-/// A channel whose certificate has been compared with the pinned fingerprint. It can only be made by `connect_pinned`.
+/// A channel whose certificate has been compared with the pinned fingerprint (or, by `connect_first_use` alone, noted to be pinned from now on).
 pub struct PinnedChannel {
     inner: Box<dyn TlsChannel>,
     seen: Fingerprint,
@@ -121,6 +122,22 @@ pub fn connect_pinned(
     })
 }
 
+/// Opens a channel and takes whatever certificate is shown, for the first connection to a printer whose certificate is going to be remembered. **Nothing is checked**: whoever
+/// answers at that address is believed, and gets whatever is written to the channel. The caller writes down `fingerprint()` and uses `connect_pinned` from then on.
+pub fn connect_first_use(
+    connector: &mut dyn TlsConnector,
+    host: &str,
+    port: u16,
+) -> Result<PinnedChannel, LinkError> {
+    let channel = connector.connect(host, port)?;
+    let seen = Fingerprint::of_der(channel.peer_certificate_der());
+    Ok(PinnedChannel {
+        inner: channel,
+        seen,
+        closed: false,
+    })
+}
+
 /// A printer made in memory, behind the same traits.
 pub mod sim {
     use super::{TlsChannel, TlsConnector};
@@ -152,6 +169,8 @@ pub mod sim {
         /// The messages of a request for the whole state.
         pub pushalls: u32,
         pub bad_logins: u32,
+        /// The other orders that reached the printer (G-code, the start of a file, the light), as the text of their message.
+        pub orders: Vec<String>,
     }
 
     /// The state of the printer, as the report tells it.
@@ -339,6 +358,12 @@ pub mod sim {
                                 retain: false,
                             });
                         }
+                    }
+                    if ["gcode_line", "gcode_file", "ledctrl"]
+                        .iter()
+                        .any(|c| text.contains(&format!("\"command\":\"{c}\"")))
+                    {
+                        core.seen.orders.push(text.clone());
                     }
                     for control in ["pause", "resume", "stop"] {
                         if text.contains(&format!("\"command\":\"{control}\"")) {

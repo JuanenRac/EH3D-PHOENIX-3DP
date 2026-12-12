@@ -98,6 +98,7 @@ fn the_readmes_show_only_commands_the_program_has() {
         "resins",
         "mesh",
         "bambu-state",
+        "bambu-direct",
         "project",
         "version",
         "gui",

@@ -8,13 +8,17 @@
 #![forbid(unsafe_code)]
 
 pub mod app_state;
+pub mod bambu_direct;
+pub mod bambu_directcli;
 pub mod bambu_view;
+pub mod bambu_words;
 pub mod cli;
 pub mod config;
 pub mod demo;
 pub mod device;
 pub mod eh3dcli;
 pub mod eh3dfile;
+pub mod glyphs;
 pub mod held;
 pub mod i18n;
 pub mod import;
@@ -30,6 +34,7 @@ pub mod preflight;
 pub mod preview;
 pub mod project;
 pub mod report;
+pub mod ribbon;
 pub mod server_ui;
 pub mod shade;
 pub mod shot;

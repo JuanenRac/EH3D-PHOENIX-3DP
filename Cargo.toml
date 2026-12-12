@@ -6,6 +6,7 @@ members = [
     "crates/p3dp-profiles",
     "crates/p3dp-gcode",
     "crates/p3dp-link",
+    "crates/p3dp-tls",
     "crates/p3dp-server-bridge",
     "crates/p3dp-slicer",
     "crates/p3dp-viewer",
@@ -53,6 +54,8 @@ p3dp-formats = { path = "crates/p3dp-formats" }
 p3dp-profiles = { path = "crates/p3dp-profiles" }
 p3dp-gcode = { path = "crates/p3dp-gcode" }
 p3dp-link = { path = "crates/p3dp-link" }
+# the TLS of the direct link to a printer in LAN mode
+p3dp-tls = { path = "crates/p3dp-tls" }
 p3dp-server-bridge = { path = "crates/p3dp-server-bridge" }
 p3dp-slicer = { path = "crates/p3dp-slicer" }
 p3dp-viewer = { path = "crates/p3dp-viewer" }
@@ -92,6 +95,9 @@ eframe = { version = "0.37.0", default-features = false, features = ["glow", "de
 [dev-dependencies]
 # the tests of the project of the suite make their own projects with branches of other programs
 eh3d-container = { version = ">=0.0.1", path = "../EH3D-COMMON/crates/container" }
+# the test of the direct link runs a simulated printer over TLS on a socket of this computer, with a certificate it makes for itself (MIT/Apache-2.0)
+rcgen = "=0.13.2"
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 
 # the icon and the version information of the Windows executable (build.rs; nothing on other systems)
 [target.'cfg(windows)'.build-dependencies]

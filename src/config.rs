@@ -6,6 +6,7 @@
 //! The settings file of the program: the limits of the readers, the link to the server and the language, in one file of `key = value` lines.
 //! A key that no part knows is an error that names the line, so a typo is not silently ignored.
 
+use crate::bambu_direct::{DirectConfig, KEY_PREFIX as BAMBU_KEY_PREFIX};
 use crate::i18n::Lang;
 use crate::keys::{Action, Scheme, SchemeId};
 use crate::look::Theme;
@@ -20,6 +21,8 @@ use p3dp_server_bridge::{QueuePolicy, Settings};
 pub struct AppConfig {
     pub limits: Limits,
     pub server: Settings,
+    /// The direct link to a Bambu Lab printer (the keys `bambu_*`). Off by default.
+    pub bambu: DirectConfig,
     pub lang: Option<Lang>,
     /// The id of the printer profile to start with (empty: none).
     pub default_printer: String,
@@ -183,6 +186,7 @@ impl Default for AppConfig {
         AppConfig {
             limits: Limits::default(),
             server: Settings::default(),
+            bambu: DirectConfig::default(),
             lang: None,
             default_printer: String::new(),
             scheme: SchemeId::default(),
@@ -230,6 +234,9 @@ impl AppConfig {
                 .set(&e.key, &e.value)
                 .map_err(|x| at(x.to_string()))?
             {
+                continue;
+            }
+            if e.key.starts_with(BAMBU_KEY_PREFIX) && c.bambu.set(&e.key, &e.value).map_err(at)? {
                 continue;
             }
             match e.key.as_str() {
@@ -462,6 +469,7 @@ impl AppConfig {
             if self.ui_hints { "on" } else { "off" },
             self.peek_wall_alpha,
         ));
+        s.push_str(&self.bambu.to_text());
         for o in &self.limit_overrides {
             s.push_str(&format!(
                 "{LIMITS_KEY_PREFIX}{} = {}\n",

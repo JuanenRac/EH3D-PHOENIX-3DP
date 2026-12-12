@@ -3,10 +3,11 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! What the program shows of a Bambu Lab printer, read only: the lines of the five panels (state, temperatures, progress, AMS and errors), the same lines as a text for the command
-//! `bambu-state`, their words in the eight languages and the session that feeds them (a made-up printer, or a capture of messages). There is no window in this file: the window only draws
-//! the lines, and nothing here reads from a printer or sends anything to one.
+//! What the program shows of a Bambu Lab printer: the lines of the five panels (state, temperatures, progress, AMS and errors), the same lines as a text for the command
+//! `bambu-state`, their words in the eight languages and the session that feeds them without a printer (a made-up one, or a capture of messages). There is no window in this file:
+//! the window only draws the lines, and nothing here reads from a printer or sends anything to one (the direct link, `bambu_direct`, does, and its figures are drawn by the same lines).
 
+use crate::bambu_words::D;
 use crate::i18n::{fill, state_text, Lang};
 use eh3d_dock::texts::Text8;
 use p3dp_link::bambu_feed::{
@@ -364,11 +365,12 @@ pub fn duration_text(secs: u64) -> String {
     }
 }
 
-/// The name of a source of messages.
-pub fn source_word(e: Evidence) -> W {
+/// The name of a source of messages, in a language.
+pub fn source_text(e: Evidence, lang: Lang) -> &'static str {
     match e {
-        Evidence::Simulator => W::SourceSimulator,
-        Evidence::Capture => W::SourceCapture,
+        Evidence::Simulator => W::SourceSimulator.tr(lang),
+        Evidence::Capture => W::SourceCapture.tr(lang),
+        Evidence::Printer => D::SourcePrinter.tr(lang),
     }
 }
 
@@ -432,7 +434,7 @@ fn status_lines(s: &BambuState, source: Option<Evidence>, lang: Lang) -> Vec<Lin
     let mut v = Vec::new();
     if let Some(e) = source {
         v.push(Line::new(
-            fill(W::Source.tr(lang), &[source_word(e).tr(lang)]),
+            fill(W::Source.tr(lang), &[source_text(e, lang)]),
             Tone::Dim,
         ));
     }
@@ -686,7 +688,11 @@ pub fn render(
     summary: Option<&str>,
 ) -> String {
     let mut out = String::new();
-    out.push_str(W::ReadOnly.tr(lang));
+    // what is read from the direct link is not a made-up figure: its line says what the link is
+    out.push_str(match source {
+        Some(Evidence::Printer) => D::Notice.tr(lang),
+        _ => W::ReadOnly.tr(lang),
+    });
     out.push('\n');
     if let Some(sum) = summary {
         out.push_str(sum);

@@ -23,6 +23,10 @@ fn main() -> ExitCode {
     if args.first().map(String::as_str) == Some("gui") {
         return window(&args[1..], lang.as_deref());
     }
+    // the direct link to a printer keeps its access code in the keychain of the system
+    if args.first().map(String::as_str) == Some("bambu-direct") {
+        eh3d_serverclient::enable_system_keychain();
+    }
     let outcome = cli::run(&args, lang.as_deref());
     let _ = std::io::stdout().write_all(outcome.out.as_bytes());
     let _ = std::io::stderr().write_all(outcome.err.as_bytes());
