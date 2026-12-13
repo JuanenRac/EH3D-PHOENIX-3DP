@@ -27,6 +27,8 @@ pub enum CoreError {
     },
     /// A mesh or a list with nothing in it.
     Empty(&'static str),
+    /// A reading took longer than the time limit (`limit_max_read_ms`).
+    TimeUp { max_ms: u64 },
     /// Anything else that makes no sense, with the reason.
     Invalid(String),
 }
@@ -45,6 +47,10 @@ impl fmt::Display for CoreError {
                 write!(f, "{count} {what}, more than the limit of {max}")
             }
             CoreError::Empty(what) => write!(f, "{what} is empty"),
+            CoreError::TimeUp { max_ms } => write!(
+                f,
+                "reading the file took more than {max_ms} ms (limit_max_read_ms)"
+            ),
             CoreError::Invalid(reason) => f.write_str(reason),
         }
     }

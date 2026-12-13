@@ -14,6 +14,8 @@ use eh3d_attachpanel::PanelLimits;
 use p3dp_core::kv;
 use p3dp_core::Limits;
 use p3dp_formats::gcode_meta::ScanLimits;
+use p3dp_gcode::calibration::{CalibrationSettings, KEY_PREFIX as CALIBRATION_KEY_PREFIX};
+use p3dp_profiles::toolset::DEFAULT_MAX_OFFSET_MM;
 use p3dp_server_bridge::{QueuePolicy, Settings};
 
 /// The settings.
@@ -23,6 +25,10 @@ pub struct AppConfig {
     pub server: Settings,
     /// The direct link to a Bambu Lab printer (the keys `bambu_*`). Off by default.
     pub bambu: DirectConfig,
+    /// The settings of the guided calibrations (the keys `calibration_*`): conservative figures for a 0.4 mm nozzle and PLA.
+    pub calibration: CalibrationSettings,
+    /// The largest offset of a head of a toolchanger that is accepted, in millimetres (the offsets themselves are the owner's).
+    pub toolset_max_offset_mm: f64,
     pub lang: Option<Lang>,
     /// The id of the printer profile to start with (empty: none).
     pub default_printer: String,
@@ -187,6 +193,8 @@ impl Default for AppConfig {
             limits: Limits::default(),
             server: Settings::default(),
             bambu: DirectConfig::default(),
+            calibration: CalibrationSettings::default(),
+            toolset_max_offset_mm: DEFAULT_MAX_OFFSET_MM,
             lang: None,
             default_printer: String::new(),
             scheme: SchemeId::default(),
@@ -237,6 +245,11 @@ impl AppConfig {
                 continue;
             }
             if e.key.starts_with(BAMBU_KEY_PREFIX) && c.bambu.set(&e.key, &e.value).map_err(at)? {
+                continue;
+            }
+            if e.key.starts_with(CALIBRATION_KEY_PREFIX)
+                && c.calibration.set(&e.key, &e.value).map_err(at)?
+            {
                 continue;
             }
             match e.key.as_str() {
@@ -306,6 +319,10 @@ impl AppConfig {
                 "limit_gcode_thumbnails" => {
                     c.limit_gcode_thumbnails =
                         kv::int_in(&e.key, &e.value, 0, 64).map_err(|x| at(x.to_string()))? as usize
+                }
+                "toolset_max_offset_mm" => {
+                    c.toolset_max_offset_mm =
+                        kv::float_in(&e.key, &e.value, 0.0, 500.0).map_err(|x| at(x.to_string()))?
                 }
                 "theme" => {
                     c.theme = Theme::from_name(&e.value)
@@ -470,6 +487,11 @@ impl AppConfig {
             self.peek_wall_alpha,
         ));
         s.push_str(&self.bambu.to_text());
+        s.push_str(&self.calibration.to_text());
+        s.push_str(&format!(
+            "toolset_max_offset_mm = {}\n",
+            self.toolset_max_offset_mm
+        ));
         for o in &self.limit_overrides {
             s.push_str(&format!(
                 "{LIMITS_KEY_PREFIX}{} = {}\n",
@@ -612,6 +634,38 @@ mod tests {
         assert_eq!(c.default_printer, "bambu-lab-a1");
         assert_eq!(c.limits.max_triangles, 1000);
         assert_eq!(c.server.server_retries, 1);
+    }
+
+    #[test]
+    fn the_keys_of_the_calibrations_are_read_checked_and_written_back() {
+        let d = AppConfig::default();
+        assert_eq!(d.calibration, CalibrationSettings::default());
+        assert!(d.calibration.nozzle_c <= 210.0 && d.calibration.speed_mm_s <= 40.0);
+        let c = AppConfig::from_text(
+            "calibration_nozzle_c = 215\ncalibration_max_flow_mm3_s = 9\ncalibration_tower_mm = 30\n",
+        )
+        .unwrap();
+        assert_eq!(c.calibration.nozzle_c, 215.0);
+        assert_eq!(c.calibration.max_flow_mm3_s, 9.0);
+        assert_eq!(c.calibration.tower_mm, 30.0);
+        assert_eq!(AppConfig::from_text(&c.to_text(true)).unwrap(), c);
+        assert_eq!(d.toolset_max_offset_mm, 40.0);
+        let t = AppConfig::from_text("toolset_max_offset_mm = 25\n").unwrap();
+        assert_eq!(t.toolset_max_offset_mm, 25.0);
+        assert_eq!(AppConfig::from_text(&t.to_text(true)).unwrap(), t);
+        assert!(AppConfig::from_text("toolset_max_offset_mm = 501\n").is_err());
+        for text in [
+            "calibration_nozzle_c = 100\n",
+            "calibration_fan_pct = 101\n",
+            "calibration_speed_mm_s = fast\n",
+            "calibration_colour = red\n",
+        ] {
+            let e = AppConfig::from_text(text).unwrap_err();
+            assert!(
+                e.contains("line 1") && e.contains("calibration_"),
+                "{text:?} -> {e}"
+            );
+        }
     }
 
     #[test]

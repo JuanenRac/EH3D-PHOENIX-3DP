@@ -13,6 +13,8 @@ use std::fmt;
 pub enum FormatError {
     /// The file is larger than the limit.
     TooLarge { bytes: u64, max: u64 },
+    /// A file inside a package is larger than the limit; the name says which one.
+    TooLargeEntry { name: String, bytes: u64, max: u64 },
     /// The file is damaged or is not what it says: the format and the reason.
     Malformed {
         format: &'static str,
@@ -51,6 +53,13 @@ impl fmt::Display for FormatError {
         match self {
             FormatError::TooLarge { bytes, max } => {
                 write!(f, "the file is {bytes} bytes, more than the limit of {max}")
+            }
+            FormatError::TooLargeEntry { name, bytes, max } => {
+                let shown: String = name.chars().filter(|c| !c.is_control()).take(120).collect();
+                write!(
+                    f,
+                    "the file {shown} inside the package is {bytes} bytes, more than the limit of {max}"
+                )
             }
             FormatError::Malformed { format, reason } => write!(f, "{format}: {reason}"),
             FormatError::Unsupported { format, what } => {

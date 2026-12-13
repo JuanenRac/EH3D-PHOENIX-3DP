@@ -9,18 +9,22 @@
 
 pub mod backoff;
 pub mod bambu;
+pub mod bambu_camera;
 pub mod bambu_feed;
+pub mod bambu_ftps;
 pub mod bambu_lan;
 pub mod bambu_orders;
 pub mod bambu_report;
 pub mod bambu_session;
 pub mod driver;
+pub mod duet;
 pub mod error;
 pub mod ftps;
 pub mod moonraker;
 pub mod mqtt;
 pub mod octoprint;
 pub mod pin;
+pub mod prusalink;
 pub mod retry;
 pub mod sim;
 pub mod state_map;

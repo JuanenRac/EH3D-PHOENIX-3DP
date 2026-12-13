@@ -69,6 +69,11 @@ pub enum Order {
     PartFan(u8),
     /// Starts a G-code file that is already on the printer.
     StartFile(String),
+    /// Starts a `.3mf` project that is already on the printer (for instance one that was uploaded), by the number of its plate.
+    StartProject {
+        name: String,
+        plate: u8,
+    },
 }
 
 /// The switch an order belongs to.
@@ -84,6 +89,8 @@ pub enum Group {
     Extrusion,
     /// Starting or resuming a job.
     Job,
+    /// Writing a file to the storage of the printer (not an order of the MQTT line: see `check_upload`).
+    Upload,
 }
 
 impl Order {
@@ -93,7 +100,7 @@ impl Order {
             Order::Nozzle(_) | Order::Bed(_) | Order::PartFan(_) => Group::Heat,
             Order::Home | Order::Move { .. } => Group::Motion,
             Order::Extrude { .. } => Group::Extrusion,
-            Order::Resume | Order::StartFile(_) => Group::Job,
+            Order::Resume | Order::StartFile(_) | Order::StartProject { .. } => Group::Job,
         }
     }
 
@@ -116,6 +123,7 @@ impl Order {
             Order::Bed(c) => format!("M140 S{c}"),
             Order::PartFan(p) => format!("fan {p} %"),
             Order::StartFile(f) => f.clone(),
+            Order::StartProject { name, plate } => format!("{name} (plate {plate})"),
         }
     }
 }
@@ -127,6 +135,8 @@ pub struct Switches {
     pub motion: bool,
     pub extrusion: bool,
     pub job: bool,
+    /// Writing files to the storage of the printer.
+    pub upload: bool,
 }
 
 impl Switches {
@@ -137,9 +147,13 @@ impl Switches {
             Group::Motion => self.motion,
             Group::Extrusion => self.extrusion,
             Group::Job => self.job,
+            Group::Upload => self.upload,
         }
     }
 }
+
+/// The default of the largest file that is uploaded: 100 MiB.
+pub const DEFAULT_MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
 
 /// The limits of the orders.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -152,6 +166,8 @@ pub struct OrderLimits {
     pub max_bed_c: u16,
     /// Filament is moved only when the nozzle reports at least this temperature.
     pub min_extrude_c: u16,
+    /// The largest file that is uploaded, in bytes.
+    pub max_upload_bytes: u64,
 }
 
 impl Default for OrderLimits {
@@ -162,6 +178,7 @@ impl Default for OrderLimits {
             max_nozzle_c: 260,
             max_bed_c: 80,
             min_extrude_c: 170,
+            max_upload_bytes: DEFAULT_MAX_UPLOAD_BYTES,
         }
     }
 }
@@ -189,8 +206,10 @@ pub enum Refusal {
     TooCold { min_c: u16 },
     /// A fan over 100 percent.
     BadFan,
-    /// Not the path of a G-code file that can be sent.
+    /// Not the path of a G-code file that can be sent, not a name of a project or a file that can be uploaded, or a file that is empty or is not what its name says.
     BadFile,
+    /// The file is bigger than the limit of the settings.
+    TooBig { max_bytes: u64 },
 }
 
 impl Refusal {
@@ -208,7 +227,66 @@ impl Refusal {
             Refusal::TooCold { .. } => "bambu-order-too-cold",
             Refusal::BadFan => "bambu-order-bad-fan",
             Refusal::BadFile => "bambu-order-bad-file",
+            Refusal::TooBig { .. } => "bambu-order-too-big",
         }
+    }
+}
+
+/// Whether a text is a plain name of a file of the storage of the printer: letters, digits, spaces and `._-()+,`, not starting with a dot or a space, not ending in a space, at most 64 bytes.
+fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with(['.', ' '])
+        && !name.ends_with([' ', '.'])
+        && !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " ._-()+,".contains(c))
+}
+
+/// Whether a text is the name of a `.3mf` project that can be started on the printer.
+pub fn valid_project_name(name: &str) -> bool {
+    plain_name(name) && name.to_ascii_lowercase().ends_with(".3mf")
+}
+
+/// Whether a text is the name under which a file may be uploaded: a plain name that ends in `.3mf` or `.gcode`.
+pub fn valid_upload_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    plain_name(name) && (lower.ends_with(".3mf") || lower.ends_with(".gcode"))
+}
+
+/// The most plates a project is allowed to name.
+pub const MAX_PLATE: u8 = 64;
+
+/// The gate of an upload: whether a file with this name, this size and these first bytes may be written to a printer that last reported `state`. The switch comes first, then the
+/// name, then the size (a file over the limit is refused, never cut), then what the file is (a `.3mf` is a zip: it begins with `PK`), then the state: nothing is written while a job
+/// is under way or while the state is unknown. It does not ask about the confirmation (the caller does).
+pub fn check_upload(
+    name: &str,
+    size: u64,
+    head: &[u8],
+    switches: &Switches,
+    limits: &OrderLimits,
+    state: &BambuState,
+) -> Result<(), Refusal> {
+    if !switches.allows(Group::Upload) {
+        return Err(Refusal::SwitchedOff(Group::Upload));
+    }
+    if !valid_upload_name(name) || size == 0 {
+        return Err(Refusal::BadFile);
+    }
+    if size > limits.max_upload_bytes {
+        return Err(Refusal::TooBig {
+            max_bytes: limits.max_upload_bytes,
+        });
+    }
+    if name.to_ascii_lowercase().ends_with(".3mf") && !head.starts_with(b"PK") {
+        return Err(Refusal::BadFile);
+    }
+    match state.state {
+        None => Err(Refusal::UnknownState),
+        Some(JobState::Idle | JobState::Finished | JobState::Failed) => Ok(()),
+        Some(_) => Err(Refusal::Busy),
     }
 }
 
@@ -302,6 +380,12 @@ pub fn check(
             }
             idle()
         }
+        Order::StartProject { name, plate } => {
+            if !valid_project_name(name) || !(1..=MAX_PLATE).contains(plate) {
+                return Err(Refusal::BadFile);
+            }
+            idle()
+        }
     }
 }
 
@@ -369,6 +453,40 @@ pub fn payload(sequence: u32, order: &Order) -> Result<String, LinkError> {
             )])
             .to_json()
         }
+        Order::StartProject { name, plate } => {
+            if !valid_project_name(name) || !(1..=MAX_PLATE).contains(plate) {
+                return Err(LinkError::Invalid(
+                    "the project to start is not one that can be sent".to_string(),
+                ));
+            }
+            // the name without its `.3mf` is the name of the job; the file is the one the upload wrote to the storage of the printer
+            let job = &name[..name.len() - 4];
+            Value::object(vec![(
+                "print",
+                Value::object(vec![
+                    ("sequence_id", text(sequence.to_string())),
+                    ("command", text("project_file")),
+                    ("param", text(format!("Metadata/plate_{plate}.gcode"))),
+                    ("project_id", text("0")),
+                    ("profile_id", text("0")),
+                    ("task_id", text("0")),
+                    ("subtask_id", text("0")),
+                    ("subtask_name", text(job)),
+                    ("file", text("")),
+                    ("url", text(format!("file:///sdcard/{name}"))),
+                    ("md5", text("")),
+                    ("timelapse", Value::Bool(false)),
+                    ("bed_type", text("auto")),
+                    ("bed_levelling", Value::Bool(true)),
+                    ("flow_cali", Value::Bool(false)),
+                    ("vibration_cali", Value::Bool(true)),
+                    ("layer_inspect", Value::Bool(false)),
+                    ("use_ams", Value::Bool(false)),
+                    ("ams_mapping", Value::Arr(Vec::new())),
+                ]),
+            )])
+            .to_json()
+        }
     })
 }
 
@@ -383,6 +501,7 @@ mod tests {
             motion: true,
             extrusion: true,
             job: true,
+            upload: true,
         }
     }
 
@@ -406,6 +525,10 @@ mod tests {
             Order::Bed(60),
             Order::PartFan(40),
             Order::StartFile("/cache/cube.gcode".to_string()),
+            Order::StartProject {
+                name: "cube.3mf".to_string(),
+                plate: 1,
+            },
         ]
     }
 
@@ -527,6 +650,110 @@ mod tests {
     }
 
     #[test]
+    fn an_upload_is_off_by_default_and_every_other_gate_is_held_with_it_on() {
+        let l = OrderLimits::default();
+        let idle = state(Some(JobState::Idle), 20.0);
+        let zip = b"PK\x03\x04rest";
+        // off by default, and the switch of the jobs does not open it
+        let jobs_only = Switches {
+            job: true,
+            ..Switches::default()
+        };
+        for s in [Switches::default(), jobs_only] {
+            assert_eq!(
+                check_upload("a.3mf", 10, zip, &s, &l, &idle),
+                Err(Refusal::SwitchedOff(Group::Upload))
+            );
+        }
+        let on = Switches {
+            upload: true,
+            ..Switches::default()
+        };
+        assert!(check_upload("a.3mf", 10, zip, &on, &l, &idle).is_ok());
+        assert!(check_upload("a.gcode", 10, b"G28\n", &on, &l, &idle).is_ok());
+        // the name, the size, what the file is
+        for name in [
+            "",
+            "../a.3mf",
+            "a.txt",
+            "a.3mf.exe",
+            ".a.3mf",
+            "a\n.3mf",
+            "a\\b.3mf",
+        ] {
+            assert_eq!(
+                check_upload(name, 10, zip, &on, &l, &idle),
+                Err(Refusal::BadFile),
+                "{name:?}"
+            );
+        }
+        assert_eq!(
+            check_upload("a.3mf", 0, zip, &on, &l, &idle),
+            Err(Refusal::BadFile)
+        );
+        assert_eq!(
+            check_upload("a.3mf", l.max_upload_bytes + 1, zip, &on, &l, &idle),
+            Err(Refusal::TooBig {
+                max_bytes: l.max_upload_bytes
+            })
+        );
+        assert!(check_upload("a.3mf", l.max_upload_bytes, zip, &on, &l, &idle).is_ok());
+        assert_eq!(
+            check_upload("a.3mf", 10, b"GIF89a", &on, &l, &idle),
+            Err(Refusal::BadFile)
+        );
+        assert_eq!(
+            check_upload("a.3mf", 10, b"", &on, &l, &idle),
+            Err(Refusal::BadFile)
+        );
+        // nothing is written while a job is under way, paused or while the state is unknown
+        for (s, why) in [
+            (Some(JobState::Printing), Refusal::Busy),
+            (Some(JobState::Paused), Refusal::Busy),
+            (None, Refusal::UnknownState),
+        ] {
+            assert_eq!(
+                check_upload("a.3mf", 10, zip, &on, &l, &state(s, 20.0)),
+                Err(why)
+            );
+        }
+        assert_eq!(
+            Refusal::TooBig { max_bytes: 1 }.code(),
+            "bambu-order-too-big"
+        );
+    }
+
+    #[test]
+    fn a_project_to_start_has_a_plain_name_and_a_plate_in_range() {
+        for good in ["a.3mf", "cube v2 (1).3mf", "A.3MF"] {
+            assert!(valid_project_name(good), "{good}");
+        }
+        for bad in [
+            "", "a.gcode", "/a.3mf", "a/b.3mf", "..3mf", "a..3mf", "a\"b.3mf", "a\n.3mf", ".3mf",
+        ] {
+            assert!(!valid_project_name(bad), "{bad:?}");
+        }
+        assert!(!valid_project_name(&format!("{}.3mf", "x".repeat(61))));
+        let l = OrderLimits::default();
+        let idle = state(Some(JobState::Idle), 20.0);
+        for plate in [0u8, MAX_PLATE + 1, 255] {
+            let o = Order::StartProject {
+                name: "a.3mf".to_string(),
+                plate,
+            };
+            assert_eq!(check(&o, &all_on(), &l, &idle), Err(Refusal::BadFile));
+            assert!(payload(1, &o).is_err());
+        }
+        let o = Order::StartProject {
+            name: "a.3mf".to_string(),
+            plate: MAX_PLATE,
+        };
+        assert!(check(&o, &all_on(), &l, &idle).is_ok());
+        assert!(o.needs_confirmation());
+        assert_eq!(o.short(), "a.3mf (plate 64)");
+    }
+
+    #[test]
     fn the_messages_say_what_the_protocol_says() {
         let param = |o: Order| {
             let v = json::parse(&payload(3, &o).unwrap()).unwrap();
@@ -566,6 +793,24 @@ mod tests {
             ("gcode_file".into(), "/cache/cube.gcode".into())
         );
         assert_eq!(param(Order::Stop).0, "stop");
+        // the start of a project that was uploaded
+        let start = json::parse(
+            &payload(
+                4,
+                &Order::StartProject {
+                    name: "cube v2.3mf".to_string(),
+                    plate: 2,
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let get = |k: &str| start.path(&["print", k]).and_then(Value::as_str);
+        assert_eq!(get("command"), Some("project_file"));
+        assert_eq!(get("param"), Some("Metadata/plate_2.gcode"));
+        assert_eq!(get("subtask_name"), Some("cube v2"));
+        assert_eq!(get("url"), Some("file:///sdcard/cube v2.3mf"));
+        assert_eq!(start.path(&["print", "use_ams"]), Some(&Value::Bool(false)));
         let light = json::parse(&payload(1, &Order::Light(false)).unwrap()).unwrap();
         assert_eq!(
             light.path(&["system", "led_mode"]).and_then(Value::as_str),

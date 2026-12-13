@@ -43,6 +43,9 @@ impl Default for ScanLimits {
 /// The longest text kept of a key or a value.
 const MAX_TEXT: usize = 300;
 
+/// How much of the start of a file is read for its `; key = value` lines (the thumbnails are looked for further in, up to `head_bytes`).
+pub const NOTE_HEAD_BYTES: usize = 64 << 10;
+
 /// A thumbnail found in the comments of a G-code file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GcodeThumbnail {
@@ -249,7 +252,7 @@ fn clip(s: &str) -> String {
 /// The `; key = value` lines of the start and of the end of a G-code file, in the order of the file (the start first), at most `max_notes` from each end. Only whole lines are
 /// read, and a line that is in both ends is read once. Thumbnail text is not a note.
 pub fn notes(text: &str, limits: &ScanLimits) -> Vec<(String, String)> {
-    let head = head_lines(text, limits.head_bytes.min(64 << 10));
+    let head = head_lines(text, limits.head_bytes.min(NOTE_HEAD_BYTES));
     let tail = tail_lines(text, head.len(), limits.tail_bytes);
     let mut out: Vec<(String, String)> = Vec::new();
     for segment in [head, tail] {
@@ -268,6 +271,30 @@ pub fn notes(text: &str, limits: &ScanLimits) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// How many `; key = value` lines [`notes`] did not read although they are within the part of the start that is scanned for thumbnails: the ones after the first
+/// [`NOTE_HEAD_BYTES`] of the file and before the part of the end that is read. A person can be told that figures were left unread instead of finding the list short.
+pub fn notes_not_read(text: &str, limits: &ScanLimits) -> usize {
+    let head = head_lines(text, limits.head_bytes.min(NOTE_HEAD_BYTES));
+    let tail = tail_lines(text, head.len(), limits.tail_bytes);
+    let tail_start = text.len() - tail.len();
+    let far = head_lines(text, limits.head_bytes);
+    let to = far.len().min(tail_start);
+    if to <= head.len() {
+        return 0;
+    }
+    text[head.len()..to]
+        .lines()
+        .filter(|line| {
+            comment(line)
+                .and_then(|words| words.split_once('='))
+                .is_some_and(|(k, _)| {
+                    let k = k.trim();
+                    !k.is_empty() && k.len() <= MAX_TEXT && !k.contains("thumbnail")
+                })
+        })
+        .count()
 }
 
 /// The figures the comments state about the print.
@@ -539,10 +566,32 @@ mod tests {
                     ..ScanLimits::default()
                 };
                 let _ = notes(&text, &l);
+                let _ = notes_not_read(&text, &l);
                 let _ = thumbnails(&text, &l);
             }
         }
         assert_eq!(head_of("añb", 2), "a");
         assert_eq!(tail_of("añb", 2), "b");
+    }
+
+    #[test]
+    fn the_figures_between_the_start_and_the_end_that_are_not_read_are_counted() {
+        let text = format!(
+            "; a = 1\n{}; mid = 2\n; thumbnail_x = 3\n{}; z = 9\n{}",
+            "G1\n".repeat(30_000),
+            "G1\n".repeat(30_000),
+            "G1\n".repeat(30_000)
+        );
+        let l = ScanLimits::default();
+        assert_eq!(notes(&text, &l).len(), 1);
+        assert_eq!(notes_not_read(&text, &l), 2);
+        // a short file is read whole: nothing is left out
+        assert_eq!(notes_not_read("; a = 1\nG1\n; b = 2\n", &l), 0);
+        // with no start scanned for thumbnails there is nothing to count
+        let none = ScanLimits {
+            head_bytes: 0,
+            ..ScanLimits::default()
+        };
+        assert_eq!(notes_not_read(&text, &none), 0);
     }
 }

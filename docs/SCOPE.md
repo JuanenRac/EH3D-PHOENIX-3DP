@@ -23,7 +23,7 @@ The 3D-printing program of the PHOENIX family: it reads and converts STL, OBJ an
 * It does not control a printer by itself and is not a safety system: what it produces must be checked by a person before anything is run.
 * It never lowers a temperature or a limit in silence: a value over a limit is refused with the key and the limit.
 * The only TLS connections it opens are the one to the server (with its certificate pinned) and the direct link to a Bambu Lab printer, which is off by default; the HTTP transport of Moonraker and OctoPrint has none.
-* It does not paint colours on a surface, make tree supports or interface layers, or open a TLS connection of its own to a real printer yet, and it has no driver for resin printers.
+* It does not paint colours on a surface, draw tree supports (their skeleton is only a calculation that the slicer does not use yet), or open a TLS connection of its own to a real printer yet, and it has no driver for resin printers.
 * It does not claim that anything was proven on a real printer: the evidence of every capability is `simulator` or `host-test`.
 
 ## Where it sits

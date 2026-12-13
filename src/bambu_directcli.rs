@@ -7,8 +7,8 @@
 //! order. An order that heats, moves, pushes filament or starts a job needs its switch in the settings file and `--yes`.
 
 use crate::bambu_direct::{
-    forget_code, keep_code, refusal_text, send_once, stored_code, with_line, Connectors, Problem,
-    CODE_ENV,
+    forget_code, keep_code, order_refusal_text, refusal_text, send_once, stored_code,
+    upload_refusal_text, with_line, Connectors, DirectConfig, Problem, CODE_ENV,
 };
 use crate::bambu_view;
 use crate::bambu_words::D;
@@ -17,14 +17,212 @@ use crate::config::AppConfig;
 use crate::i18n::{fill, Lang};
 use eh3d_serverclient::keychain::Vault;
 use p3dp_core::Secret;
+use p3dp_link::bambu_camera::{self, MAX_PICTURES};
 use p3dp_link::bambu_feed::Evidence;
-use p3dp_link::bambu_orders::{check, Axis, Group, Order, Refusal};
+use p3dp_link::bambu_ftps;
+use p3dp_link::bambu_orders::{check, check_upload, Axis, Group, Order, Refusal};
+use p3dp_link::bambu_report::BambuState;
 use p3dp_link::bambu_session::{shown_fingerprint, BambuSession, Trust};
+use p3dp_link::JobState;
+use std::io::Read;
+use std::path::Path;
 use std::time::Duration;
 
 /// The words of the command, for the help.
 pub const USAGE: &str = "phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
-  phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH --config FILE [--yes]";
+  phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH|start-project NAME [PLATE] --config FILE [--yes]
+  phoenix-3dp bambu-direct upload FILE.3mf|FILE.gcode --config FILE [--yes]
+  phoenix-3dp bambu-direct camera PICTURE.jpg [COUNT] --config FILE";
+
+/// Uploads a file of this computer to the storage of the printer: with its switch on, with `--yes`, with a pinned certificate, a file under the limit that is what its name says, and a
+/// printer that is not printing.
+fn upload_file(
+    bambu: &DirectConfig,
+    path: &str,
+    yes: bool,
+    code: Option<Secret>,
+    connectors: &Connectors,
+    lang: Lang,
+) -> Outcome {
+    let name = Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_string();
+    if !bambu.switches.allows(Group::Upload) {
+        return failed(1, refusal_text(&Refusal::SwitchedOff(Group::Upload), lang));
+    }
+    if !yes {
+        return failed(2, fill(D::NeedsYesUpload.tr(lang), &[&name]));
+    }
+    let limits = bambu.upload_limits();
+    // what is wrong with the file is found before the network and before the whole file is read
+    let meta = match std::fs::metadata(path) {
+        Ok(m) if m.is_file() => m,
+        Ok(_) => return failed(1, upload_refusal_text(&Refusal::BadFile, lang)),
+        Err(e) => return failed(1, format!("{path}: {e}")),
+    };
+    if meta.len() > limits.max_bytes {
+        return failed(
+            1,
+            upload_refusal_text(
+                &Refusal::TooBig {
+                    max_bytes: limits.max_bytes,
+                },
+                lang,
+            ),
+        );
+    }
+    let mut data = Vec::new();
+    let read =
+        std::fs::File::open(path).and_then(|f| f.take(limits.max_bytes + 1).read_to_end(&mut data));
+    if let Err(e) = read {
+        return failed(1, format!("{path}: {e}"));
+    }
+    let head = &data[..data.len().min(4)];
+    // the same gate as the window uses, first with an idle state to look at the file alone, so that a file that is wrong opens no connection
+    let mut idle = BambuState::new();
+    idle.state = Some(JobState::Idle);
+    if let Err(r) = check_upload(
+        &name,
+        data.len() as u64,
+        head,
+        &bambu.switches,
+        &bambu.limits,
+        &idle,
+    ) {
+        return failed(1, upload_refusal_text(&r, lang));
+    }
+    let target = match bambu.upload_target(code) {
+        Ok(t) => t,
+        Err(p) => return failed(1, p.text(lang)),
+    };
+    let mut session_target = match bambu.target(Some(target.password.clone())) {
+        Ok(t) => t,
+        Err(p) => return failed(1, p.text(lang)),
+    };
+    // the certificate is the pinned one for both connections
+    session_target.trust = Trust::Pinned(target.fingerprint);
+    let mut session = match BambuSession::open(&mut *connectors(), &session_target) {
+        Ok(s) => s,
+        Err(e) => return failed(1, Problem::from_open(&e).text(lang)),
+    };
+    let patience = Duration::from_secs(bambu.timeout_s);
+    let state_known = session.wait_for_state(patience).is_ok();
+    let verdict = if state_known {
+        check_upload(
+            &name,
+            data.len() as u64,
+            head,
+            &bambu.switches,
+            &bambu.limits,
+            session.state(),
+        )
+    } else {
+        Err(Refusal::UnknownState)
+    };
+    session.close();
+    if let Err(r) = verdict {
+        return failed(1, upload_refusal_text(&r, lang));
+    }
+    match bambu_ftps::upload(&mut *connectors(), &target, &name, &data, &limits) {
+        Ok(report) => done(format!(
+            "{}\n",
+            fill(
+                D::UploadDone.tr(lang),
+                &[&report.name, &report.bytes.to_string()]
+            )
+        )),
+        Err(e) => failed(
+            1,
+            fill(
+                D::UploadFailed.tr(lang),
+                &[bambu_ftps::error_code(&e), &e.to_string()],
+            ),
+        ),
+    }
+}
+
+/// The name of the file of the picture number `n` of `count`: the name as it is when there is one, `name-001.jpg` and so on when there are several.
+fn picture_path(path: &Path, n: usize, count: usize) -> std::path::PathBuf {
+    if count == 1 {
+        return path.to_path_buf();
+    }
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("picture");
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("jpg");
+    path.with_file_name(format!("{stem}-{:03}.{ext}", n + 1))
+}
+
+/// Reads pictures of the camera into files that did not exist (a file is never written over). Only reads: nothing is sent to the printer after the greeting.
+fn take_pictures(
+    bambu: &DirectConfig,
+    words: &[String],
+    code: Option<Secret>,
+    connectors: &Connectors,
+    lang: Lang,
+) -> Outcome {
+    let path = Path::new(&words[0]);
+    let jpeg_name = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"));
+    let count = match words.get(1) {
+        None => Some(1),
+        Some(c) => c
+            .parse::<usize>()
+            .ok()
+            .filter(|c| (1..=MAX_PICTURES).contains(c)),
+    };
+    let (true, Some(count)) = (jpeg_name, count) else {
+        return failed(2, format!("usage:\n  {USAGE}"));
+    };
+    let target = match bambu.camera_target(code) {
+        Ok(t) => t,
+        Err(p) => return failed(1, p.text(lang)),
+    };
+    let patience = Duration::from_secs(bambu.timeout_s);
+    let pictures = match bambu_camera::grab(&mut *connectors(), &target, count, patience) {
+        Ok(p) => p,
+        Err(e) => {
+            return failed(
+                1,
+                fill(
+                    D::CameraFailed.tr(lang),
+                    &[bambu_camera::error_code(&e), &e.to_string()],
+                ),
+            )
+        }
+    };
+    let mut out = String::new();
+    for (n, picture) in pictures.iter().enumerate() {
+        let file = picture_path(path, n, count);
+        let written = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&file)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, picture));
+        match written {
+            Ok(()) => {
+                out.push_str(&fill(
+                    D::CameraSaved.tr(lang),
+                    &[&file.display().to_string()],
+                ));
+                out.push('\n');
+            }
+            Err(e) => {
+                return Outcome {
+                    code: 1,
+                    out,
+                    err: format!("error: {}: {e}\n", file.display()),
+                }
+            }
+        }
+    }
+    done(out)
+}
 
 /// What the command reaches outside the program: the network, the keychain, the environment and the keyboard. The tests give their own.
 pub struct Deps {
@@ -109,6 +307,21 @@ fn order_of(words: &[String]) -> Option<Order> {
         "bed" => (Order::Bed(number(words, 1)?), 2),
         "fan" => (Order::PartFan(number(words, 1)?), 2),
         "start" => (Order::StartFile(words.get(1)?.clone()), 2),
+        "start-project" => {
+            // the name and, if there is one, the plate (the first by default)
+            let plate = if words.len() == 3 {
+                number(words, 2)?
+            } else {
+                1
+            };
+            (
+                Order::StartProject {
+                    name: words.get(1)?.clone(),
+                    plate,
+                },
+                words.len(),
+            )
+        }
         _ => return None,
     };
     (words.len() == length).then_some(order)
@@ -150,7 +363,9 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
         "forget-certificate",
     ];
     let order = order_of(&words);
-    if order.is_none() && !(simple.contains(&verb.as_str()) && words.len() == 1) {
+    let file_verb = (verb == "upload" && words.len() == 2)
+        || (verb == "camera" && (2..=3).contains(&words.len()));
+    if order.is_none() && !file_verb && !(simple.contains(&verb.as_str()) && words.len() == 1) {
         return usage();
     }
     let Some(config_path) = config_path else {
@@ -211,6 +426,15 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
                 fill(D::CertShown.tr(lang), &[&print.to_hex()])
             )),
             Err(_) => failed(1, Problem::Unreachable.text(lang)),
+        };
+    }
+    if file_verb {
+        let code = stored_code(vault, &bambu.serial)
+            .or_else(|| deps.env_code.as_deref().map(|c| Secret::new(c.trim())));
+        return if verb == "upload" {
+            upload_file(&bambu, &words[1], yes, code, &connectors, lang)
+        } else {
+            take_pictures(&bambu, &words[1..], code, &connectors, lang)
         };
     }
     // what can be refused without the network is refused before it
@@ -277,7 +501,7 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
                 Err(refusal_text(&Refusal::UnknownState, lang))
             } else {
                 match check(order, &bambu.switches, &bambu.limits, session.state()) {
-                    Err(r) => Err(refusal_text(&r, lang)),
+                    Err(r) => Err(order_refusal_text(order, &r, lang)),
                     Ok(()) => match session.publish(order) {
                         Ok(()) => {
                             out.push_str(&fill(D::Sent.tr(lang), &[&order.short()]));
