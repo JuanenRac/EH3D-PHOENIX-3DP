@@ -88,5 +88,16 @@ The switch is read from the light list of values that any login may read (`GET /
 | `bambu_max_move_mm`, `bambu_max_extrude_mm` | 10 | the longest single move and push of filament (0.1 to 50) |
 | `bambu_max_nozzle_c`, `bambu_max_bed_c` | 260, 80 | the highest temperatures that are sent (up to 300 and 120) |
 | `bambu_min_extrude_c` | 170 | filament moves only with the nozzle at least this hot |
+| `bambu_allow_upload` | off | the switch of writing a file to the storage of the printer (the switch of the jobs does not open it) |
+| `bambu_ftps_port` | 990 | the port of the FTP over TLS of the printer |
+| `bambu_upload_timeout_s` | 300 | the most time the whole upload may take (10 to 3600) |
+| `bambu_max_upload_mb` | 100 | the largest file that is uploaded, in megabytes (1 to 2048); a larger file is refused, never cut |
+| `bambu_camera_port` | 6000 | the port of the camera |
 
-The tests run a simulated printer over TLS on a socket of the same computer (`tests/bambu_direct.rs`). No real printer has been reached by this program.
+### Upload, start of a project and camera of the direct link
+
+* **Upload** (`phoenix-3dp bambu-direct upload FILE --yes`): a `.3mf` or a `.gcode` with a plain name goes by FTP over TLS (implicit, port 990) to the storage of the printer. It needs `bambu_allow_upload = on` (off by default) and `--yes` each time, is refused while a job is under way or the state is unknown, is refused when it is over `bambu_max_upload_mb` (before the file is read) or when a `.3mf` is not a zip, and stops after `bambu_upload_timeout_s`. Both connections (the control one and the one of the data) are opened only to the pinned certificate, and the address in the answer to PASV must be the one of the printer; a certificate that is only remembered at a first use is never taken for an upload. A file that was cut by an error stays cut on the printer, and a file with the same name is written over. Failures carry a code: `bambu-upload-bad-code`, `-timeout`, `-no-connection`, `-refused` (with the code of the FTP), `-bad-reply`, `-wrong-certificate`, `-invalid`.
+* **Start of a project** (`bambu-direct start-project NAME [PLATE] --yes`): the `.3mf` that is on the printer (for instance one just uploaded) is started with the message `project_file`, with the switch `bambu_allow_start`, the yes, and only when the printer reports that it is idle. The shape of the message is the public description of the protocol; where the printer keeps the file (`file:///sdcard/NAME`) has not been seen on a printer.
+* **Camera** (`bambu-direct camera PICTURE.jpg [COUNT]`): reads one to 600 pictures of the camera into new files (a file is never written over). It only reads, needs `bambu_direct = on` and a pinned certificate, and fails with `bambu-camera-bad-picture` (a size that lies, not a JPEG, the line closed: a wrong access code or a camera that is off), `-timeout`, `-no-connection` or `-wrong-certificate`. The window does not show the picture yet.
+
+The tests run a simulated printer over TLS on a socket of the same computer (`tests/bambu_direct.rs`, and `tests/bambu_upload.rs` for the FTP, the camera and the start of a project). No real printer has been reached by this program.

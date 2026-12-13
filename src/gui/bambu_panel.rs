@@ -17,7 +17,7 @@ use crate::panels::{self, id as pid};
 use crate::ribbon::{self, BambuAct};
 use eframe::egui;
 use p3dp_core::Secret;
-use p3dp_link::bambu_orders::{Axis, Group, Order};
+use p3dp_link::bambu_orders::{Axis, Group, Order, MAX_PLATE};
 use p3dp_link::JobState;
 use std::time::Duration;
 
@@ -40,6 +40,9 @@ pub(super) struct LinkUi {
     bed_c: u16,
     fan_pct: u8,
     file: String,
+    /// The `.3mf` project on the printer that is asked to start, and its plate.
+    project: String,
+    plate: u8,
 }
 
 impl Default for LinkUi {
@@ -57,6 +60,8 @@ impl Default for LinkUi {
             bed_c: 60,
             fan_pct: 40,
             file: "/cache/".to_string(),
+            project: String::new(),
+            plate: 1,
         }
     }
 }
@@ -425,11 +430,13 @@ impl App {
             (Group::Motion, D::AllowMotion),
             (Group::Extrusion, D::AllowExtrusion),
             (Group::Job, D::AllowStart),
+            (Group::Upload, D::AllowUpload),
         ] {
             let on = match group {
                 Group::Heat => &mut switches.heat,
                 Group::Motion => &mut switches.motion,
                 Group::Extrusion => &mut switches.extrusion,
+                Group::Upload => &mut switches.upload,
                 _ => &mut switches.job,
             };
             if ui.checkbox(on, word.tr(lang)).changed() {
@@ -575,6 +582,18 @@ impl App {
             if ui.button(D::StartFile.tr(lang)).clicked() {
                 asked = Some(Order::StartFile(self.direct.file.trim().to_string()));
             }
+            ui.label(D::ProjectOnPrinter.tr(lang));
+            ui.add(egui::TextEdit::singleline(&mut self.direct.project).desired_width(width));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(D::Plate.tr(lang));
+                ui.add(egui::DragValue::new(&mut self.direct.plate).range(1..=MAX_PLATE));
+                if ui.button(D::StartProject.tr(lang)).clicked() {
+                    asked = Some(Order::StartProject {
+                        name: self.direct.project.trim().to_string(),
+                        plate: self.direct.plate,
+                    });
+                }
+            });
         }
         match asked {
             Some(Order::Stop) => self.stop_all(),

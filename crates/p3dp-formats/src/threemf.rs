@@ -275,9 +275,14 @@ fn read_entry(
         total_triangles: 0,
     };
     let mut wrong: Option<FormatError> = None;
+    let clock = p3dp_core::Clock::start(limits);
     let mut on_tag = |tag: &TagRef| {
         if wrong.is_none() {
-            wrong = model.tag(tag, limits).err();
+            wrong = clock
+                .check()
+                .map_err(FormatError::from)
+                .and_then(|()| model.tag(tag, limits))
+                .err();
         }
     };
     let mut stream = xml::Stream::default();

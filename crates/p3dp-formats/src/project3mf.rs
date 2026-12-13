@@ -142,7 +142,8 @@ fn text_of(archive: &Archive, name: &str) -> Result<Option<String>, FormatError>
         return Ok(None);
     };
     if entry.size() > MAX_METADATA_BYTES {
-        return Err(FormatError::TooLarge {
+        return Err(FormatError::TooLargeEntry {
+            name: name.to_string(),
             bytes: entry.size(),
             max: MAX_METADATA_BYTES,
         });
@@ -800,10 +801,12 @@ mod tests {
             max_inflated_bytes: 64 << 20,
             ..Limits::default()
         };
-        assert!(matches!(
-            read_project(&pkg, &limits),
-            Err(FormatError::TooLarge { .. })
-        ));
+        let e = read_project(&pkg, &limits).unwrap_err();
+        assert!(matches!(e, FormatError::TooLargeEntry { .. }), "{e}");
+        assert!(
+            e.to_string().contains("Metadata/model_settings.config"),
+            "the message names the file: {e}"
+        );
     }
 
     #[test]

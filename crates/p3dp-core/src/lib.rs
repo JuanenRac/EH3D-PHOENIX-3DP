@@ -13,12 +13,13 @@ pub mod kv;
 pub mod limits;
 pub mod machine;
 pub mod mesh;
+pub mod plates;
 pub mod rng;
 pub mod secret;
 pub mod units;
 
 pub use error::CoreError;
-pub use limits::Limits;
+pub use limits::{Clock, Limits};
 pub use machine::{Dialect, TempLimits};
 pub use mesh::{Mesh, Point3};
 pub use secret::Secret;

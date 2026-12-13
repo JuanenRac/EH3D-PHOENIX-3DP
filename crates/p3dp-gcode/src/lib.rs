@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod accel;
+pub mod calibration;
 pub mod check;
 pub mod extrusion;
 pub mod mesh;
