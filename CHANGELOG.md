@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **No workflow runs on a timer any more:** the scheduled triggers (and the notice sent to the central dashboard, where there was one) are removed, so GitHub Actions only works on the software of this repository when it changes or when a person starts it.
+
 ## [0.1.4] - A direct link to Bambu Lab printers, a new ribbon, resin files and HTTPS with a pinned certificate
 
 - **The tests of the printer link use an address of the documentation range:** `192.0.2.14` in the tests of the direct link and of the pinned certificate.
