@@ -494,6 +494,17 @@ words! {
     ],
     Send => ["Send", "Enviar", "Senden", "Envoyer", "Invia", "送信", "发送", "Enviar"],
     Cancel => ["Cancel", "Cancelar", "Abbrechen", "Annuler", "Annulla", "キャンセル", "取消", "Cancelar"],
+    UploadTitle => ["Upload a file", "Subir un archivo", "Datei hochladen", "Téléverser un fichier", "Carica un file", "ファイルをアップロード", "上传文件", "Carregar um ficheiro"],
+    UploadPathLabel => ["File on this computer (.3mf or .gcode)", "Archivo de este ordenador (.3mf o .gcode)", "Datei auf diesem Computer (.3mf oder .gcode)", "Fichier de cet ordinateur (.3mf ou .gcode)", "File di questo computer (.3mf o .gcode)", "このコンピューターのファイル（.3mf または .gcode）", "本机文件（.3mf 或 .gcode）", "Ficheiro deste computador (.3mf ou .gcode)"],
+    UploadButton => ["Upload", "Subir", "Hochladen", "Téléverser", "Carica", "アップロード", "上传", "Carregar"],
+    UploadAsk => ["Upload \"{}\" to the printer? A file there with the same name is written over.", "¿Subir «{}» a la impresora? Un archivo con el mismo nombre se sobrescribe.", "„{}“ auf den Drucker hochladen? Eine gleichnamige Datei dort wird überschrieben.", "Téléverser « {} » sur l'imprimante ? Un fichier du même nom y est écrasé.", "Caricare «{}» sulla stampante? Un file con lo stesso nome viene sovrascritto.", "「{}」をプリンターにアップロードしますか？同じ名前のファイルは上書きされます。", "将“{}”上传到打印机？同名文件会被覆盖。", "Carregar «{}» na impressora? Um ficheiro com o mesmo nome é substituído."],
+    Uploading => ["Uploading...", "Subiendo...", "Wird hochgeladen...", "Téléversement...", "Caricamento in corso...", "アップロード中...", "正在上传...", "A carregar..."],
+    PlatesWithGcode => ["Plates with G-code: {}", "Placas con G-code: {}", "Platten mit G-Code: {}", "Plaques avec G-code : {}", "Piatti con G-code: {}", "G-code のあるプレート：{}", "带 G-code 的盘：{}", "Placas com G-code: {}"],
+    NoPlateGcode => ["This package has no G-code of a plate, so it cannot be started.", "Este paquete no tiene G-code de ninguna placa, así que no se puede iniciar.", "Dieses Paket enthält keinen G-Code einer Platte und kann nicht gestartet werden.", "Ce paquet ne contient le G-code d'aucune plaque : il ne peut pas être lancé.", "Questo pacchetto non contiene il G-code di nessun piatto e non può essere avviato.", "このパッケージにはプレートの G-code がないため、開始できません。", "此文件包不含任何盘的 G-code，无法开始打印。", "Este pacote não tem G-code de nenhuma placa, por isso não pode ser iniciado."],
+    CameraTitle => ["Camera", "Cámara", "Kamera", "Caméra", "Telecamera", "カメラ", "摄像头", "Câmara"],
+    TakePicture => ["Take a picture", "Tomar una imagen", "Bild aufnehmen", "Prendre une image", "Scatta un'immagine", "画像を撮影", "拍摄图像", "Tirar uma imagem"],
+    TakingPicture => ["Reading the camera...", "Leyendo la cámara...", "Kamera wird gelesen...", "Lecture de la caméra...", "Lettura della telecamera...", "カメラを読み取り中...", "正在读取摄像头...", "A ler a câmara..."],
+    PictureUnreadable => ["The picture could not be shown: {}", "No se ha podido mostrar la imagen: {}", "Das Bild konnte nicht angezeigt werden: {}", "L'image n'a pas pu être affichée : {}", "Non è stato possibile mostrare l'immagine: {}", "画像を表示できませんでした：{}", "无法显示图像：{}", "Não foi possível mostrar a imagem: {}"],
     SourcePrinter => ["the printer, direct link", "la impresora, enlace directo", "der Drucker, direkte Verbindung", "l'imprimante, liaison directe", "la stampante, collegamento diretto", "プリンター（直接接続）", "打印机（直接连接）", "a impressora, ligação direta"],
 }
 

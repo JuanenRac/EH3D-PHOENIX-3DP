@@ -10,6 +10,7 @@
 pub mod app_state;
 pub mod bambu_direct;
 pub mod bambu_directcli;
+pub mod bambu_files;
 pub mod bambu_view;
 pub mod bambu_words;
 pub mod cli;

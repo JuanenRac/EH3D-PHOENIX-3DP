@@ -3,14 +3,15 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! The panel of the direct link to a Bambu Lab printer, the question before an order and the stop of the window. Everything that is decided is in `bambu_direct`: this file draws it
-//! and passes on what the person does.
+//! The panel of the direct link to a Bambu Lab printer, the question before an order and before an upload, the upload of a file, the camera and the stop of the window. Everything that
+//! is decided is in `bambu_direct` and `bambu_files`: this file draws it and passes on what the person does.
 
 use super::{col, App};
 use crate::bambu_direct::{
     forget_code, keep_code, network_connectors, refusal_text, stored_code, switch_key, valid_code,
     DirectLink, Phase, Snapshot,
 };
+use crate::bambu_files::{decode_picture, start_picture, start_upload, Job, Progress, Uploaded};
 use crate::bambu_words::D;
 use crate::i18n::Lang;
 use crate::panels::{self, id as pid};
@@ -43,6 +44,16 @@ pub(super) struct LinkUi {
     /// The `.3mf` project on the printer that is asked to start, and its plate.
     project: String,
     plate: u8,
+    /// The file of this computer to upload, and the one that waits for the person to say yes.
+    upload_path: String,
+    upload_ask: Option<String>,
+    upload_job: Option<Job<Result<Uploaded, String>>>,
+    /// The last file that was uploaded in this run.
+    uploaded: Option<Uploaded>,
+    upload_note: Option<String>,
+    camera_job: Option<Job<Result<Vec<u8>, String>>>,
+    picture: Option<egui::TextureHandle>,
+    camera_note: Option<String>,
 }
 
 impl Default for LinkUi {
@@ -62,7 +73,26 @@ impl Default for LinkUi {
             file: "/cache/".to_string(),
             project: String::new(),
             plate: 1,
+            upload_path: String::new(),
+            upload_ask: None,
+            upload_job: None,
+            uploaded: None,
+            upload_note: None,
+            camera_job: None,
+            picture: None,
+            camera_note: None,
         }
+    }
+}
+
+impl LinkUi {
+    /// What was asked about or read from one printer is not shown for another.
+    fn forget_printer(&mut self) {
+        self.upload_ask = None;
+        self.uploaded = None;
+        self.upload_note = None;
+        self.picture = None;
+        self.camera_note = None;
     }
 }
 
@@ -91,6 +121,7 @@ impl App {
 
     /// Looks at the link each frame: keeps the certificate of a first connection in the settings file and asks to be drawn again while the link lives.
     pub(super) fn link_tick(&mut self, ctx: &egui::Context) {
+        self.files_tick(ctx);
         let Some(link) = self.direct.link.as_ref() else {
             return;
         };
@@ -99,6 +130,59 @@ impl App {
             let value = self.state.config.bambu.remembered_value(&print);
             self.state.config.bambu.remembered = value.clone();
             self.keep_lines(&[("bambu_remembered_certificate", value)]);
+        }
+    }
+
+    /// Takes what the upload and the camera have finished, and asks to be drawn again while they work.
+    fn files_tick(&mut self, ctx: &egui::Context) {
+        let lang = self.lang();
+        if let Some(job) = &self.direct.upload_job {
+            match job.poll() {
+                Progress::Running => ctx.request_repaint_after(Duration::from_millis(200)),
+                Progress::Done(Ok(done)) => {
+                    self.direct.upload_job = None;
+                    if let Some(plates) = &done.plates {
+                        self.direct.project = done.name.clone();
+                        self.direct.plate = plates.first().copied().unwrap_or(1);
+                    }
+                    self.direct.upload_note = Some(done.told.clone());
+                    self.direct.uploaded = Some(done);
+                }
+                Progress::Done(Err(why)) => {
+                    self.direct.upload_job = None;
+                    self.direct.upload_note = Some(why);
+                }
+                Progress::Lost => self.direct.upload_job = None,
+            }
+        }
+        if let Some(job) = &self.direct.camera_job {
+            match job.poll() {
+                Progress::Running => ctx.request_repaint_after(Duration::from_millis(200)),
+                Progress::Done(read) => {
+                    self.direct.camera_job = None;
+                    let shown = read.and_then(|jpeg| {
+                        decode_picture(&jpeg)
+                            .map_err(|e| crate::i18n::fill(D::PictureUnreadable.tr(lang), &[&e]))
+                    });
+                    match shown {
+                        Ok(p) => {
+                            let image = egui::ColorImage::from_rgb([p.width, p.height], &p.rgb);
+                            self.direct.picture = Some(ctx.load_texture(
+                                "bambu_camera",
+                                image,
+                                egui::TextureOptions::LINEAR,
+                            ));
+                            self.direct.camera_note = None;
+                        }
+                        Err(why) => {
+                            // an old picture must not pass for the printer as it is now
+                            self.direct.picture = None;
+                            self.direct.camera_note = Some(why);
+                        }
+                    }
+                }
+                Progress::Lost => self.direct.camera_job = None,
+            }
         }
     }
 
@@ -176,6 +260,7 @@ impl App {
     pub(super) fn stop_all(&mut self) {
         let lang = self.lang();
         self.direct.confirm = None;
+        self.direct.upload_ask = None;
         let mut sent = false;
         if self.server.has_server() {
             self.emergency_stop();
@@ -204,6 +289,7 @@ impl App {
 
     /// The question before an order that heats, moves, pushes filament or starts a job.
     pub(super) fn link_confirm_window(&mut self, ctx: &egui::Context) {
+        self.upload_confirm_window(ctx);
         let Some(order) = self.direct.confirm.clone() else {
             return;
         };
@@ -244,6 +330,58 @@ impl App {
         }
     }
 
+    /// The question before a file is written to the printer.
+    fn upload_confirm_window(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.direct.upload_ask.clone() else {
+            return;
+        };
+        let lang = self.lang();
+        let name = std::path::Path::new(&path)
+            .file_name()
+            .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+        let mut answer = None;
+        egui::Window::new(D::UploadTitle.tr(lang))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                let question = crate::i18n::fill(D::UploadAsk.tr(lang), &[&name]);
+                ui.add(egui::Label::new(egui::RichText::new(question).strong()).wrap());
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(D::Cancel.tr(lang)).clicked() {
+                        answer = Some(false);
+                    }
+                    if ui.button(D::UploadButton.tr(lang)).clicked() {
+                        answer = Some(true);
+                    }
+                });
+            });
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            answer = Some(false);
+        }
+        match answer {
+            Some(true) => {
+                self.direct.upload_ask = None;
+                let config = self.state.config.bambu.clone();
+                let connectors = network_connectors(config.timeout_s);
+                self.direct.uploaded = None;
+                self.direct.upload_note = None;
+                self.direct.upload_job = Some(start_upload(
+                    config,
+                    path,
+                    self.link_code(),
+                    connectors,
+                    self.state.config.limits.clone(),
+                    lang,
+                ));
+            }
+            Some(false) => self.direct.upload_ask = None,
+            None => {}
+        }
+    }
+
     pub(super) fn panel_bambu_link(&mut self, ui: &mut egui::Ui) {
         self.page(ui, |a, ui| {
             egui::ScrollArea::vertical()
@@ -259,6 +397,8 @@ impl App {
                     ui.separator();
                     a.link_switches(ui, lang);
                     a.link_orders(ui, lang);
+                    a.link_upload(ui, lang);
+                    a.link_camera(ui, lang);
                 });
         });
     }
@@ -298,6 +438,7 @@ impl App {
                     Ok(_) => {
                         self.keep_lines(&[(key, text.trim().to_string())]);
                         self.direct.note = None;
+                        self.direct.forget_printer();
                     }
                     Err(e) => self.direct.note = Some(e),
                 }
@@ -447,6 +588,7 @@ impl App {
         if switches != self.state.config.bambu.switches {
             self.state.config.bambu.switches = switches;
             self.direct.confirm = None;
+            self.direct.upload_ask = None;
             if let Some(link) = self.direct.link.as_mut() {
                 link.set_switches(switches);
             }
@@ -584,10 +726,34 @@ impl App {
             }
             ui.label(D::ProjectOnPrinter.tr(lang));
             ui.add(egui::TextEdit::singleline(&mut self.direct.project).desired_width(width));
+            // the plates of the package that was uploaded, when the name is still that one
+            let plates = self
+                .direct
+                .uploaded
+                .as_ref()
+                .filter(|u| u.name == self.direct.project.trim())
+                .and_then(|u| u.plates.clone());
+            let nothing_to_start = plates.as_ref().is_some_and(Vec::is_empty);
+            if nothing_to_start {
+                ui.add(egui::Label::new(D::NoPlateGcode.tr(lang)).wrap());
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.label(D::Plate.tr(lang));
-                ui.add(egui::DragValue::new(&mut self.direct.plate).range(1..=MAX_PLATE));
-                if ui.button(D::StartProject.tr(lang)).clicked() {
+                match plates.filter(|p| !p.is_empty()) {
+                    Some(plates) => {
+                        if !plates.contains(&self.direct.plate) {
+                            self.direct.plate = plates[0];
+                        }
+                        for n in plates {
+                            ui.selectable_value(&mut self.direct.plate, n, n.to_string());
+                        }
+                    }
+                    None => {
+                        ui.add(egui::DragValue::new(&mut self.direct.plate).range(1..=MAX_PLATE));
+                    }
+                }
+                let start = egui::Button::new(D::StartProject.tr(lang));
+                if ui.add_enabled(!nothing_to_start, start).clicked() {
                     asked = Some(Order::StartProject {
                         name: self.direct.project.trim().to_string(),
                         plate: self.direct.plate,
@@ -599,6 +765,105 @@ impl App {
             Some(Order::Stop) => self.stop_all(),
             Some(order) => self.link_ask(order),
             None => {}
+        }
+    }
+
+    /// What keeps the upload and the camera from being used, if anything: both need the link on, the address, the serial number, the pinned certificate and the access code.
+    fn files_problem(&self, lang: Lang) -> Option<String> {
+        let has_code = self.direct.kept.as_ref().is_some_and(|(_, k)| *k)
+            || self.direct.session_code.is_some();
+        // the settings are judged with a made-up code, so the keychain is not asked at every frame
+        let settings = self
+            .state
+            .config
+            .bambu
+            .camera_target(Some(Secret::new("00000000")));
+        match settings {
+            Err(p) => Some(p.text(lang)),
+            Ok(_) if !has_code => Some(D::NoCode.tr(lang).to_string()),
+            Ok(_) => None,
+        }
+    }
+
+    /// Writing a file of this computer to the printer: a switch of its own, off by default, and a question each time.
+    fn link_upload(&mut self, ui: &mut egui::Ui, lang: Lang) {
+        ui.separator();
+        ui.label(egui::RichText::new(D::UploadTitle.tr(lang)).strong());
+        let problem = if self.state.config.bambu.switches.upload {
+            self.files_problem(lang)
+        } else {
+            Some(refusal_text(
+                &p3dp_link::bambu_orders::Refusal::SwitchedOff(Group::Upload),
+                lang,
+            ))
+        };
+        ui.label(D::UploadPathLabel.tr(lang));
+        let width = panels::path_field_width(ui.available_width(), 0.0);
+        ui.add(egui::TextEdit::singleline(&mut self.direct.upload_path).desired_width(width));
+        let busy = self.direct.upload_job.is_some();
+        let path = self.direct.upload_path.trim().to_string();
+        let ready = problem.is_none() && !busy && !path.is_empty();
+        ui.horizontal_wrapped(|ui| {
+            let button = egui::Button::new(D::UploadButton.tr(lang));
+            if ui.add_enabled(ready, button).clicked() {
+                self.direct.upload_ask = Some(path.clone());
+            }
+            if busy {
+                ui.spinner();
+                ui.label(D::Uploading.tr(lang));
+            }
+        });
+        if let Some(why) = problem {
+            ui.add(egui::Label::new(egui::RichText::new(why).small()).wrap());
+        }
+        if let Some(note) = &self.direct.upload_note {
+            ui.add(egui::Label::new(note.as_str()).wrap());
+        }
+        if let Some(plates) = self
+            .direct
+            .uploaded
+            .as_ref()
+            .and_then(|u| u.plates.as_ref())
+        {
+            let told = if plates.is_empty() {
+                D::NoPlateGcode.tr(lang).to_string()
+            } else {
+                let list: Vec<String> = plates.iter().map(u8::to_string).collect();
+                crate::i18n::fill(D::PlatesWithGcode.tr(lang), &[&list.join(", ")])
+            };
+            ui.add(egui::Label::new(told).wrap());
+        }
+    }
+
+    /// One picture of the camera at a time, when the person asks for it.
+    fn link_camera(&mut self, ui: &mut egui::Ui, lang: Lang) {
+        ui.separator();
+        ui.label(egui::RichText::new(D::CameraTitle.tr(lang)).strong());
+        let problem = self.files_problem(lang);
+        let busy = self.direct.camera_job.is_some();
+        ui.horizontal_wrapped(|ui| {
+            let button = egui::Button::new(D::TakePicture.tr(lang));
+            if ui.add_enabled(problem.is_none() && !busy, button).clicked() {
+                let config = self.state.config.bambu.clone();
+                let connectors = network_connectors(config.timeout_s);
+                self.direct.camera_job =
+                    Some(start_picture(config, self.link_code(), connectors, lang));
+            }
+            if busy {
+                ui.spinner();
+                ui.label(D::TakingPicture.tr(lang));
+            }
+        });
+        if let Some(why) = problem {
+            ui.add(egui::Label::new(egui::RichText::new(why).small()).wrap());
+        }
+        if let Some(note) = &self.direct.camera_note {
+            ui.add(egui::Label::new(note.as_str()).wrap());
+        }
+        if let Some(texture) = &self.direct.picture {
+            let size = texture.size_vec2();
+            let scale = (ui.available_width() / size.x.max(1.0)).min(1.0);
+            ui.add(egui::Image::new((texture.id(), size * scale)));
         }
     }
 }

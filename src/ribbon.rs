@@ -738,37 +738,7 @@ words! {
 }
 
 /// What is not in the program yet (`docs/NOT_YET.md`), in short words: it is listed in a window of its own, turned off.
-pub const NOT_YET: [Word; 10] = [
-    [
-        "Upload a file to the Bambu printer",
-        "Subir un archivo a la impresora Bambu",
-        "Datei auf den Bambu-Drucker laden",
-        "Envoyer un fichier à l'imprimante Bambu",
-        "Caricare un file sulla stampante Bambu",
-        "Bambu プリンターへのファイル送信",
-        "向 Bambu 打印机上传文件",
-        "Carregar um ficheiro na impressora Bambu",
-    ],
-    [
-        "Start a .3mf job on the printer",
-        "Iniciar un trabajo .3mf en la impresora",
-        "Einen .3mf-Auftrag am Drucker starten",
-        "Lancer un travail .3mf sur l'imprimante",
-        "Avviare un lavoro .3mf sulla stampante",
-        "プリンターで .3mf ジョブを開始",
-        "在打印机上开始 .3mf 任务",
-        "Iniciar um trabalho .3mf na impressora",
-    ],
-    [
-        "Live camera of the printer",
-        "Cámara en directo de la impresora",
-        "Live-Kamera des Druckers",
-        "Caméra en direct de l'imprimante",
-        "Telecamera dal vivo della stampante",
-        "プリンターのライブカメラ",
-        "打印机实时摄像头",
-        "Câmara em direto da impressora",
-    ],
+pub const NOT_YET: [Word; 7] = [
     [
         "Undo and redo",
         "Deshacer y rehacer",
