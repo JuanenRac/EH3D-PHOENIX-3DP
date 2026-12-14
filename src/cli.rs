@@ -30,7 +30,7 @@ use p3dp_gcode::{
     read_motion, risky_commands, BlockJob, ExtrusionLimits, Place,
 };
 use p3dp_link::bambu_feed::{Evidence, FakeTransport};
-use p3dp_profiles::export::{export, Target as ExportTarget};
+use p3dp_profiles::export::{export, export_filament, export_process, Target as ExportTarget};
 use p3dp_profiles::filament::{FilamentCatalog, Nozzle};
 use p3dp_profiles::{
     motion_limits, suite_machines, MotionLimits, PrinterProfile, ResinCatalog, ResinKind,
@@ -90,7 +90,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp check-profile ID|--file PROFILE --set \"key=value;key=value\" [--save FILE] [--force]
   phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
   phoenix-3dp calibrate temperature-tower|pressure-advance|retraction|max-flow|flow|first-layer --printer ID [--start N] [--end N] [--steps N] [--layers N] [--out FILE.gcode] [--force] [--config FILE]
-  phoenix-3dp export-profile ID --target prusa-ini|orca-json [--out FILE] [--force]
+  phoenix-3dp export-profile ID|FILE --target prusa-ini|orca-json [--kind printer|filament|process] [--out FILE] [--force]
   phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
   phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
   phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH --config FILE [--yes]
@@ -122,7 +122,7 @@ branch 3dp only; their exit code is 1 when there is something to read and 2 when
 (--printer, or `default_printer`), and --max-range and --max-step win over all of them.
 `calibrate` writes the G-code of a small test piece in which one setting changes from step to step (the temperature of the nozzle, the pressure advance, the retraction, the speed that grows the flow, the factor of the flow, or the
 level of a first layer), for the dialect, the temperature limits and the volume of the printer; without --out it only lists the steps. The figures it starts from are the `calibration_*` keys of the settings file, careful ones for a 0.4 mm nozzle and PLA; a step past a limit of the printer is refused, never cut down, and nothing has been printed on a real printer.
-`export-profile` writes a printer of the catalog as the settings file of another slicer (the shape and the height of the bed, the nozzle and the flavour of the G-code), without opening it in that program.
+`export-profile` writes a printer of the catalog as the settings file of another slicer (the shape and the height of the bed, the nozzle and the flavour of the G-code); --kind filament writes a filament of the catalog and --kind process the slicing settings of a file over the defaults. None has been opened in that program.
 `slice` makes the layers and the G-code of a closed model for a printer of the catalog and refuses, never cuts down, what does not fit or goes past a limit;
 without --out it only reports; with --process it starts from that process for the nozzle (the keys of --settings win over it); the highest speed, acceleration and flow
 the maker states are kept to. --start-gcode and --end-gcode add your own lines to the ones of the program, checked line by line against the limits and the volume. `fit` tells,
@@ -403,9 +403,14 @@ fn calibrate(args: &[String], env_lang: Option<&str>) -> Outcome {
     Outcome::ok(out)
 }
 
-/// `export-profile ID --target prusa-ini|orca-json`: a printer of the catalog as the settings file of another slicer.
+/// `export-profile ID|FILE --target prusa-ini|orca-json [--kind printer|filament|process]`: a printer or a filament of the catalog, or a file of slicing settings, as the
+/// settings file of another slicer.
 fn export_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
-    let p = match parse(args, &["target", "config", "lang", "out"], &["force"]) {
+    let p = match parse(
+        args,
+        &["target", "kind", "config", "lang", "out"],
+        &["force"],
+    ) {
         Ok(p) => p,
         Err(e) => return Outcome::usage(&e),
     };
@@ -419,19 +424,24 @@ fn export_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
     else {
         return Outcome::usage("export-profile needs --target prusa-ini or orca-json");
     };
-    let mut state = match state_of(&p, env_lang) {
-        Ok(s) => s,
-        Err(e) => return Outcome::fail(e),
+    let made = match p.flags.get("kind").map_or("printer", String::as_str) {
+        "printer" => exported_printer(&p, env_lang, id, target),
+        "filament" => FilamentCatalog::builtin()
+            .map_err(|e| e.to_string())
+            .and_then(|c| {
+                c.find(id)
+                    .map(|f| export_filament(f, target))
+                    .ok_or_else(|| format!("{id}: no such filament"))
+            }),
+        "process" => read_text(id).and_then(|text| {
+            let c = SliceConfig::from_text(&text).map_err(|e| format!("{id}: {e}"))?;
+            Ok(export_process("PHOENIX-3DP", &|k| c.value_of(k), target))
+        }),
+        _ => return Outcome::usage("--kind is printer, filament or process"),
     };
-    if !state.select_printer(id) {
-        return Outcome::fail(state.status.text(state.lang));
-    }
-    let Some(profile) = state.printer().cloned() else {
-        return Outcome::fail(format!("{id}: no such printer in the catalog"));
-    };
-    let text = match export(&profile, target) {
+    let text = match made {
         Ok(t) => t,
-        Err(e) => return Outcome::fail(e.to_string()),
+        Err(e) => return Outcome::fail(e),
     };
     match p.flags.get("out") {
         None => Outcome::ok(text),
@@ -440,6 +450,22 @@ fn export_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
             Err(e) => Outcome::fail(e),
         },
     }
+}
+
+fn exported_printer(
+    p: &Parsed,
+    env_lang: Option<&str>,
+    id: &str,
+    target: ExportTarget,
+) -> Result<String, String> {
+    let mut state = state_of(p, env_lang).map_err(|e| e.to_string())?;
+    if !state.select_printer(id) {
+        return Err(state.status.text(state.lang));
+    }
+    let Some(profile) = state.printer().cloned() else {
+        return Err(format!("{id}: no such printer in the catalog"));
+    };
+    export(&profile, target).map_err(|e| e.to_string())
 }
 
 /// Writes a text to a file: an existing file is replaced only with `--force`, and the file is whole or not there.
@@ -2920,6 +2946,18 @@ mod tests {
         let r = run(&args("export-profile creality-k1 --target orca-json"), None);
         assert_eq!(r.code, 0, "{}", r.err);
         assert!(p3dp_core::json::parse(&r.out).is_ok(), "{}", r.out);
+        let r = run(
+            &args("export-profile generic-pla --kind filament --target ini"),
+            None,
+        );
+        assert!(r.out.contains("filament_type = PLA"), "{}{}", r.out, r.err);
+        let settings = tmp("process.cfg");
+        std::fs::write(&settings, "layer_height_mm = 0.12\n").unwrap();
+        let mut a = args("export-profile --kind process --target ini");
+        a.push(settings.clone());
+        let r = run(&a, None);
+        assert!(r.out.contains("layer_height = 0.12"), "{}{}", r.out, r.err);
+        let _ = std::fs::remove_file(&settings);
         let file = tmp("printer.ini");
         let mut a = args("export-profile creality-k1 --target ini --out");
         a.push(file.clone());

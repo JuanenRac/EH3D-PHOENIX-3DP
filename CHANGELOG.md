@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- **Filament and process settings for other slicers** (`export-profile ... --kind filament|process`): a filament of the catalog, or a file of slicing settings, written as a Prusa family `.ini` or an Orca family JSON profile with the settings that mean the same there. No file has been opened in those programs; projects are not exported. 2 new tests.
 - **Tree supports are sliced** (`support_style = tree`, off by default; `support_tree_angle_deg`, `support_tree_tip_radius_mm`, `support_tree_max_radius_mm`): the columns of a support become branches that lean, join and thicken, drawn as rings cut to the gap from the part, under the interface layers. A branch that would have to stand on the part with `supports = buildplate` is refused. Two branches no longer join at a place inside the model. 2 new tests. No print has been made with it.
 - **The offsets of the heads of a toolchanger reach the G-code** (`Plan::head_offsets`, off by default): every move of a head is written less its offset, the new head goes to its height and place after the change, and a move out of the volume or a tool without an offset is refused. Library only: the window and the command line do not slice with several materials yet. 1 new test.
 
