@@ -32,6 +32,7 @@ pub mod tcp;
 pub mod tls;
 pub mod transport;
 pub mod types;
+pub mod ws;
 
 pub use driver::PrinterDriver;
 pub use error::LinkError;
