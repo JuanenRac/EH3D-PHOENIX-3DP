@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.1.7] - Tree supports in the slicer, head offsets in the G-code and filament and process settings for other slicers
+
 ### Added
 
 - **A WebSocket client for the live state** (`p3dp_link::ws`): the opening handshake, masked frames, fragments, ping and close with a limit of size, and the subscribe request and status updates of Moonraker. Only run against streams in memory: the window, the command line and the server do not use it yet, and the SockJS socket of OctoPrint is not read. 5 new tests.
