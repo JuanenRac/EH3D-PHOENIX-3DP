@@ -218,11 +218,15 @@ pub fn grow(
                 if dist(pos[a], pos[b]) <= params.merge_distance_mm {
                     let (wa, wb) = (rad[a] * rad[a], rad[b] * rad[b]);
                     let w = wa + wb;
-                    pos[a] = [
+                    let mean = [
                         (pos[a][0] * wa + pos[b][0] * wb) / w,
                         (pos[a][1] * wa + pos[b][1] * wb) / w,
                     ];
                     rad[a] = w.sqrt().min(params.max_radius_mm);
+                    // the place between the two may be inside the model: then the branch stays where it was
+                    if !blocked(mean, z, rad[a] + params.clearance_mm) {
+                        pos[a] = mean;
+                    }
                     branches[b].end = End::Merged(a);
                     active.remove(m);
                 } else {

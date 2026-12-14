@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Tree supports are sliced** (`support_style = tree`, off by default; `support_tree_angle_deg`, `support_tree_tip_radius_mm`, `support_tree_max_radius_mm`): the columns of a support become branches that lean, join and thicken, drawn as rings cut to the gap from the part, under the interface layers. A branch that would have to stand on the part with `supports = buildplate` is refused. Two branches no longer join at a place inside the model. 2 new tests. No print has been made with it.
+
 ## [0.1.6] - Upload a file and take a camera picture of a Bambu Lab printer from the window
 
 ### Added

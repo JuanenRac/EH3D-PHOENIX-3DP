@@ -30,6 +30,24 @@ pub enum Placement {
     Origin,
 }
 
+/// What the supports are made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SupportStyle {
+    /// Lines on a grid of columns (the default).
+    Grid,
+    /// Branches that lean, join and thicken, drawn as rings; the interface layers stay lines.
+    Tree,
+}
+
+impl SupportStyle {
+    pub fn name(self) -> &'static str {
+        match self {
+            SupportStyle::Grid => "grid",
+            SupportStyle::Tree => "tree",
+        }
+    }
+}
+
 /// The pattern of the sparse infill. The solid skins are always rectilinear lines that turn by a right angle on each layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InfillPattern {
@@ -245,6 +263,14 @@ pub struct SliceConfig {
     pub support_interface_layers: u32,
     /// The distance between the lines of those layers.
     pub support_interface_spacing_mm: f64,
+    /// Grid columns or tree branches under an overhang.
+    pub support_style: SupportStyle,
+    /// How far from the vertical a tree branch may lean, in degrees.
+    pub support_tree_angle_deg: f64,
+    /// The radius of a tree branch where it holds the part.
+    pub support_tree_tip_radius_mm: f64,
+    /// The radius of the thickest tree branch.
+    pub support_tree_max_radius_mm: f64,
     /// The speed of the parts of an outer wall that hang past the layer below, with the fan of a bridge (0 is off).
     pub overhang_speed_mm_s: f64,
     /// The nozzle temperature of the first layer (0 is `nozzle_c`).
@@ -369,6 +395,10 @@ impl Default for SliceConfig {
             max_volumetric_flow_mm3_s: 0.0,
             support_interface_layers: 0,
             support_interface_spacing_mm: 0.8,
+            support_style: SupportStyle::Grid,
+            support_tree_angle_deg: 40.0,
+            support_tree_tip_radius_mm: 0.4,
+            support_tree_max_radius_mm: 3.0,
             overhang_speed_mm_s: 0.0,
             first_layer_nozzle_c: 0.0,
             first_layer_bed_c: 0.0,
@@ -384,7 +414,7 @@ impl Default for SliceConfig {
 }
 
 /// The keys, in the order of the file.
-pub const KEYS: [&str; 86] = [
+pub const KEYS: [&str; 90] = [
     "layer_height_mm",
     "first_layer_height_mm",
     "nozzle_diameter_mm",
@@ -461,6 +491,10 @@ pub const KEYS: [&str; 86] = [
     "max_volumetric_flow_mm3_s",
     "support_interface_layers",
     "support_interface_spacing_mm",
+    "support_style",
+    "support_tree_angle_deg",
+    "support_tree_tip_radius_mm",
+    "support_tree_max_radius_mm",
     "overhang_speed_mm_s",
     "first_layer_nozzle_c",
     "first_layer_bed_c",
@@ -617,6 +651,16 @@ impl SliceConfig {
             "max_volumetric_flow_mm3_s" => self.max_volumetric_flow_mm3_s = f(0.0, 100.0)?,
             "support_interface_layers" => self.support_interface_layers = n(0, 10)? as u32,
             "support_interface_spacing_mm" => self.support_interface_spacing_mm = f(0.2, 5.0)?,
+            "support_style" => {
+                self.support_style = match value.trim().to_ascii_lowercase().as_str() {
+                    "grid" => SupportStyle::Grid,
+                    "tree" => SupportStyle::Tree,
+                    _ => return Err(invalid(format!("{key}: expected grid or tree"))),
+                }
+            }
+            "support_tree_angle_deg" => self.support_tree_angle_deg = f(0.0, 60.0)?,
+            "support_tree_tip_radius_mm" => self.support_tree_tip_radius_mm = f(0.1, 5.0)?,
+            "support_tree_max_radius_mm" => self.support_tree_max_radius_mm = f(0.1, 20.0)?,
             "overhang_speed_mm_s" => self.overhang_speed_mm_s = f(0.0, 1000.0)?,
             "first_layer_nozzle_c" => self.first_layer_nozzle_c = f(0.0, 500.0)?,
             "first_layer_bed_c" => self.first_layer_bed_c = f(0.0, 200.0)?,
@@ -716,6 +760,10 @@ impl SliceConfig {
             "max_volumetric_flow_mm3_s" => self.max_volumetric_flow_mm3_s.to_string(),
             "support_interface_layers" => self.support_interface_layers.to_string(),
             "support_interface_spacing_mm" => self.support_interface_spacing_mm.to_string(),
+            "support_style" => self.support_style.name().to_string(),
+            "support_tree_angle_deg" => self.support_tree_angle_deg.to_string(),
+            "support_tree_tip_radius_mm" => self.support_tree_tip_radius_mm.to_string(),
+            "support_tree_max_radius_mm" => self.support_tree_max_radius_mm.to_string(),
             "overhang_speed_mm_s" => self.overhang_speed_mm_s.to_string(),
             "first_layer_nozzle_c" => self.first_layer_nozzle_c.to_string(),
             "first_layer_bed_c" => self.first_layer_bed_c.to_string(),
@@ -846,6 +894,14 @@ impl SliceConfig {
             return bad(format!(
                 "support_spacing_mm {} is narrower than a line ({})",
                 self.support_spacing_mm, self.line_width_mm
+            ));
+        }
+        if self.support_style == SupportStyle::Tree
+            && self.support_tree_max_radius_mm < self.support_tree_tip_radius_mm
+        {
+            return bad(format!(
+                "support_tree_max_radius_mm {} is under support_tree_tip_radius_mm {}",
+                self.support_tree_max_radius_mm, self.support_tree_tip_radius_mm
             ));
         }
         if self.z_hop_mm > 0.0 && self.z_hop_mm < self.layer_height_mm * 0.5 {
@@ -1170,7 +1226,7 @@ vase_mode = off
         );
         assert!(c.retract_adaptive && !c.vase_mode);
         assert_eq!(SliceConfig::from_text(&c.to_text()).unwrap(), c);
-        assert_eq!(KEYS.len(), 86);
+        assert_eq!(KEYS.len(), 90);
         for k in KEYS {
             assert!(c.value_of(k).is_some(), "{k}");
         }
