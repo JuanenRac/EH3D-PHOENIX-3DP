@@ -8,6 +8,7 @@
 //! bed, the nozzle and the flavour of the G-code); the names of the keys are the ones those programs document for their settings files. Nothing is written back into
 //! another program's own folder, and no file written here has been opened in the other program.
 
+use crate::filament::{FilamentProfile, Material};
 use crate::profile::{PrinterProfile, ProfileError, Technology};
 use p3dp_core::json::Value;
 use p3dp_core::Dialect;
@@ -134,6 +135,130 @@ pub fn export(profile: &PrinterProfile, target: Target) -> Result<String, Profil
     }
 }
 
+/// A JSON profile of the Bambu and Orca family: the head that every such file has, then the settings.
+fn orca(kind: &str, name: &str, settings: Vec<(&str, Value)>) -> String {
+    let text = |t: &str| Value::Str(t.to_string());
+    let mut all = vec![
+        ("type", text(kind)),
+        ("name", text(name)),
+        ("from", text("User")),
+        ("instantiation", text("true")),
+        ("version", text("1.0.0.0")),
+    ];
+    all.extend(settings);
+    let mut out = Value::object(all).to_json();
+    out.push('\n');
+    out
+}
+
+/// A filament of the catalog for another slicer: its material, its temperatures, its fan, its diameter and its density.
+pub fn export_filament(f: &FilamentProfile, target: Target) -> String {
+    let kind = match f.material {
+        Material::Tpu => "FLEX".to_string(),
+        m => m.as_str().to_uppercase(),
+    };
+    let (nozzle, bed) = (mm(f.nozzle_c.best), mm(f.bed_c.best));
+    let (fan_low, fan_high) = (mm(f.fan_percent.lowest), mm(f.fan_percent.highest));
+    match target {
+        Target::PrusaIni => format!(
+            "# filament settings written by PHOENIX-3DP from the catalog; not tried in this program\n# filament: {}\nfilament_type = {kind}\ntemperature = {nozzle}\nfirst_layer_temperature = {nozzle}\nbed_temperature = {bed}\nfirst_layer_bed_temperature = {bed}\nmin_fan_speed = {fan_low}\nmax_fan_speed = {fan_high}\nfilament_diameter = {}\nfilament_density = {}\n",
+            f.name.replace(['\r', '\n'], " "),
+            mm(f.diameter_mm),
+            mm(f.density_g_cm3)
+        ),
+        Target::OrcaJson => {
+            let one = |t: &str| Value::Arr(vec![Value::Str(t.to_string())]);
+            orca(
+                "filament",
+                &f.name,
+                vec![
+                    ("filament_type", one(&kind)),
+                    ("nozzle_temperature", one(&nozzle)),
+                    ("nozzle_temperature_initial_layer", one(&nozzle)),
+                    ("hot_plate_temp", one(&bed)),
+                    ("hot_plate_temp_initial_layer", one(&bed)),
+                    ("fan_min_speed", one(&fan_low)),
+                    ("fan_max_speed", one(&fan_high)),
+                    ("filament_diameter", one(&mm(f.diameter_mm))),
+                    ("filament_density", one(&mm(f.density_g_cm3))),
+                ],
+            )
+        }
+    }
+}
+
+/// The settings of the process that have a plain equal in the other slicers: our key, the key of the Prusa family, the key of the Orca family.
+const PROCESS_KEYS: [(&str, &str, &str); 12] = [
+    ("layer_height_mm", "layer_height", "layer_height"),
+    (
+        "first_layer_height_mm",
+        "first_layer_height",
+        "initial_layer_print_height",
+    ),
+    ("perimeters", "perimeters", "wall_loops"),
+    ("top_layers", "top_solid_layers", "top_shell_layers"),
+    (
+        "bottom_layers",
+        "bottom_solid_layers",
+        "bottom_shell_layers",
+    ),
+    ("infill_percent", "fill_density", "sparse_infill_density"),
+    (
+        "external_perimeter_speed_mm_s",
+        "external_perimeter_speed",
+        "outer_wall_speed",
+    ),
+    (
+        "perimeter_speed_mm_s",
+        "perimeter_speed",
+        "inner_wall_speed",
+    ),
+    ("infill_speed_mm_s", "infill_speed", "sparse_infill_speed"),
+    ("travel_speed_mm_s", "travel_speed", "travel_speed"),
+    (
+        "first_layer_speed_mm_s",
+        "first_layer_speed",
+        "initial_layer_speed",
+    ),
+    ("skirt_loops", "skirts", "skirt_loops"),
+];
+
+/// The settings of a slicing job for another slicer. `value_of` reads our settings by their key; a key it does not have is left out. Only the settings that mean the same there
+/// are written.
+pub fn export_process(
+    name: &str,
+    value_of: &dyn Fn(&str) -> Option<String>,
+    target: Target,
+) -> String {
+    let rows = PROCESS_KEYS.iter().filter_map(|(ours, prusa, orca_key)| {
+        let mut v = value_of(ours)?;
+        if *ours == "infill_percent" {
+            v.push('%');
+        }
+        Some((*prusa, *orca_key, v))
+    });
+    let supports = value_of("supports").is_some_and(|s| s != "off");
+    let support = if supports { "1" } else { "0" };
+    match target {
+        Target::PrusaIni => {
+            let mut s = String::from(
+                "# print settings written by PHOENIX-3DP; not tried in this program\n",
+            );
+            for (key, _, v) in rows {
+                s.push_str(&format!("{key} = {v}\n"));
+            }
+            s.push_str(&format!("support_material = {support}\n"));
+            s
+        }
+        Target::OrcaJson => {
+            let mut settings: Vec<(&str, Value)> =
+                rows.map(|(_, key, v)| (key, Value::Str(v))).collect();
+            settings.push(("enable_support", Value::Str(support.to_string())));
+            orca("process", name, settings)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +339,37 @@ mod tests {
             v.get("name").and_then(Value::as_str),
             Some(p.title().as_str())
         );
+    }
+
+    #[test]
+    fn a_filament_is_written_both_ways() {
+        let c = crate::filament::FilamentCatalog::builtin().unwrap();
+        let f = c.find("generic-petg").unwrap();
+        let ini = export_filament(f, Target::PrusaIni);
+        assert!(ini.contains("\nfilament_type = PETG\n"), "{ini}");
+        assert!(ini.contains(&format!("\ntemperature = {}\n", mm(f.nozzle_c.best))));
+        let v = json::parse(&export_filament(f, Target::OrcaJson)).unwrap();
+        assert_eq!(v.get("type").and_then(Value::as_str), Some("filament"));
+        let kind = v.get("filament_type").and_then(Value::as_array).unwrap();
+        assert_eq!(kind[0].as_str(), Some("PETG"));
+    }
+
+    #[test]
+    fn the_settings_of_a_job_are_written_under_the_names_of_each_slicer() {
+        let value_of = |k: &str| match k {
+            "layer_height_mm" => Some("0.2".to_string()),
+            "infill_percent" => Some("15".to_string()),
+            "supports" => Some("buildplate".to_string()),
+            _ => None,
+        };
+        let ini = export_process("mine", &value_of, Target::PrusaIni);
+        assert!(ini.contains("\nfill_density = 15%\n"), "{ini}");
+        assert!(ini.ends_with("\nsupport_material = 1\n"), "{ini}");
+        assert!(!ini.contains("perimeters"));
+        let v = json::parse(&export_process("mine", &value_of, Target::OrcaJson)).unwrap();
+        assert_eq!(v.get("type").and_then(Value::as_str), Some("process"));
+        assert_eq!(v.get("layer_height").and_then(Value::as_str), Some("0.2"));
+        assert_eq!(v.get("enable_support").and_then(Value::as_str), Some("1"));
     }
 
     #[test]

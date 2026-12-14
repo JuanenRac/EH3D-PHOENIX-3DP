@@ -17,6 +17,7 @@ use crate::support::support_paths;
 use p3dp_core::machine::Zone;
 use p3dp_core::{Dialect, Mesh, TempLimits};
 use p3dp_profiles::profile::{PrinterProfile, Technology};
+use p3dp_profiles::toolset::Toolset;
 
 /// The printer the slice is for.
 #[derive(Debug, Clone, PartialEq)]
@@ -145,6 +146,9 @@ pub struct Plan {
     pub first_tool: Option<u8>,
     /// The changes of tool, in the order of the layers (none when the print has one material).
     pub tool_changes: Vec<ToolChange>,
+    /// Where each head of a toolchanger is from the first, for the G-code to move the carriage so the nozzle that prints is on the line. `None` (the default) writes the
+    /// places of the plan as they are: it is what a feeder needs, and a toolchanger whose firmware already has the offsets.
+    pub head_offsets: Option<Toolset>,
 }
 
 /// The heights of the layers: the first, then the height asked for, the last one whatever is left.
@@ -412,6 +416,7 @@ pub fn plan(mesh: &Mesh, machine: &Machine, config: &SliceConfig) -> Result<Plan
         layer_scales: Vec::new(),
         first_tool: None,
         tool_changes: Vec::new(),
+        head_offsets: None,
     };
     plan.layer_scales = plan.compute_layer_scales();
     Ok(plan)

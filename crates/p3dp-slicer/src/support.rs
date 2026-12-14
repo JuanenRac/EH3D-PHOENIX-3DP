@@ -5,15 +5,17 @@
 // =============================================================================
 //! Simple supports. The part is sampled on a square grid of columns; a column whose material starts over empty space and has no lower material inside the cone that the overhang
 //! angle allows gets lines of support under it, down to the bed or to the part below, with a gap of a few layers at the top and a clearance from the walls at the sides. The lines
-//! of a layer run along x on the even layers and along y on the odd ones, so they make a mesh. It is a first, plain support: no interface layers, no tree, no painting.
+//! of a layer run along x on the even layers and along y on the odd ones, so they make a mesh. The top layers of a support may be laid close (interface), and with
+//! `support_style = tree` the columns under them are the branches of [`crate::tree`], drawn as rings. There is no painting of supports, and no print has been made.
 //!
 //! Nothing is cut down to make it work: an overhang that would have to stand on the part while the supports are limited to the bed is an error, and so is a decision that would take
 //! more samples than the limit.
 
-use crate::config::{SliceConfig, Supports};
+use crate::config::{SliceConfig, SupportStyle, Supports};
 use crate::error::SliceError;
 use crate::geom::{inside, Loop, P};
 use crate::plan::{Kind, Path};
+use crate::tree::{self, End, Overhang, TreeParams};
 use std::collections::BTreeSet;
 
 /// The distance from a point to the nearest edge of a set of closed loops (infinite when there are none).
@@ -122,6 +124,7 @@ pub(crate) fn support_paths(
             }
         }
     }
+    let mut bodies: Vec<BTreeSet<(i64, i64)>> = Vec::with_capacity(n);
     for (k, set) in cells.iter().enumerate() {
         // a cell with nothing of its column some layers above is near the top: it is an interface cell
         let near_top = |c: &(i64, i64)| {
@@ -129,10 +132,111 @@ pub(crate) fn support_paths(
                 .any(|up| !cells.get(k + up).is_some_and(|above| above.contains(c)))
         };
         let (floor, body) = set.iter().copied().partition::<BTreeSet<_>, _>(near_top);
-        out[k] = rows(&body, k, &outlines[k], pitch, cfg);
+        if cfg.support_style == SupportStyle::Grid {
+            out[k] = rows(&body, k, &outlines[k], pitch, cfg);
+        }
         out[k].extend(interface_rows(&floor, k, &outlines[k], pitch, cfg));
+        bodies.push(body);
+    }
+    if cfg.support_style == SupportStyle::Tree {
+        tree_rings(&bodies, outlines, heights, pitch, cfg, &mut out)?;
     }
     Ok(out)
+}
+
+/// The corners of the ring that draws a circle of a branch.
+const RING_CORNERS: u32 = 16;
+
+/// The tree supports: a branch grows from the top of every column of the body and is drawn on each layer as a ring, cut where it would touch the part.
+fn tree_rings(
+    bodies: &[BTreeSet<(i64, i64)>],
+    outlines: &[Vec<Loop>],
+    heights: &[f64],
+    pitch: f64,
+    cfg: &SliceConfig,
+    out: &mut [Vec<Path>],
+) -> Result<(), SliceError> {
+    // the branches grow by layer number; the thinnest layer keeps the lean under its angle with adaptive layers
+    let layer = heights.iter().copied().fold(f64::INFINITY, f64::min);
+    let params = TreeParams {
+        layer_mm: layer,
+        branch_angle_deg: cfg.support_tree_angle_deg,
+        tip_radius_mm: cfg.support_tree_tip_radius_mm,
+        max_radius_mm: cfg.support_tree_max_radius_mm,
+        clearance_mm: cfg.support_xy_gap_mm,
+        ..TreeParams::default()
+    };
+    let mut tips = Vec::new();
+    for (k, set) in bodies.iter().enumerate() {
+        for c in set {
+            if !bodies.get(k + 1).is_some_and(|above| above.contains(c)) {
+                tips.push(Overhang {
+                    x: c.0 as f64 * pitch,
+                    y: c.1 as f64 * pitch,
+                    z: (k as f64 + 1.5) * layer,
+                });
+            }
+        }
+    }
+    let touches = |p: P, k: usize| {
+        outlines
+            .get(k)
+            .is_some_and(|o| inside(p, o) || distance_to_loops(p, o) < cfg.support_xy_gap_mm)
+    };
+    // the middle of a branch has to stay clear; its ring is cut to the gap when it is drawn
+    let blocked = |p: P, z: f64, _: f64| touches(p, (z / layer).round() as usize);
+    let branches = tree::grow(&tips, &params, &blocked)
+        .map_err(|e| SliceError::TreeSupports(e.to_string()))?;
+    for b in &branches {
+        if b.end == End::OnModel && cfg.supports == Supports::BuildPlate {
+            return Err(SliceError::UnsupportedOverhang {
+                layer: b.nodes.first().map_or(0, |n| n.layer),
+            });
+        }
+        for node in &b.nodes {
+            let k = node.layer;
+            if k < out.len() {
+                out[k].extend(ring(node.p, node.radius, &|p| !touches(p, k), cfg));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The ring of one circle: closed when all of it is clear of the part, otherwise the runs of it that are.
+fn ring(centre: P, radius: f64, clear: &dyn Fn(P) -> bool, cfg: &SliceConfig) -> Vec<Path> {
+    let half = cfg.line_width_mm / 2.0;
+    let r = (radius - half).max(half);
+    let corners: Vec<P> = (0..RING_CORNERS)
+        .map(|i| {
+            let a = std::f64::consts::TAU * f64::from(i) / f64::from(RING_CORNERS);
+            [centre[0] + r * a.cos(), centre[1] + r * a.sin()]
+        })
+        .collect();
+    let path = |points: Vec<P>, closed: bool| Path {
+        kind: Kind::Support,
+        points,
+        closed,
+        width_mm: cfg.line_width_mm,
+    };
+    let Some(cut) = corners.iter().position(|p| !clear(*p)) else {
+        return vec![path(corners, true)];
+    };
+    let mut paths = Vec::new();
+    let mut run: Vec<P> = Vec::new();
+    // once round from a corner that touches, so no run is split in two by the start
+    for i in 1..=corners.len() {
+        let p = corners[(cut + i) % corners.len()];
+        if clear(p) {
+            run.push(p);
+        } else {
+            if run.len() > 1 {
+                paths.push(path(std::mem::take(&mut run), false));
+            }
+            run.clear();
+        }
+    }
+    paths
 }
 
 /// The lines of one layer: runs of neighbouring cells along x (even layers) or y (odd ones), cut where the line would touch the part.
@@ -403,6 +507,51 @@ mod tests {
         };
         let s = support_paths(&layers, &heights, &anywhere).unwrap();
         assert!(!s[4].is_empty() && !s[5].is_empty() && s[3].is_empty());
+    }
+
+    #[test]
+    fn tree_supports_are_rings_clear_of_the_part_with_the_same_gap_at_the_top() {
+        let layers = tee();
+        let heights = vec![0.2; layers.len()];
+        let c = SliceConfig {
+            support_spacing_mm: 3.0,
+            support_style: SupportStyle::Tree,
+            ..cfg(Supports::BuildPlate)
+        };
+        let s = support_paths(&layers, &heights, &c).unwrap();
+        assert!(s[4..].iter().all(|l| l.is_empty()));
+        for (k, paths) in s.iter().enumerate().take(4) {
+            assert!(!paths.is_empty(), "layer {k}");
+            for q in paths.iter().flat_map(|p| p.points.iter()) {
+                assert!(
+                    !inside(*q, &layers[k])
+                        && distance_to_loops(*q, &layers[k]) >= c.support_xy_gap_mm - 1e-9,
+                    "{q:?}"
+                );
+            }
+        }
+        // the branches join on the way down, so the bed has fewer rings than the top of the supports
+        assert!(s[0].len() <= s[3].len(), "{} {}", s[0].len(), s[3].len());
+        // with interface layers the floor stays as lines and the trees stand under it
+        let floor = SliceConfig {
+            support_interface_layers: 2,
+            ..c
+        };
+        let f = support_paths(&layers, &heights, &floor).unwrap();
+        assert!(f[3].iter().all(|p| p.points.len() == 2 && !p.closed));
+        assert!(f[0].iter().any(|p| p.points.len() > 2));
+    }
+
+    #[test]
+    fn a_ring_beside_the_part_is_cut_open() {
+        let c = cfg(Supports::Everywhere);
+        let whole = ring([0.0, 0.0], 2.0, &|_| true, &c);
+        assert_eq!(whole.len(), 1);
+        assert!(whole[0].closed);
+        let half = ring([0.0, 0.0], 2.0, &|p| p[0] < 0.1, &c);
+        assert_eq!(half.len(), 1);
+        assert!(!half[0].closed && half[0].points.iter().all(|p| p[0] < 0.1));
+        assert!(ring([0.0, 0.0], 2.0, &|_| false, &c).is_empty());
     }
 
     #[test]

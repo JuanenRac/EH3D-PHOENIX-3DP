@@ -51,6 +51,8 @@ pub enum SliceError {
     UnsupportedOverhang { layer: usize },
     /// The decision on the supports would take more samples than the limit.
     TooManySupportSamples { samples: u64, max: u64 },
+    /// The branches of the tree supports were not grown (a limit of their work).
+    TreeSupports(String),
     /// A vase is one outline on every layer above its base.
     VaseNeedsOneOutline { layer: usize, outlines: usize },
     /// The head would be lifted past the height of the printer.
@@ -64,7 +66,9 @@ pub enum SliceError {
 impl fmt::Display for SliceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SliceError::Config(s) | SliceError::Machine(s) => f.write_str(s),
+            SliceError::Config(s) | SliceError::Machine(s) | SliceError::TreeSupports(s) => {
+                f.write_str(s)
+            }
             SliceError::Temp(t) => write!(f, "{t}"),
             SliceError::EmptyMesh => f.write_str("the model has no triangles"),
             SliceError::OpenMesh { open_edges } => write!(

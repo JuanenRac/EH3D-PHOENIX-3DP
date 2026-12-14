@@ -12,6 +12,7 @@ use crate::plan::{Kind, Layer, Path, Plan};
 use crate::timing::{self, Block};
 use p3dp_core::Dialect;
 use p3dp_gcode::{BlockJob, JobParams, Place, Writer};
+use p3dp_profiles::toolset::Offset;
 
 /// What the head does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -447,6 +448,17 @@ impl Plan {
                 w.select_tool(tool)?;
             }
         }
+        // with head offsets the carriage goes to the place less the offset of the head that prints; the writer refuses a move out of the volume, nothing is cut
+        let offset_of = |tool: u8| match &self.head_offsets {
+            None => Ok(Offset::default()),
+            Some(s) => s
+                .offset(tool)
+                .ok_or_else(|| SliceError::Config(format!("the head offsets have no tool {tool}"))),
+        };
+        let mut off = offset_of(self.first_tool.unwrap_or(0))?;
+        if self.head_offsets.is_some() {
+            w.comment("head offsets applied by the slicer: the firmware must have none")?;
+        }
         let area_filament = c.filament_area_mm2();
         let mut carry = 0.0f64;
         let mut at: P = [0.0, 0.0];
@@ -503,6 +515,24 @@ impl Plan {
                 ))?;
                 // the new tool is brought to its temperature, and waited for, before the purge
                 w.change_tool(e.tool, e.nozzle_c)?;
+                if self.head_offsets.is_some() {
+                    off = offset_of(e.tool)?;
+                    // the new head is not where the old one was: the height first, then back over the place the plan is at
+                    w.linear_move(
+                        None,
+                        None,
+                        Some(coord(l.z_mm - off.z)),
+                        None,
+                        Some(c.z_speed_mm_s * 60.0),
+                    )?;
+                    w.linear_move(
+                        Some(coord(at[0] - off.x)),
+                        Some(coord(at[1] - off.y)),
+                        None,
+                        None,
+                        Some(c.travel_speed_mm_s * 60.0),
+                    )?;
+                }
             }
             let layer_fan = self.fan_for_layer(l.index);
             if (layer_fan - fan_now).abs() > 1e-9 {
@@ -531,22 +561,22 @@ impl Plan {
                         w.linear_move(
                             None,
                             None,
-                            Some(coord(z)),
+                            Some(coord(z - off.z)),
                             None,
                             Some(c.z_speed_mm_s * 60.0),
                         )?;
                         last_z = z;
                     }
                     Move::Travel(p) => w.linear_move(
-                        Some(coord(p[0])),
-                        Some(coord(p[1])),
+                        Some(coord(p[0] - off.x)),
+                        Some(coord(p[1] - off.y)),
                         None,
                         None,
                         Some(c.travel_speed_mm_s * 60.0),
                     )?,
                     Move::Wipe { to, mm } => w.linear_move(
-                        Some(coord(to[0])),
-                        Some(coord(to[1])),
+                        Some(coord(to[0] - off.x)),
+                        Some(coord(to[1] - off.y)),
                         None,
                         Some(-mm),
                         Some(c.external_perimeter_speed_mm_s * 60.0),
@@ -578,8 +608,8 @@ impl Plan {
                         let written = (exact * 1000.0).round() / 1000.0;
                         carry = exact - written;
                         w.linear_move(
-                            Some(coord(to[0])),
-                            Some(coord(to[1])),
+                            Some(coord(to[0] - off.x)),
+                            Some(coord(to[1] - off.y)),
                             None,
                             Some(written),
                             Some(self.line_speed_mm_s(l.index, kind, width_mm, l.height_mm) * 60.0),
@@ -595,8 +625,8 @@ impl Plan {
             }
         }
         if c.end_lift_mm > 0.0 {
-            let z = (last_z + c.end_lift_mm).min(m.volume_mm[2]);
-            if z > last_z {
+            let z = (last_z + c.end_lift_mm - off.z).min(m.volume_mm[2]);
+            if z > last_z - off.z {
                 w.linear_move(
                     None,
                     None,
