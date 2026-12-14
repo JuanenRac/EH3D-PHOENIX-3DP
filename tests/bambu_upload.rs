@@ -7,9 +7,14 @@
 //! printer listens on 127.0.0.1 (the MQTT line, the FTP over TLS with its data connections, and the camera) with a certificate it makes for itself, and the command line talks to
 //! it. No printer and no other computer is reached.
 
-use eh3d_phoenix_3dp::bambu_direct::{keep_code, with_line};
+use eh3d_phoenix_3dp::bambu_direct::{keep_code, network_connectors, with_line, DirectConfig};
 use eh3d_phoenix_3dp::bambu_directcli::{self, Deps};
+use eh3d_phoenix_3dp::bambu_files::{start_picture, start_upload, Job, Progress};
+use eh3d_phoenix_3dp::config::AppConfig;
+use eh3d_phoenix_3dp::i18n::Lang;
 use eh3d_serverclient::keychain::{MemoryVault, Vault};
+use p3dp_core::{Limits, Secret};
+use p3dp_formats::gcode3mf;
 use p3dp_link::mqtt;
 use p3dp_link::pin::Fingerprint;
 use p3dp_link::tls::sim::{Machine, SimPrinter};
@@ -776,4 +781,73 @@ fn a_camera_that_hangs_up_or_sends_nonsense_is_an_error_and_no_file_is_made() {
         assert!(started.elapsed() < Duration::from_secs(8), "{mode:?}");
         clean(&dir);
     }
+}
+
+fn link_of(text: &str) -> DirectConfig {
+    AppConfig::from_text(text).unwrap().bambu
+}
+
+fn finished<T: Send + 'static>(job: Job<T>) -> T {
+    let started = Instant::now();
+    loop {
+        match job.poll() {
+            Progress::Done(done) => return done,
+            Progress::Running => thread::sleep(Duration::from_millis(10)),
+            Progress::Lost => panic!("the job ended with nothing"),
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "no end");
+    }
+}
+
+#[test]
+fn the_window_uploads_a_package_and_knows_its_plates_and_takes_a_picture() {
+    let printer = Printer::start();
+    let data = gcode3mf::write(&gcode3mf::Plate {
+        gcode: "G28\n",
+        title: "cube",
+        printer_id: "bambu-lab-a1",
+        nozzle_mm: 0.4,
+        predicted_seconds: 60,
+        weight_g: 1.0,
+        filament_m: 0.3,
+        filament_type: "PLA",
+        picture: &[],
+        picture_small: &[],
+    })
+    .unwrap();
+    let (path, _) = setup(&printer, "window", "cube.gcode.3mf", &data, "");
+    let code = || Some(Secret::new(CODE));
+    let upload = |config: DirectConfig| {
+        let connectors = network_connectors(config.timeout_s);
+        finished(start_upload(
+            config,
+            path.display().to_string(),
+            code(),
+            connectors,
+            Limits::default(),
+            Lang::En,
+        ))
+    };
+    // the switch of the upload is off: the same gate as the command line, and nothing is opened
+    let why = upload(link_of(&printer.settings(""))).unwrap_err();
+    assert!(
+        why.contains("bambu_allow_upload") && !why.starts_with("error:"),
+        "{why}"
+    );
+    assert!(printer.untouched(), "{:?}", printer.log());
+    let done = upload(link_of(&printer.settings("bambu_allow_upload = on\n"))).unwrap();
+    assert_eq!(done.name, "cube.gcode.3mf");
+    assert_eq!(done.plates, Some(vec![1]));
+    assert!(
+        done.told.contains("Uploaded cube.gcode.3mf"),
+        "{}",
+        done.told
+    );
+    assert!(printer.log().stored[0].1 == data, "the file is not whole");
+    let config = link_of(&printer.settings(""));
+    let connectors = network_connectors(config.timeout_s);
+    let picture = finished(start_picture(config, code(), connectors, Lang::En)).unwrap();
+    assert_eq!(picture, jpeg(2000));
+    assert!(printer.log().orders.is_empty());
+    clean(path.parent().unwrap());
 }

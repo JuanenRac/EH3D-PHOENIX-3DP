@@ -34,36 +34,46 @@ pub const USAGE: &str = "phoenix-3dp bambu-direct status|fingerprint|set-code|fo
   phoenix-3dp bambu-direct upload FILE.3mf|FILE.gcode --config FILE [--yes]
   phoenix-3dp bambu-direct camera PICTURE.jpg [COUNT] --config FILE";
 
-/// Uploads a file of this computer to the storage of the printer: with its switch on, with `--yes`, with a pinned certificate, a file under the limit that is what its name says, and a
-/// printer that is not printing.
-fn upload_file(
+/// A file that was written to the printer: its name there, what to tell the person and the bytes that were sent.
+pub(crate) struct Sent {
+    pub name: String,
+    pub told: String,
+    pub data: Vec<u8>,
+}
+
+/// Uploads a file of this computer to the storage of the printer: with its switch on, with `--yes` (the window asks its own question), with a pinned certificate, a file under the
+/// limit that is what its name says, and a printer that is not printing. The command line and the window go through this same gate.
+pub(crate) fn upload_file(
     bambu: &DirectConfig,
     path: &str,
     yes: bool,
     code: Option<Secret>,
     connectors: &Connectors,
     lang: Lang,
-) -> Outcome {
+) -> Result<Sent, Outcome> {
     let name = Path::new(path)
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_string();
     if !bambu.switches.allows(Group::Upload) {
-        return failed(1, refusal_text(&Refusal::SwitchedOff(Group::Upload), lang));
+        return Err(failed(
+            1,
+            refusal_text(&Refusal::SwitchedOff(Group::Upload), lang),
+        ));
     }
     if !yes {
-        return failed(2, fill(D::NeedsYesUpload.tr(lang), &[&name]));
+        return Err(failed(2, fill(D::NeedsYesUpload.tr(lang), &[&name])));
     }
     let limits = bambu.upload_limits();
     // what is wrong with the file is found before the network and before the whole file is read
     let meta = match std::fs::metadata(path) {
         Ok(m) if m.is_file() => m,
-        Ok(_) => return failed(1, upload_refusal_text(&Refusal::BadFile, lang)),
-        Err(e) => return failed(1, format!("{path}: {e}")),
+        Ok(_) => return Err(failed(1, upload_refusal_text(&Refusal::BadFile, lang))),
+        Err(e) => return Err(failed(1, format!("{path}: {e}"))),
     };
     if meta.len() > limits.max_bytes {
-        return failed(
+        return Err(failed(
             1,
             upload_refusal_text(
                 &Refusal::TooBig {
@@ -71,13 +81,13 @@ fn upload_file(
                 },
                 lang,
             ),
-        );
+        ));
     }
     let mut data = Vec::new();
     let read =
         std::fs::File::open(path).and_then(|f| f.take(limits.max_bytes + 1).read_to_end(&mut data));
     if let Err(e) = read {
-        return failed(1, format!("{path}: {e}"));
+        return Err(failed(1, format!("{path}: {e}")));
     }
     let head = &data[..data.len().min(4)];
     // the same gate as the window uses, first with an idle state to look at the file alone, so that a file that is wrong opens no connection
@@ -91,21 +101,21 @@ fn upload_file(
         &bambu.limits,
         &idle,
     ) {
-        return failed(1, upload_refusal_text(&r, lang));
+        return Err(failed(1, upload_refusal_text(&r, lang)));
     }
     let target = match bambu.upload_target(code) {
         Ok(t) => t,
-        Err(p) => return failed(1, p.text(lang)),
+        Err(p) => return Err(failed(1, p.text(lang))),
     };
     let mut session_target = match bambu.target(Some(target.password.clone())) {
         Ok(t) => t,
-        Err(p) => return failed(1, p.text(lang)),
+        Err(p) => return Err(failed(1, p.text(lang))),
     };
     // the certificate is the pinned one for both connections
     session_target.trust = Trust::Pinned(target.fingerprint);
     let mut session = match BambuSession::open(&mut *connectors(), &session_target) {
         Ok(s) => s,
-        Err(e) => return failed(1, Problem::from_open(&e).text(lang)),
+        Err(e) => return Err(failed(1, Problem::from_open(&e).text(lang))),
     };
     let patience = Duration::from_secs(bambu.timeout_s);
     let state_known = session.wait_for_state(patience).is_ok();
@@ -123,23 +133,24 @@ fn upload_file(
     };
     session.close();
     if let Err(r) = verdict {
-        return failed(1, upload_refusal_text(&r, lang));
+        return Err(failed(1, upload_refusal_text(&r, lang)));
     }
     match bambu_ftps::upload(&mut *connectors(), &target, &name, &data, &limits) {
-        Ok(report) => done(format!(
-            "{}\n",
-            fill(
+        Ok(report) => Ok(Sent {
+            told: fill(
                 D::UploadDone.tr(lang),
-                &[&report.name, &report.bytes.to_string()]
-            )
-        )),
-        Err(e) => failed(
+                &[&report.name, &report.bytes.to_string()],
+            ),
+            name: report.name,
+            data,
+        }),
+        Err(e) => Err(failed(
             1,
             fill(
                 D::UploadFailed.tr(lang),
                 &[bambu_ftps::error_code(&e), &e.to_string()],
             ),
-        ),
+        )),
     }
 }
 
@@ -432,7 +443,10 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
         let code = stored_code(vault, &bambu.serial)
             .or_else(|| deps.env_code.as_deref().map(|c| Secret::new(c.trim())));
         return if verb == "upload" {
-            upload_file(&bambu, &words[1], yes, code, &connectors, lang)
+            match upload_file(&bambu, &words[1], yes, code, &connectors, lang) {
+                Ok(sent) => done(format!("{}\n", sent.told)),
+                Err(outcome) => outcome,
+            }
         } else {
             take_pictures(&bambu, &words[1..], code, &connectors, lang)
         };

@@ -256,6 +256,19 @@
           }
         },
         {
+          "name": "bambu_files.rs",
+          "desc": {
+            "en": "the upload and the camera of the direct link for the window, each in its own thread",
+            "es": "la subida y la cámara del enlace directo para la ventana, cada una en su hilo",
+            "de": "Hochladen und Kamera der direkten Verbindung für das Fenster, jeweils in eigenem Thread",
+            "fr": "l'envoi et la caméra de la liaison directe pour la fenêtre, chacun dans son fil",
+            "it": "il caricamento e la telecamera del collegamento diretto per la finestra, ciascuno nel suo thread",
+            "ja": "ウィンドウ用の直接接続のファイル送信とカメラ（それぞれ別スレッド）",
+            "zh": "供窗口使用的直接连接上传与摄像头，各自在独立线程中运行",
+            "pt": "o envio e a câmara da ligação direta para a janela, cada um na sua linha de execução"
+          }
+        },
+        {
           "name": "ribbon.rs",
           "desc": {
             "en": "what the ribbon of the window holds",

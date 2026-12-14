@@ -155,20 +155,35 @@ pub struct PlateGcode {
     pub checksum: Checksum,
 }
 
+/// The number of the plate whose G-code an entry is (`Metadata/plate_N.gcode`).
+fn plate_of(name: &str) -> Option<u32> {
+    name.strip_prefix("Metadata/plate_")?
+        .strip_suffix(".gcode")?
+        .parse()
+        .ok()
+}
+
+/// The numbers of the plates of a package that carry G-code, in order and once each. Only the directory of the package is read: nothing is inflated.
+pub fn plate_numbers(bytes: &[u8], limits: &Limits) -> Result<Vec<u32>, FormatError> {
+    let archive = Archive::open(bytes, limits)?;
+    let mut numbers: Vec<u32> = archive
+        .entries
+        .iter()
+        .filter_map(|e| plate_of(&e.name))
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    Ok(numbers)
+}
+
 /// The G-code of the first plate of a package (`Metadata/plate_N.gcode` with the lowest number); `None` when the package carries none.
 pub fn read_gcode(bytes: &[u8], limits: &Limits) -> Result<Option<PlateGcode>, FormatError> {
     let archive = Archive::open(bytes, limits)?;
-    let number = |name: &str| -> Option<u32> {
-        name.strip_prefix("Metadata/plate_")?
-            .strip_suffix(".gcode")?
-            .parse()
-            .ok()
-    };
     let Some(entry) = archive
         .entries
         .iter()
-        .filter(|e| number(&e.name).is_some())
-        .min_by_key(|e| number(&e.name))
+        .filter(|e| plate_of(&e.name).is_some())
+        .min_by_key(|e| plate_of(&e.name))
     else {
         return Ok(None);
     };
@@ -241,6 +256,27 @@ mod tests {
 
     fn png() -> Vec<u8> {
         crate::png_write::encode_rgba(2, 2, &[255; 16]).unwrap()
+    }
+
+    #[test]
+    fn the_plates_with_gcode_are_listed_in_order_and_once() {
+        let mut z = Writer::new();
+        for name in [
+            "Metadata/plate_12.gcode",
+            "Metadata/plate_2.gcode",
+            "Metadata/plate_2.gcode.md5",
+            "Metadata/plate_3.png",
+            "Metadata/plate_x.gcode",
+            "other/plate_4.gcode",
+        ] {
+            z.add(name, b"G28\n").unwrap();
+        }
+        let limits = Limits::default();
+        assert_eq!(plate_numbers(&z.finish(), &limits).unwrap(), [2, 12]);
+        let mut empty = Writer::new();
+        empty.add("3D/3dmodel.model", b"<model/>").unwrap();
+        assert!(plate_numbers(&empty.finish(), &limits).unwrap().is_empty());
+        assert!(plate_numbers(b"PK not a package", &limits).is_err());
     }
 
     #[test]

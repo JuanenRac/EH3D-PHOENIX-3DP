@@ -46,7 +46,7 @@ path = "tools/workspace_pictures.rs"
 [features]
 default = []
 # the window (egui): `cargo run --release --features gui`
-gui = ["dep:eframe", "dep:png", "eh3d-view/gui", "eh3d-dock/gui", "eh3d-attachpanel/gui"]
+gui = ["dep:eframe", "dep:png", "dep:zune-jpeg", "eh3d-view/gui", "eh3d-dock/gui", "eh3d-attachpanel/gui"]
 
 [dependencies]
 p3dp-core = { path = "crates/p3dp-core" }
@@ -88,6 +88,9 @@ eframe = { version = "0.37.0", default-features = false, features = ["glow", "de
 # the icon of the window: the picture of the program is decoded for the title bar and the task bar
 png = { version = "0.17", optional = true }
 
+# the pictures of the camera of a printer are JPEG: the window decodes them to draw them (MIT/Apache-2.0/Zlib)
+zune-jpeg = { version = "0.5", optional = true }
+
 # the window of Linux needs a windowing system chosen at build time (X11 and Wayland); Windows and macOS have their own
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"], optional = true }
@@ -97,6 +100,8 @@ eframe = { version = "0.37.0", default-features = false, features = ["glow", "de
 eh3d-container = { version = ">=0.0.1", path = "../EH3D-COMMON/crates/container" }
 # the test of the direct link runs a simulated printer over TLS on a socket of this computer, with a certificate it makes for itself (MIT/Apache-2.0)
 rcgen = "=0.13.2"
+# the test of the pictures of the camera makes a small JPEG (MIT/Apache-2.0 and IJG)
+jpeg-encoder = "0.6"
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 
 # the icon and the version information of the Windows executable (build.rs; nothing on other systems)
