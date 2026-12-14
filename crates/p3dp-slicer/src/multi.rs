@@ -676,6 +676,45 @@ mod tests {
     }
 
     #[test]
+    fn the_gcode_moves_the_second_head_by_its_offset() {
+        use p3dp_profiles::toolset::Toolset;
+        let mut p = base();
+        let n = p.layers.len();
+        apply(&mut p, &job(vec![(n / 2, 1)]), Some(&a1())).unwrap();
+        let plain = p.gcode("test").unwrap();
+        p.head_offsets = Some(Toolset::parse("tool_1 = 5, -2, 0.5", 2, 40.0).unwrap());
+        let moved = p.gcode("test").unwrap();
+        // the extruding moves after the change, as (x, y)
+        let after = |g: &str| -> Vec<(f64, f64)> {
+            g.lines()
+                .skip_while(|l| *l != "T1")
+                .filter(|l| l.starts_with("G1 ") && l.contains(" E") && l.contains('X'))
+                .map(|l| {
+                    let word = |c: char| {
+                        l.split(' ')
+                            .find_map(|w| w.strip_prefix(c))
+                            .and_then(|v| v.parse::<f64>().ok())
+                            .unwrap()
+                    };
+                    (word('X'), word('Y'))
+                })
+                .collect()
+        };
+        let (a, b) = (after(&plain), after(&moved));
+        assert!(!a.is_empty());
+        assert_eq!(a.len(), b.len());
+        for (x, y) in a.iter().zip(&b) {
+            assert!(
+                (x.0 - y.0 - 5.0).abs() < 2e-3 && (x.1 - y.1 + 2.0).abs() < 2e-3,
+                "{x:?} {y:?}"
+            );
+        }
+        // a tool without a place among the offsets is refused
+        p.head_offsets = Some(Toolset::new(1).unwrap());
+        assert!(p.gcode("test").is_err());
+    }
+
+    #[test]
     fn the_gcode_changes_the_tool_with_its_temperature_before_the_purge() {
         let mut p = base();
         let n = p.layers.len();
