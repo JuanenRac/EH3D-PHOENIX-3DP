@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.1.6] - Upload a file and take a camera picture of a Bambu Lab printer from the window
+
 ### Added
 - **Window, direct link to a Bambu Lab printer:** a section to upload a `.3mf` or `.gcode` file of this computer, through the same gate as `bambu-direct upload` (off until `bambu_allow_upload` is switched on, a question each time, the pinned certificate, the limits and a printer that is not printing), in a thread of its own. After a `.3mf` is sent its plates with G-code are read and offered to start it; a package with none is said so and is not offered to start. A camera section takes one picture when asked and draws it, and stays disabled until the address, the serial number, the pinned certificate and the access code are there. Tried only against a simulated printer, never a real one, and the window has not been looked at on a screen.
 - **Tests:** 5 new (the plates of a package, the window's upload and picture against the simulated printer, the decoding of a picture and its refusals); the READMEs and `docs/STATUS.md` state 1609 tests and the tree has `src/bambu_files.rs`.
