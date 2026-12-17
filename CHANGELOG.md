@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.1.8] - Slicing with several materials, collisions by shape, projects for other slicers and the Device tab pushed to over a WebSocket and a ticket
+
 ### Changed
 
 - **The documents follow the window**: the register of requirements (P3DP-242 to P3DP-244), the status page, the page of what is not yet done and the eight README files (1664 tests, the key `collision_settings`) say that the Device tab is pushed to over a WebSocket and a ticket and that the window tells the changes of tool and checks the print order, and what is still not done (a stream to a real network, TLS); the code of the changes of tool in the preview is formatted.
