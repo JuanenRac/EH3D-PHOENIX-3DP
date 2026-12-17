@@ -9,11 +9,13 @@
 use crate::config::AppConfig;
 use crate::held::{self, Note};
 use crate::i18n::{fill, Lang, Msg};
+use crate::multi_job::{self, MultiSpec, ToolInfo};
 use crate::package::{self, Facts};
 use crate::report;
 use crate::shade::{self, BedDrawing, LineKind};
 use p3dp_core::Mesh;
-use p3dp_profiles::filament::{FilamentProfile, Nozzle};
+use p3dp_profiles::filament::{FilamentCatalog, FilamentProfile, Nozzle};
+use p3dp_profiles::toolset::DEFAULT_MAX_OFFSET_MM;
 use p3dp_profiles::PrinterProfile;
 use p3dp_slicer::report::{progress, Progress};
 use p3dp_slicer::{Kind, LayerSummary, Machine, Plan, SliceConfig, UserGcode};
@@ -144,6 +146,12 @@ pub struct PreviewState {
     pub peek_wall_alpha: f32,
     /// The density of the plastic of the last slice, for the weight in the report.
     pub density_g_cm3: f64,
+    /// The several materials asked for the next slice (nothing asked: one material, from the filament that is chosen).
+    pub multi: MultiSpec,
+    /// The farthest a head of a toolchanger may be from the first, in millimetres (from the settings of the program).
+    pub offset_limit_mm: f64,
+    /// The tools of the last slice with several materials, for the package; empty for one material.
+    pub tools: Vec<ToolInfo>,
     /// What every layer of the plan comes to, worked out once when the plan is made.
     summaries: Vec<LayerSummary>,
     /// Where the print stands after each layer, worked out with the summaries.
@@ -173,6 +181,9 @@ impl Default for PreviewState {
             grid_mm: 10.0,
             peek_wall_alpha: crate::config::PEEK_WALL_ALPHA_DEFAULT,
             density_g_cm3: report::DEFAULT_DENSITY_G_CM3,
+            multi: MultiSpec::default(),
+            offset_limit_mm: DEFAULT_MAX_OFFSET_MM,
+            tools: Vec::new(),
             summaries: Vec::new(),
             progress: Vec::new(),
             fit_next: true,
@@ -210,6 +221,8 @@ impl PreviewState {
         let mut density = report::DEFAULT_DENSITY_G_CM3;
         let mut material = String::new();
         let mut notes = Vec::new();
+        // with several materials every tool names its own filament, and the one that is chosen in the list is not used
+        let filament = filament.filter(|_| !self.multi.is_on());
         if let Some((f, nozzle)) = filament {
             density = f.density_g_cm3;
             material = f.material.as_str().to_uppercase();
@@ -244,10 +257,30 @@ impl PreviewState {
         if self.user.start.is_some() || self.user.end.is_some() {
             notes.push(Note::OwnGcode);
         }
-        let sliced = p3dp_slicer::plan(mesh, &machine, &config).and_then(|plan| {
-            let gcode = plan.gcode_with(p3dp_slicer::VERSION, &self.user)?;
-            Ok((plan, gcode))
-        });
+        let mut tools = Vec::new();
+        let sliced = p3dp_slicer::plan(mesh, &machine, &config)
+            .map_err(|e| e.to_string())
+            .and_then(|mut plan| {
+                if self.multi.is_on() {
+                    let catalog = FilamentCatalog::builtin().map_err(|e| e.to_string())?;
+                    let done = multi_job::apply_spec(
+                        &mut plan,
+                        &self.multi,
+                        printer,
+                        &catalog,
+                        self.offset_limit_mm,
+                    )?;
+                    if let Some(first) = done.tools.first() {
+                        density = first.density_g_cm3;
+                        material = first.kind.clone();
+                    }
+                    tools = done.tools;
+                }
+                let gcode = plan
+                    .gcode_with(p3dp_slicer::VERSION, &self.user)
+                    .map_err(|e| e.to_string())?;
+                Ok((plan, gcode))
+            });
         match sliced {
             Ok((plan, gcode)) => {
                 let top = plan.layer_count().saturating_sub(1);
@@ -255,6 +288,7 @@ impl PreviewState {
                 self.progress = progress(&self.summaries, plan.config.filament_area_mm2());
                 self.density_g_cm3 = density;
                 self.material = material;
+                self.tools = tools;
                 self.notes = notes;
                 self.gcode = Some(gcode);
                 self.plan = Some(plan);
@@ -263,7 +297,7 @@ impl PreviewState {
                 true
             }
             Err(e) => {
-                self.error = Some(e.to_string());
+                self.error = Some(e);
                 false
             }
         }
@@ -279,11 +313,12 @@ impl PreviewState {
         let (Some(plan), Some(gcode)) = (self.plan.as_ref(), self.gcode.as_ref()) else {
             return Err(Msg::NothingToExport.tr(lang).to_string());
         };
+        let tool_facts: Vec<package::ToolFact> = self.tools.iter().map(ToolInfo::as_fact).collect();
         let facts = Facts {
             title,
             material: &self.material,
             density_g_cm3: self.density_g_cm3,
-            tools: &[],
+            tools: &tool_facts,
         };
         package::file_for(path, plan, gcode, &facts, lang)
     }
@@ -691,6 +726,54 @@ mod tests {
         // forgetting the plan forgets the report too
         s.forget();
         assert!(s.report_lines(&cfg, Lang::En).is_empty() && s.progress_label(Lang::En).is_none());
+    }
+
+    #[test]
+    fn a_slice_with_several_materials_gives_a_package_with_a_filament_for_each_tool() {
+        let c = catalog();
+        let a1 = c.find("bambu-lab-a1").unwrap();
+        let mut s = PreviewState {
+            multi: MultiSpec {
+                tools: "generic-pla:202020,generic-petg:f0f0f0".to_string(),
+                changes: "20:1".to_string(),
+                ..MultiSpec::default()
+            },
+            ..PreviewState::default()
+        };
+        // the filament that is chosen in the list is not used with several materials
+        let filaments = FilamentCatalog::builtin().unwrap();
+        let abs = filaments.find("generic-abs").cloned();
+        let nozzle = Nozzle {
+            diameter_mm: 0.4,
+            hardened: false,
+        };
+        assert!(
+            s.slice(&cube(20.0), a1, abs.as_ref().map(|f| (f, nozzle))),
+            "{:?}",
+            s.error
+        );
+        assert_eq!(s.tools.len(), 2);
+        assert_eq!(s.material, "PLA");
+        assert!(s.gcode.as_ref().unwrap().lines().any(|l| l == "T1"));
+        let (bytes, _) = s.file_for("a.gcode.3mf", "two", Lang::En).unwrap();
+        let limits = p3dp_core::Limits::default();
+        let a = p3dp_formats::zip::Archive::open(&bytes, &limits).unwrap();
+        let info = String::from_utf8(
+            a.read(a.find("Metadata/slice_info.config").unwrap())
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(info.matches("<filament ").count(), 2, "{info}");
+        // a job that is refused leaves the plan that was there and says why
+        let before = s.plan.clone();
+        s.multi.changes = "20:7".to_string();
+        assert!(!s.slice(&cube(20.0), a1, None));
+        assert!(s.error.as_deref().unwrap().contains("no tool 7"));
+        assert_eq!(s.plan, before);
+        // taking the tools away goes back to one material
+        s.multi = MultiSpec::default();
+        assert!(s.slice(&cube(20.0), a1, None));
+        assert!(s.tools.is_empty());
     }
 
     #[test]

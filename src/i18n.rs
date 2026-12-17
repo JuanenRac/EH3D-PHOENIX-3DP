@@ -329,6 +329,11 @@ pub enum Msg {
     WarnThin,
     MultiChange,
     MultiTool,
+    MultiTitle,
+    MultiToolsHint,
+    MultiChangesHint,
+    MultiSettingsHint,
+    MultiOffsetsHint,
     OutNotBambu,
     OutOther3mf,
     PackageNotTried,
@@ -409,7 +414,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 327] = [
+    pub const ALL: [Msg; 332] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -660,6 +665,11 @@ impl Msg {
         Msg::WarnThin,
         Msg::MultiChange,
         Msg::MultiTool,
+        Msg::MultiTitle,
+        Msg::MultiToolsHint,
+        Msg::MultiChangesHint,
+        Msg::MultiSettingsHint,
+        Msg::MultiOffsetsHint,
         Msg::OutNotBambu,
         Msg::OutOther3mf,
         Msg::PackageNotTried,
@@ -1000,6 +1010,11 @@ impl Msg {
             Msg::HeldOwnGcode => ["your own start or end G-code is in the file, checked line by line", "su G-code de inicio o de fin está en el archivo, comprobado línea por línea", "Ihr eigener Start- oder End-G-Code steht in der Datei, Zeile für Zeile geprüft", "votre G-code de début ou de fin est dans le fichier, vérifié ligne par ligne", "il suo G-code iniziale o finale è nel file, controllato riga per riga", "独自の開始・終了 G-code を 1 行ずつ確認してファイルに入れました", "您自己的起始或结束 G-code 已逐行检查并写入文件", "o seu G-code de início ou de fim está no ficheiro, verificado linha a linha"],
             Msg::MultiChange => ["change at layer {}: tool {} to tool {}, purge asked {} mm3, laid in the tower {} mm3", "cambio en la capa {}: herramienta {} a herramienta {}, purga pedida {} mm3, depositada en la torre {} mm3", "Wechsel bei Schicht {}: Werkzeug {} zu Werkzeug {}, Spülung {} mm3 verlangt, {} mm3 im Turm abgelegt", "changement à la couche {} : outil {} vers outil {}, purge demandée {} mm3, déposée dans la tour {} mm3", "cambio allo strato {}: utensile {} a utensile {}, spurgo richiesto {} mm3, depositato nella torre {} mm3", "レイヤー {} で交換：ツール {} からツール {} へ、パージ要求 {} mm3、タワーに出した量 {} mm3", "第 {} 层换料：工具 {} 换为工具 {}，要求冲洗 {} mm3，塔内实际排出 {} mm3", "mudança na camada {}: ferramenta {} para ferramenta {}, purga pedida {} mm3, depositada na torre {} mm3"],
             Msg::MultiTool => ["tool {} ({}): {} m of filament, {} g", "herramienta {} ({}): {} m de filamento, {} g", "Werkzeug {} ({}): {} m Filament, {} g", "outil {} ({}) : {} m de filament, {} g", "utensile {} ({}): {} m di filamento, {} g", "ツール {}（{}）：フィラメント {} m、{} g", "工具 {}（{}）：耗材 {} m，{} g", "ferramenta {} ({}): {} m de filamento, {} g"],
+            Msg::MultiTitle => ["Several materials (off while there are no tools)", "Varios materiales (apagado mientras no haya herramientas)", "Mehrere Materialien (aus, solange keine Werkzeuge angegeben sind)", "Plusieurs matières (désactivé tant qu'il n'y a pas d'outils)", "Più materiali (spento finché non ci sono utensili)", "複数の材料（ツールがない間はオフ）", "多种材料（未填写工具时关闭）", "Vários materiais (desligado enquanto não houver ferramentas)"],
+            Msg::MultiToolsHint => ["tools: filament:RRGGBB, filament:RRGGBB", "herramientas: filamento:RRGGBB, filamento:RRGGBB", "Werkzeuge: Filament:RRGGBB, Filament:RRGGBB", "outils : filament:RRGGBB, filament:RRGGBB", "utensili: filamento:RRGGBB, filamento:RRGGBB", "ツール：フィラメント:RRGGBB, フィラメント:RRGGBB", "工具：耗材:RRGGBB, 耗材:RRGGBB", "ferramentas: filamento:RRGGBB, filamento:RRGGBB"],
+            Msg::MultiChangesHint => ["changes: layer:tool or heightmm:tool, ...", "cambios: capa:herramienta o alturamm:herramienta, ...", "Wechsel: Schicht:Werkzeug oder Höhemm:Werkzeug, ...", "changements : couche:outil ou hauteurmm:outil, ...", "cambi: strato:utensile o altezzamm:utensile, ...", "交換：レイヤー:ツール または 高さmm:ツール, ...", "换料：层:工具 或 高度mm:工具, ...", "mudanças: camada:ferramenta ou alturamm:ferramenta, ..."],
+            Msg::MultiSettingsHint => ["tower and purge: key=value; key=value", "torre y purga: clave=valor; clave=valor", "Turm und Spülung: Schlüssel=Wert; Schlüssel=Wert", "tour et purge : clé=valeur ; clé=valeur", "torre e spurgo: chiave=valore; chiave=valore", "タワーとパージ：キー=値; キー=値", "擦料塔与冲洗：键=值; 键=值", "torre e purga: chave=valor; chave=valor"],
+            Msg::MultiOffsetsHint => ["head offsets: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "desplazamientos de cabezales: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "Kopfversätze: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "décalages des têtes : tool_1 = X, Y, Z ; tool_2 = X, Y, Z", "scostamenti delle teste: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "ヘッドのオフセット：tool_1 = X, Y, Z; tool_2 = X, Y, Z", "喷头偏移：tool_1 = X, Y, Z; tool_2 = X, Y, Z", "deslocamentos das cabeças: tool_1 = X, Y, Z; tool_2 = X, Y, Z"],
             Msg::WarnThin => ["warning: layer {} has a part thinner than the perimeters; it has fewer of them or none", "aviso: la capa {} tiene una parte más fina que los perímetros; lleva menos o ninguno", "Warnung: Schicht {} hat eine Stelle, die dünner als die Wände ist; dort sind es weniger oder keine", "attention : la couche {} a une partie plus fine que les parois ; elle en a moins ou aucune", "avviso: lo strato {} ha una parte più sottile delle pareti; ne ha meno o nessuna", "警告：レイヤー {} に外周より薄い部分があります。外周は少なくなるか、なくなります", "警告：第 {} 层有比外墙更薄的部分，该处外墙减少或没有", "aviso: a camada {} tem uma parte mais fina do que os perímetros; fica com menos ou nenhum"],
             Msg::OutNotBambu => ["The .gcode.3mf package is only for printers of the Bambu family: write a .gcode file for this one", "El paquete .gcode.3mf es solo para impresoras de la familia Bambu: para esta escriba un archivo .gcode", "Das Paket .gcode.3mf ist nur für Drucker der Bambu-Familie: für diesen eine .gcode-Datei schreiben", "Le paquet .gcode.3mf ne vaut que pour les imprimantes de la famille Bambu : pour celle-ci, écrivez un fichier .gcode", "Il pacchetto .gcode.3mf è solo per le stampanti della famiglia Bambu: per questa scriva un file .gcode", ".gcode.3mf パッケージは Bambu 系プリンター専用です。このプリンターには .gcode を書き出してください", ".gcode.3mf 打包文件仅用于 Bambu 系列打印机：本打印机请写出 .gcode 文件", "O pacote .gcode.3mf é só para impressoras da família Bambu: para esta, escreva um ficheiro .gcode"],
             Msg::OutOther3mf => ["A .3mf name here must end in .gcode.3mf: G-code is not written into another .3mf file", "Un nombre .3mf aquí debe terminar en .gcode.3mf: no se escribe G-code en otro archivo .3mf", "Ein .3mf-Name muss hier auf .gcode.3mf enden: G-Code wird in keine andere .3mf-Datei geschrieben", "Ici, un nom .3mf doit finir par .gcode.3mf : aucun G-code n'est écrit dans un autre fichier .3mf", "Qui un nome .3mf deve finire in .gcode.3mf: il G-code non viene scritto in un altro file .3mf", "ここで .3mf を使う場合は .gcode.3mf で終わる必要があります。他の .3mf には G-code を書きません", "此处的 .3mf 名称必须以 .gcode.3mf 结尾：不会把 G-code 写入其他 .3mf 文件", "Aqui, um nome .3mf tem de terminar em .gcode.3mf: não se escreve G-code noutro ficheiro .3mf"],
@@ -1298,7 +1313,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 327);
+        assert_eq!(Msg::ALL.len(), 332);
     }
 
     #[test]

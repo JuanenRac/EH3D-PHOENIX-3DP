@@ -37,6 +37,21 @@ impl MultiSpec {
     pub fn is_on(&self) -> bool {
         !self.tools.trim().is_empty()
     }
+
+    /// A text that changes when anything asked for changes, empty when nothing is asked: what a plan was sliced with.
+    pub fn key(&self) -> String {
+        if !self.is_on() {
+            return String::new();
+        }
+        [
+            self.tools.trim(),
+            self.changes.trim(),
+            self.settings_text.trim(),
+            self.settings_pairs.trim(),
+            self.offsets.trim(),
+        ]
+        .join("\u{1f}")
+    }
 }
 
 /// The facts of one tool that the package and the report need, owned.

@@ -514,6 +514,7 @@ impl App {
             &self.recipe_block(&self.start_text, self.suite.blocks.start.is_some()),
             &self.recipe_block(&self.end_text, self.suite.blocks.end.is_some()),
         )
+        .with_multi(self.preview.multi.key())
     }
 
     /// Reads the start and end G-code of the person into the state of the slice; `false` with the reason when a file cannot be read.
@@ -655,6 +656,7 @@ impl App {
             return;
         }
         self.sliced_with = Some(self.recipe());
+        self.preview.offset_limit_mm = self.state.config.toolset_max_offset_mm;
         if self.studio.start_slice(&self.preview, &printer, filament) {
             self.note = None;
         } else {
@@ -672,6 +674,7 @@ impl App {
             return;
         }
         self.sliced_with = Some(self.recipe());
+        self.preview.offset_limit_mm = self.state.config.toolset_max_offset_mm;
         self.studio
             .slice_blocking(&mut self.preview, &printer, filament);
     }
@@ -1613,7 +1616,35 @@ impl App {
     }
 
     fn panel_materials(&mut self, ui: &mut egui::Ui) {
-        self.scrolled(ui, "materials_scroll", |a, ui| a.filament_section(ui));
+        self.scrolled(ui, "materials_scroll", |a, ui| {
+            a.filament_section(ui);
+            a.multi_section(ui);
+        });
+    }
+
+    /// Several materials in one print: the tools, the changes, the purge tower and the offsets of the heads, as the same words the command line takes. Nothing happens while the
+    /// tools are empty.
+    fn multi_section(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
+        egui::CollapsingHeader::new(Msg::MultiTitle.tr(lang))
+            .id_salt("multi_materials")
+            .default_open(self.preview.multi.is_on())
+            .show(ui, |ui| {
+                let width = panels::path_field_width(ui.available_width(), 0.0);
+                let m = &mut self.preview.multi;
+                for (text, hint) in [
+                    (&mut m.tools, Msg::MultiToolsHint),
+                    (&mut m.changes, Msg::MultiChangesHint),
+                    (&mut m.settings_pairs, Msg::MultiSettingsHint),
+                    (&mut m.offsets, Msg::MultiOffsetsHint),
+                ] {
+                    ui.add(
+                        egui::TextEdit::singleline(text)
+                            .hint_text(hint.tr(lang))
+                            .desired_width(width),
+                    );
+                }
+            });
     }
 
     /// The layers of the plan, with the slider of the layers on the right.
