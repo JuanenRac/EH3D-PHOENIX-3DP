@@ -24,6 +24,7 @@ use crate::limits_ui::{self, LimitsDraft};
 use crate::lists::{FilamentFilter, PrinterFilter};
 use crate::look::{self, Palette, Theme};
 use crate::machine_view;
+use crate::multi_job;
 use crate::package;
 use crate::panels::{self, id as pid, Cmd, LayoutWatch, MenuFacts};
 use crate::preflight::{self, Severity};
@@ -1745,6 +1746,13 @@ impl App {
                             .hint_text(hint.tr(lang))
                             .desired_width(width),
                     );
+                }
+                // what the changes of the plan on view came to: the purge asked and laid, and what each tool prints
+                if let Some(report) = &self.preview.multi_report {
+                    ui.add_space(4.0);
+                    for line in multi_job::report_lines(report, &self.preview.tools, lang) {
+                        ui.label(egui::RichText::new(line).small().color(col(self.look.dim)));
+                    }
                 }
             });
     }

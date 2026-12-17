@@ -2196,29 +2196,8 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
         out.push('\n');
     }
     if let Some(s) = &several {
-        for c in &s.report.changes {
-            out.push_str(&fill(
-                Msg::MultiChange.tr(state.lang),
-                &[
-                    &c.layer.to_string(),
-                    &c.from.to_string(),
-                    &c.to.to_string(),
-                    &format!("{:.0}", c.wanted_mm3),
-                    &format!("{:.0}", c.laid_mm3),
-                ],
-            ));
-            out.push('\n');
-        }
-        for (u, info) in s.report.tools.iter().zip(&s.tools) {
-            out.push_str(&fill(
-                Msg::MultiTool.tr(state.lang),
-                &[
-                    &u.slot.to_string(),
-                    &info.filament_id,
-                    &format!("{:.2}", u.length_mm / 1000.0),
-                    &format!("{:.1}", u.volume_mm3 * info.density_g_cm3 / 1000.0),
-                ],
-            ));
+        for line in multi_job::report_lines(&s.report, &s.tools, state.lang) {
+            out.push_str(&line);
             out.push('\n');
         }
     }

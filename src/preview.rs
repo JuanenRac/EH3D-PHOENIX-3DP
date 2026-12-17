@@ -10,6 +10,7 @@ use crate::config::AppConfig;
 use crate::held::{self, Note};
 use crate::i18n::{fill, Lang, Msg};
 use crate::multi_job::{self, MultiSpec, ToolInfo};
+use p3dp_slicer::multi::MultiReport;
 use crate::package::{self, Facts};
 use crate::report;
 use crate::shade::{self, BedDrawing, LineKind};
@@ -152,6 +153,8 @@ pub struct PreviewState {
     pub offset_limit_mm: f64,
     /// The tools of the last slice with several materials, for the package; empty for one material.
     pub tools: Vec<ToolInfo>,
+    /// What the changes of tool of the last slice came to (the purge asked and laid, what each tool prints); none for one material.
+    pub multi_report: Option<MultiReport>,
     /// What every layer of the plan comes to, worked out once when the plan is made.
     summaries: Vec<LayerSummary>,
     /// Where the print stands after each layer, worked out with the summaries.
@@ -184,6 +187,7 @@ impl Default for PreviewState {
             multi: MultiSpec::default(),
             offset_limit_mm: DEFAULT_MAX_OFFSET_MM,
             tools: Vec::new(),
+            multi_report: None,
             summaries: Vec::new(),
             progress: Vec::new(),
             fit_next: true,
@@ -258,6 +262,7 @@ impl PreviewState {
             notes.push(Note::OwnGcode);
         }
         let mut tools = Vec::new();
+        let mut multi_report = None;
         let sliced = p3dp_slicer::plan(mesh, &machine, &config)
             .map_err(|e| e.to_string())
             .and_then(|mut plan| {
@@ -275,6 +280,7 @@ impl PreviewState {
                         material = first.kind.clone();
                     }
                     tools = done.tools;
+                    multi_report = Some(done.report);
                 }
                 let gcode = plan
                     .gcode_with(p3dp_slicer::VERSION, &self.user)
@@ -289,6 +295,7 @@ impl PreviewState {
                 self.density_g_cm3 = density;
                 self.material = material;
                 self.tools = tools;
+                self.multi_report = multi_report;
                 self.notes = notes;
                 self.gcode = Some(gcode);
                 self.plan = Some(plan);
@@ -333,6 +340,8 @@ impl PreviewState {
         self.notes.clear();
         self.refused.clear();
         self.gcode = None;
+        self.tools.clear();
+        self.multi_report = None;
         self.layer = 0;
     }
 
@@ -754,6 +763,11 @@ mod tests {
         );
         assert_eq!(s.tools.len(), 2);
         assert_eq!(s.material, "PLA");
+        // what the change came to is kept for the window to tell: one change, from the first tool to the second
+        let report = s.multi_report.as_ref().unwrap();
+        assert_eq!(report.changes.len(), 1);
+        assert_eq!((report.changes[0].from, report.changes[0].to), (0, 1));
+        assert_eq!(report.tools.len(), 2);
         assert!(s.gcode.as_ref().unwrap().lines().any(|l| l == "T1"));
         let (bytes, _) = s.file_for("a.gcode.3mf", "two", Lang::En).unwrap();
         let limits = p3dp_core::Limits::default();
@@ -773,7 +787,7 @@ mod tests {
         // taking the tools away goes back to one material
         s.multi = MultiSpec::default();
         assert!(s.slice(&cube(20.0), a1, None));
-        assert!(s.tools.is_empty());
+        assert!(s.tools.is_empty() && s.multi_report.is_none());
     }
 
     #[test]

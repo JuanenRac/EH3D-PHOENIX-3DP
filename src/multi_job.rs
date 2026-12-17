@@ -7,6 +7,7 @@
 //! settings of the purge tower and the offsets of the heads. It turns them into a [`MultiJob`], puts it in a plan with [`p3dp_slicer::multi::apply`] and says what came of it. All
 //! of it is off unless tools are asked for, and nothing has been printed with it.
 
+use crate::i18n::{fill, Lang, Msg};
 use crate::package::ToolFact;
 use p3dp_profiles::filament::FilamentCatalog;
 use p3dp_profiles::toolset::Toolset;
@@ -81,6 +82,39 @@ impl ToolInfo {
 pub struct MultiOutcome {
     pub report: MultiReport,
     pub tools: Vec<ToolInfo>,
+}
+
+/// What the changes of tool and the tools come to, as lines in the language: every change (the layer, from which tool to which, the purge asked and the plastic laid in the tower), then
+/// what each tool prints (its length and its weight). The window and the command line say it the same way.
+pub fn report_lines(report: &MultiReport, tools: &[ToolInfo], lang: Lang) -> Vec<String> {
+    let mut out: Vec<String> = report
+        .changes
+        .iter()
+        .map(|c| {
+            fill(
+                Msg::MultiChange.tr(lang),
+                &[
+                    &c.layer.to_string(),
+                    &c.from.to_string(),
+                    &c.to.to_string(),
+                    &format!("{:.0}", c.wanted_mm3),
+                    &format!("{:.0}", c.laid_mm3),
+                ],
+            )
+        })
+        .collect();
+    for (u, info) in report.tools.iter().zip(tools) {
+        out.push(fill(
+            Msg::MultiTool.tr(lang),
+            &[
+                &u.slot.to_string(),
+                &info.filament_id,
+                &format!("{:.2}", u.length_mm / 1000.0),
+                &format!("{:.1}", u.volume_mm3 * info.density_g_cm3 / 1000.0),
+            ],
+        ));
+    }
+    out
 }
 
 fn colour_of(word: &str) -> Result<u32, String> {
@@ -301,6 +335,22 @@ mod tests {
         let g = p.gcode("test").unwrap();
         assert!(g.lines().any(|l| l == "T1"));
         assert_eq!(out.tools.len(), 2);
+    }
+
+    #[test]
+    fn the_changes_and_the_tools_are_told_in_the_language_asked() {
+        let catalog = FilamentCatalog::builtin().unwrap();
+        let mut p = plan();
+        let out = apply_spec(&mut p, &spec(), &printer(), &catalog, 40.0).unwrap();
+        let en = report_lines(&out.report, &out.tools, Lang::En);
+        // one line for the change and one for each tool
+        assert_eq!(en.len(), 1 + out.tools.len());
+        assert!(en.iter().all(|l| !l.contains("{}")), "{en:?}");
+        assert!(en[0].contains("10"), "{en:?}");
+        assert!(en[1].contains("generic-pla"), "{en:?}");
+        let es = report_lines(&out.report, &out.tools, Lang::Es);
+        assert_eq!(es.len(), en.len());
+        assert_ne!(es, en);
     }
 
     #[test]
