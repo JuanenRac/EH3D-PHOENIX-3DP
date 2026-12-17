@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- **The documents follow the window**: the register of requirements (P3DP-242 to P3DP-244), the status page, the page of what is not yet done and the eight README files (1664 tests, the key `collision_settings`) say that the Device tab is pushed to over a WebSocket and a ticket and that the window tells the changes of tool and checks the print order, and what is still not done (a stream to a real network, TLS); the code of the changes of tool in the preview is formatted.
 - **The documents say what the program does now**: the register of requirements (P3DP-234 to P3DP-241), the status page, the page of what is not yet done and the eight README files (the new commands, the limits of the drivers and the WebSocket, 1652 tests) agree with the code, and the list of simulators of the architecture drawing names the three new ones.
 
 ### Added

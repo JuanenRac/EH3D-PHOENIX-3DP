@@ -10,7 +10,7 @@ The window became the docking frame of the suite with five workspaces for tasks,
 
 ## Capabilities
 
-The official state of each capability is in `REQUIREMENTS.md`. The register has 241 requirements: 218 implemented, 18 prototype, 5 planned and 0 validated. By progress: 218 done, 18 partial, 0 pending and 5 blocked. This page never states a state that `REQUIREMENTS.md` does not.
+The official state of each capability is in `REQUIREMENTS.md`. The register has 244 requirements: 220 implemented, 19 prototype, 5 planned and 0 validated. By progress: 220 done, 19 partial, 0 pending and 5 blocked. This page never states a state that `REQUIREMENTS.md` does not.
 
 ## Open questions
 
@@ -26,7 +26,7 @@ The official state of each capability is in `REQUIREMENTS.md`. The register has 
 
 ## Known technical debt and omitted tests
 
-* 1652 tests (`#[test]` lines of `src/`, `tests/` and `crates/`, the method of `tests/readme.rs`; nine of them keep this register true), all on a computer, with fixed seeds where chance is involved.
+* 1664 tests (`#[test]` lines of `src/`, `tests/` and `crates/`, the method of `tests/readme.rs`; nine of them keep this register true), all on a computer, with fixed seeds where chance is involved.
 * No driver has spoken to a real printer or a real server; the simulators are written in this repository and prove the logic, not that a real printer answers the same way.
 * The window has not been looked at on a screen by a person.
 * The temperature limits of the catalog are the ones that the makers state and have not been compared with a printer.
