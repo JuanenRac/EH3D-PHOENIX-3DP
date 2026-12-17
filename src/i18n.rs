@@ -334,6 +334,11 @@ pub enum Msg {
     MultiChangesHint,
     MultiSettingsHint,
     MultiOffsetsHint,
+    SeqOrder,
+    SeqClear,
+    SeqHit,
+    SeqStepHead,
+    SeqStepGantry,
     OutNotBambu,
     OutOther3mf,
     PackageNotTried,
@@ -414,7 +419,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 332] = [
+    pub const ALL: [Msg; 337] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -670,6 +675,11 @@ impl Msg {
         Msg::MultiChangesHint,
         Msg::MultiSettingsHint,
         Msg::MultiOffsetsHint,
+        Msg::SeqOrder,
+        Msg::SeqClear,
+        Msg::SeqHit,
+        Msg::SeqStepHead,
+        Msg::SeqStepGantry,
         Msg::OutNotBambu,
         Msg::OutOther3mf,
         Msg::PackageNotTried,
@@ -1015,6 +1025,11 @@ impl Msg {
             Msg::MultiChangesHint => ["changes: layer:tool or heightmm:tool, ...", "cambios: capa:herramienta o alturamm:herramienta, ...", "Wechsel: Schicht:Werkzeug oder Höhemm:Werkzeug, ...", "changements : couche:outil ou hauteurmm:outil, ...", "cambi: strato:utensile o altezzamm:utensile, ...", "交換：レイヤー:ツール または 高さmm:ツール, ...", "换料：层:工具 或 高度mm:工具, ...", "mudanças: camada:ferramenta ou alturamm:ferramenta, ..."],
             Msg::MultiSettingsHint => ["tower and purge: key=value; key=value", "torre y purga: clave=valor; clave=valor", "Turm und Spülung: Schlüssel=Wert; Schlüssel=Wert", "tour et purge : clé=valeur ; clé=valeur", "torre e spurgo: chiave=valore; chiave=valore", "タワーとパージ：キー=値; キー=値", "擦料塔与冲洗：键=值; 键=值", "torre e purga: chave=valor; chave=valor"],
             Msg::MultiOffsetsHint => ["head offsets: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "desplazamientos de cabezales: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "Kopfversätze: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "décalages des têtes : tool_1 = X, Y, Z ; tool_2 = X, Y, Z", "scostamenti delle teste: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "ヘッドのオフセット：tool_1 = X, Y, Z; tool_2 = X, Y, Z", "喷头偏移：tool_1 = X, Y, Z; tool_2 = X, Y, Z", "deslocamentos das cabeças: tool_1 = X, Y, Z; tool_2 = X, Y, Z"],
+            Msg::SeqOrder => ["printing order, the lowest first: parts {}", "orden de impresión, de la más baja a la más alta: piezas {}", "Druckreihenfolge, die niedrigste zuerst: Teile {}", "ordre d'impression, de la plus basse à la plus haute : pièces {}", "ordine di stampa, dalla più bassa: pezzi {}", "印刷順（低いものから）：パーツ {}", "打印顺序（从低到高）：零件 {}", "ordem de impressão, da mais baixa para a mais alta: peças {}"],
+            Msg::SeqClear => ["no collision between the parts, by shape (the moves between lines are not looked at)", "ninguna colisión entre las piezas, por forma (no se miran los desplazamientos entre líneas)", "keine Kollision zwischen den Teilen, nach Form (die Fahrten zwischen den Linien werden nicht geprüft)", "aucune collision entre les pièces, d'après leur forme (les déplacements entre les lignes ne sont pas examinés)", "nessuna collisione tra i pezzi, in base alla forma (gli spostamenti tra le linee non sono esaminati)", "形状によるパーツ間の衝突はありません（線と線の間の移動は調べていません）", "按形状判断，零件之间没有碰撞（线与线之间的移动未检查）", "nenhuma colisão entre as peças, pela forma (os movimentos entre linhas não são examinados)"],
+            Msg::SeqHit => ["part {} would hit part {}: layer {}, nozzle at z {} mm, at ({}, {}) mm; the finished part reaches {} mm over {}", "la pieza {} chocaría con la pieza {}: capa {}, boquilla a z {} mm, en ({}, {}) mm; la pieza terminada llega a {} mm sobre {}", "Teil {} würde Teil {} treffen: Schicht {}, Düse bei z {} mm, an ({}, {}) mm; das fertige Teil reicht {} mm hoch über {}", "la pièce {} heurterait la pièce {} : couche {}, buse à z {} mm, en ({}, {}) mm ; la pièce terminée monte à {} mm au-dessus de {}", "il pezzo {} urterebbe il pezzo {}: strato {}, ugello a z {} mm, in ({}, {}) mm; il pezzo finito arriva a {} mm sopra {}", "パーツ {} がパーツ {} に衝突します：レイヤー {}、ノズル z {} mm、({}, {}) mm。完成済みのパーツは {} mm の高さで、当たる部分は {}", "零件 {} 会撞到零件 {}：第 {} 层，喷嘴 z {} mm，位于 ({}, {}) mm；已完成的零件高 {} mm，撞到 {}", "a peça {} chocaria com a peça {}: camada {}, bico a z {} mm, em ({}, {}) mm; a peça terminada chega a {} mm sobre {}"],
+            Msg::SeqStepHead => ["step {} of the head", "el escalón {} del cabezal", "Stufe {} des Kopfes", "le palier {} de la tête", "il gradino {} della testa", "ヘッドの段 {}", "喷头的第 {} 级", "o degrau {} da cabeça"],
+            Msg::SeqStepGantry => ["the gantry", "el pórtico", "die Portalbrücke", "le portique", "il portale", "ガントリー", "龙门架", "o pórtico"],
             Msg::WarnThin => ["warning: layer {} has a part thinner than the perimeters; it has fewer of them or none", "aviso: la capa {} tiene una parte más fina que los perímetros; lleva menos o ninguno", "Warnung: Schicht {} hat eine Stelle, die dünner als die Wände ist; dort sind es weniger oder keine", "attention : la couche {} a une partie plus fine que les parois ; elle en a moins ou aucune", "avviso: lo strato {} ha una parte più sottile delle pareti; ne ha meno o nessuna", "警告：レイヤー {} に外周より薄い部分があります。外周は少なくなるか、なくなります", "警告：第 {} 层有比外墙更薄的部分，该处外墙减少或没有", "aviso: a camada {} tem uma parte mais fina do que os perímetros; fica com menos ou nenhum"],
             Msg::OutNotBambu => ["The .gcode.3mf package is only for printers of the Bambu family: write a .gcode file for this one", "El paquete .gcode.3mf es solo para impresoras de la familia Bambu: para esta escriba un archivo .gcode", "Das Paket .gcode.3mf ist nur für Drucker der Bambu-Familie: für diesen eine .gcode-Datei schreiben", "Le paquet .gcode.3mf ne vaut que pour les imprimantes de la famille Bambu : pour celle-ci, écrivez un fichier .gcode", "Il pacchetto .gcode.3mf è solo per le stampanti della famiglia Bambu: per questa scriva un file .gcode", ".gcode.3mf パッケージは Bambu 系プリンター専用です。このプリンターには .gcode を書き出してください", ".gcode.3mf 打包文件仅用于 Bambu 系列打印机：本打印机请写出 .gcode 文件", "O pacote .gcode.3mf é só para impressoras da família Bambu: para esta, escreva um ficheiro .gcode"],
             Msg::OutOther3mf => ["A .3mf name here must end in .gcode.3mf: G-code is not written into another .3mf file", "Un nombre .3mf aquí debe terminar en .gcode.3mf: no se escribe G-code en otro archivo .3mf", "Ein .3mf-Name muss hier auf .gcode.3mf enden: G-Code wird in keine andere .3mf-Datei geschrieben", "Ici, un nom .3mf doit finir par .gcode.3mf : aucun G-code n'est écrit dans un autre fichier .3mf", "Qui un nome .3mf deve finire in .gcode.3mf: il G-code non viene scritto in un altro file .3mf", "ここで .3mf を使う場合は .gcode.3mf で終わる必要があります。他の .3mf には G-code を書きません", "此处的 .3mf 名称必须以 .gcode.3mf 结尾：不会把 G-code 写入其他 .3mf 文件", "Aqui, um nome .3mf tem de terminar em .gcode.3mf: não se escreve G-code noutro ficheiro .3mf"],
@@ -1313,7 +1328,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 332);
+        assert_eq!(Msg::ALL.len(), 337);
     }
 
     #[test]

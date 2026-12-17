@@ -37,6 +37,7 @@ use p3dp_profiles::{
     motion_limits, suite_machines, MotionLimits, PrinterProfile, ResinCatalog, ResinKind,
     Technology,
 };
+use p3dp_slicer::collide::{check_sequence as check_sequence_shapes, CollisionConfig, Part};
 use p3dp_slicer::machine_check::{self, Held};
 use p3dp_slicer::{Machine, Placement, SliceConfig, UserGcode};
 use std::collections::HashMap;
@@ -100,6 +101,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
   phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE]
   phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
+  phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set \"key=value;key=value\"]
   phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
   phoenix-3dp project list FILE.eh3d [--json]
   phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--name NAME] [--id ID]
@@ -130,7 +132,9 @@ the maker states are kept to. --start-gcode and --end-gcode add your own lines t
 without slicing, whether the job fits and keeps to the machine. --turn turns the part about the vertical, --scale sizes it and --copies lays several of it in rows on the bed
 (all of them or none); --set changes single settings over the settings file and --save-settings writes the ones the slice used. --tools slices with several materials: one filament of the
 catalog per tool (the first is T0) with its colour, --changes says from which layer, or from which height, another tool prints, --multi-settings and --multi-set give the purge tower and the purge, and --head-offsets
-the place of each head of a toolchanger from the first; a printer without a system for several materials is refused, and so is a tower that does not fit; the package then lists one filament per tool. A name that ends in .gcode.3mf writes the package
+the place of each head of a toolchanger from the first; a printer without a system for several materials is refused, and so is a tower that does not fit; the package then lists one filament per tool. `check-sequence` prints the copies one after another, the lowest first, and puts the head (a profile of steps over the tip) and the gantry at every point
+of every layer against the heights of the parts already finished, with their brim and supports; the head and gantry figures are those of --collision-settings (`head_sections`, `gantry_z_mm`, `gantry_half_y_mm`, `cell_mm`, `margin_mm`, `max_conflicts`),
+careful guesses until the owner sets them for the printer, and the exit code is 1 when the head would hit a part (the moves between lines are not looked at). A name that ends in .gcode.3mf writes the package
 of a printer of the Bambu family (G-code, checksum, picture and figures; its layout is not published in full by the maker and no printer has been given one); `project` checks such
 a package and takes its G-code or its picture out. With --report it also tells the material, its cost, the time and the layers. `resins` lists the resins and, with --part-ml, what a part of that
 volume takes. `check-profile --set` edits a copy of a profile (a limit past the figure of the maker is allowed and told) and --save writes it as a profile file. `project` reads the
@@ -264,6 +268,7 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         }
         "fit" => fit_job(rest, env_lang),
         "slice" => slice(rest, env_lang),
+        "check-sequence" => check_sequence(rest, env_lang),
         "project"
             if rest
                 .first()
@@ -1554,6 +1559,21 @@ impl Bed {
         if self == Bed::AS_IT_IS {
             return Ok((mesh.clone(), None));
         }
+        let plate = self.plate(mesh, volume_mm, config, lang)?;
+        Ok((
+            plate.merged()?,
+            (self.copies > 1).then_some(Placement::Origin),
+        ))
+    }
+
+    /// The bed with the part turned, sized and copied as asked, the copies laid in rows. Copies that do not all fit are refused: none is left out.
+    fn plate(
+        self,
+        mesh: &Mesh,
+        volume_mm: [f64; 3],
+        config: &SliceConfig,
+        lang: Lang,
+    ) -> Result<Plate, String> {
         let bed = [volume_mm[0], volume_mm[1]];
         let mut plate = Plate::new();
         let id = plate
@@ -1565,7 +1585,7 @@ impl Bed {
             }
         }
         if self.copies == 1 {
-            return Ok((plate.merged()?, None));
+            return Ok(plate);
         }
         plate.duplicate(id, self.copies - 1);
         // what the settings lay round a part, and the clearance of the bed
@@ -1581,7 +1601,7 @@ impl Bed {
                 ],
             ));
         }
-        Ok((plate.merged()?, Some(Placement::Origin)))
+        Ok(plate)
     }
 }
 
@@ -2127,6 +2147,152 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
         out.push_str(&format!("{target}\n"));
     }
     Outcome::ok(out)
+}
+
+/// `check-sequence MODEL --printer ID --copies N`: the copies are printed one after another, the lowest first, and the head and the gantry are put at every point of every layer
+/// against the shape of the parts already finished (their heights, with brim and supports). The exit code is 1 when the head would hit one. Nothing is written.
+fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
+    let p = match parse(
+        args,
+        &[
+            "printer",
+            "settings",
+            "config",
+            "lang",
+            "filament",
+            "nozzle",
+            "process",
+            "set",
+            "turn",
+            "scale",
+            "copies",
+            "collision-settings",
+            "collision-set",
+        ],
+        &["hardened"],
+    ) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    let [model] = p.positional.as_slice() else {
+        return Outcome::usage("check-sequence takes one model file");
+    };
+    let Some(id) = p.flags.get("printer") else {
+        return Outcome::usage("check-sequence needs --printer ID (see `phoenix-3dp printers`)");
+    };
+    let bed = match Bed::of(&p) {
+        Ok(b) => b,
+        Err(e) => return Outcome::usage(&e),
+    };
+    if bed.copies < 2 {
+        return Outcome::usage(
+            "check-sequence needs --copies 2 or more: one part has nothing to hit",
+        );
+    }
+    let mut collide = match p.flags.get("collision-settings") {
+        Some(path) => match read_text(path)
+            .and_then(|t| CollisionConfig::from_text(&t).map_err(|e| format!("{path}: {e}")))
+        {
+            Ok(c) => c,
+            Err(e) => return Outcome::fail(e),
+        },
+        None => CollisionConfig::default(),
+    };
+    if let Some(spec) = p.flags.get("collision-set") {
+        let pairs = match set_pairs(spec) {
+            Ok(v) => v,
+            Err(e) => return Outcome::usage(&e.replace("--set", "--collision-set")),
+        };
+        for (k, v) in pairs {
+            if let Err(e) = collide.set(k, v) {
+                return Outcome::fail(format!("--collision-set: {e}"));
+            }
+        }
+    }
+    let mut state = match state_of(&p, env_lang) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(e),
+    };
+    if !state.select_printer(id) {
+        return Outcome::fail(state.status.text(state.lang));
+    }
+    let Some(profile) = state.printer().cloned() else {
+        return Outcome::fail(format!("{id}: no such printer in the catalog"));
+    };
+    let machine = match Machine::from_profile(&profile) {
+        Ok(m) => m,
+        Err(e) => return Outcome::fail(e.to_string()),
+    };
+    let mut config = match job_config(&p, &profile, state.lang) {
+        Ok(j) => j.config,
+        Err(e) => return e,
+    };
+    if !state.load_model_file(model) {
+        return Outcome::fail(state.status.text(state.lang));
+    }
+    let Some(mesh) = state.model.as_ref() else {
+        return Outcome::fail("no model".to_string());
+    };
+    let plate = match bed.plate(mesh, machine.volume_mm, &config, state.lang) {
+        Ok(pl) => pl,
+        Err(e) => return Outcome::fail(e),
+    };
+    // every part is sliced where it stands on the bed
+    config.placement = Placement::Origin;
+    let mut plans = Vec::new();
+    for (i, o) in plate.objects.iter().enumerate() {
+        let sliced = o
+            .world_mesh()
+            .map_err(|e| e.to_string())
+            .and_then(|m| p3dp_slicer::plan(&m, &machine, &config).map_err(|e| e.to_string()));
+        match sliced {
+            Ok(plan) => plans.push((i + 1, plan)),
+            Err(e) => return Outcome::fail(format!("{model}: part {}: {e}", i + 1)),
+        }
+    }
+    let parts: Vec<Part> = plans
+        .iter()
+        .map(|(id, plan)| Part { id: *id, plan })
+        .collect();
+    let (order, hits) = match check_sequence_shapes(&parts, &collide) {
+        Ok(r) => r,
+        Err(e) => return Outcome::fail(format!("{model}: {e}")),
+    };
+    let lang = state.lang;
+    let words: Vec<String> = order.iter().map(ToString::to_string).collect();
+    let mut out = fill(Msg::SeqOrder.tr(lang), &[&words.join(", ")]);
+    out.push('\n');
+    for h in &hits {
+        let what = match h.step {
+            Some(i) => fill(Msg::SeqStepHead.tr(lang), &[&(i + 1).to_string()]),
+            None => Msg::SeqStepGantry.tr(lang).to_string(),
+        };
+        out.push_str(&fill(
+            Msg::SeqHit.tr(lang),
+            &[
+                &h.printing.to_string(),
+                &h.finished.to_string(),
+                &h.layer.to_string(),
+                &format!("{:.1}", h.z_mm),
+                &format!("{:.1}", h.at[0]),
+                &format!("{:.1}", h.at[1]),
+                &format!("{:.1}", h.reaches_mm),
+                &what,
+            ],
+        ));
+        out.push('\n');
+    }
+    if hits.is_empty() {
+        out.push_str(Msg::SeqClear.tr(lang));
+        out.push('\n');
+    }
+    out.push_str(Msg::SimulatorOnly.tr(lang));
+    out.push('\n');
+    Outcome {
+        code: i32::from(!hits.is_empty()),
+        out,
+        err: String::new(),
+    }
 }
 
 /// What the flags of `slice` ask for several materials; nothing when no tools are named. Tools and `--filament` are two ways to say the material, and both at once is a mistake.
@@ -3558,6 +3724,68 @@ mod tests {
             None,
         );
         assert_eq!(r.code, 2);
+    }
+
+    #[test]
+    fn check_sequence_judges_the_head_against_the_shape_of_the_finished_parts() {
+        let model = write_cube("sequence_cube.stl", Format::Stl);
+        let base = format!("check-sequence {model} --printer bambu-lab-a1 --copies 2");
+        // the careful head, 25 mm wide a few millimetres over the tip, hits the first part while the second is printed
+        let r = run(&args(&base), None);
+        assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+        assert!(
+            r.out
+                .contains("printing order, the lowest first: parts 1, 2"),
+            "{}",
+            r.out
+        );
+        assert!(r.out.contains("part 2 would hit part 1"), "{}", r.out);
+        assert!(r.out.contains("step 2 of the head"), "{}", r.out);
+        // a narrow head with no gantry clears it, in the language asked
+        let narrow =
+            "--collision-set head_sections=0:2:2;gantry_half_y_mm=0;margin_mm=0;cell_mm=0.5";
+        let r = run(&args(&format!("{base} {narrow}")), None);
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(
+            r.out.contains("no collision between the parts"),
+            "{}",
+            r.out
+        );
+        let es = run(&args(&format!("{base} {narrow} --lang es")), None);
+        assert!(es.out.contains("ninguna colisión"), "{}", es.out);
+        // the settings can come from a file, and a mistake in them names the file
+        let file = tmp("sequence_collide.cfg");
+        std::fs::write(
+            &file,
+            "head_sections = 0:2:2\ngantry_half_y_mm = 0\nmargin_mm = 0\n",
+        )
+        .unwrap();
+        let r = run(
+            &args(&format!(
+                "{base} --collision-settings {file} --collision-set cell_mm=0.5"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        std::fs::write(&file, "head = 1\n").unwrap();
+        let r = run(&args(&format!("{base} --collision-settings {file}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("sequence_collide.cfg"), "{}", r.err);
+        // one part has nothing to hit, and the flags are checked
+        let one = format!("check-sequence {model} --printer bambu-lab-a1");
+        assert_eq!(run(&args(&one), None).code, 2);
+        assert_eq!(
+            run(&args(&format!("{base} --collision-set cell_mm=0.1")), None).code,
+            1
+        );
+        assert_eq!(
+            run(
+                &args("check-sequence --printer bambu-lab-a1 --copies 2"),
+                None
+            )
+            .code,
+            2
+        );
     }
 
     #[test]

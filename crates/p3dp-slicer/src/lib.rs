@@ -15,6 +15,7 @@
 
 pub mod adaptive;
 pub mod adhesion;
+pub mod collide;
 pub mod config;
 pub mod cut;
 pub mod emit;
