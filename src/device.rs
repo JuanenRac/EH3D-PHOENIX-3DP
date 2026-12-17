@@ -16,7 +16,7 @@ use p3dp_core::TempLimits;
 use p3dp_link::PrinterState;
 use p3dp_server_bridge::{
     stricter, BridgeError, Confirmation, HeaterInfo, JobInfo, LayerInfo, PrinterInfo, QueuePolicy,
-    ServerClient,
+    ServerClient, ServerEvent,
 };
 
 /// The state of the Device tab.
@@ -35,6 +35,8 @@ pub struct DevicePanel {
     pub done: Option<Done>,
     /// The rules for putting a job in the queue (a repeated name, a full line).
     pub policy: QueuePolicy,
+    /// The stream of events of the server told of a change that it does not carry (a machine, a printer, events lost): the machines are asked for again.
+    pub refresh_needed: bool,
 }
 
 /// The narrowest and the widest a bar of the Device tab is drawn, and its height, in points.
@@ -190,6 +192,22 @@ impl DevicePanel {
         DevicePanel::default()
     }
 
+    /// Takes an event of the server's stream: the jobs it carries replace or join the queue, and a change it does not carry only says that the machines have to be asked for again.
+    pub fn apply_event(&mut self, event: ServerEvent) {
+        match event {
+            ServerEvent::Hello(jobs) => self.queue = jobs,
+            ServerEvent::Job(job) => match self.queue.iter_mut().find(|j| j.id == job.id) {
+                Some(slot) => *slot = job,
+                None => self.queue.push(job),
+            },
+            ServerEvent::JobRemoved(id) => self.queue.retain(|j| j.id != id),
+            ServerEvent::Machine(_) | ServerEvent::Printer { .. } | ServerEvent::Resync { .. } => {
+                self.refresh_needed = true
+            }
+            ServerEvent::Other(_) => {}
+        }
+    }
+
     /// A panel that keeps these rules when it puts a job in the queue.
     pub fn with_policy(policy: QueuePolicy) -> DevicePanel {
         DevicePanel {
@@ -221,6 +239,7 @@ impl DevicePanel {
             return;
         };
         self.error = None;
+        self.refresh_needed = false;
         match c.printers() {
             Ok(list) => self.machines = list,
             Err(e) => return self.fail(e),
@@ -703,6 +722,41 @@ mod tests {
         assert_eq!(bar_fill_width(400.0, 7.0), 400.0);
         assert_eq!(bar_fill_width(5.0, 0.5), 5.0);
         assert_eq!(bar_fill_width(0.0, 0.5), 0.0);
+    }
+
+    #[test]
+    fn the_events_of_the_server_keep_the_queue_and_ask_for_the_rest() {
+        let job = |id: &str, percent: u64| JobInfo {
+            id: id.to_string(),
+            machine: "m1".to_string(),
+            name: id.to_string(),
+            state: "running".to_string(),
+            percent,
+            message: String::new(),
+            position: None,
+        };
+        let mut p = DevicePanel::new();
+        p.apply_event(ServerEvent::Hello(vec![job("a", 10), job("b", 0)]));
+        p.apply_event(ServerEvent::Job(job("a", 50)));
+        p.apply_event(ServerEvent::Job(job("c", 5)));
+        assert_eq!(
+            p.queue
+                .iter()
+                .map(|j| (j.id.as_str(), j.percent))
+                .collect::<Vec<_>>(),
+            [("a", 50), ("b", 0), ("c", 5)]
+        );
+        p.apply_event(ServerEvent::JobRemoved("b".to_string()));
+        assert_eq!(p.queue.len(), 2);
+        // what the events do not carry only says that the machines are asked for again
+        assert!(!p.refresh_needed);
+        p.apply_event(ServerEvent::Other("pnp_node".to_string()));
+        assert!(!p.refresh_needed);
+        p.apply_event(ServerEvent::Resync { missed: 3 });
+        assert!(p.refresh_needed);
+        p.refresh(None);
+        p.apply_event(ServerEvent::Machine("m1".to_string()));
+        assert!(p.refresh_needed && p.queue.is_empty());
     }
 
     #[test]

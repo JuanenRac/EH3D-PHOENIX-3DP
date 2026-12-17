@@ -346,7 +346,7 @@ fn whole_or(v: &Value, key: &str) -> u64 {
     }
 }
 
-fn job_of(v: &Value) -> Result<JobInfo, BridgeError> {
+pub(crate) fn job_of(v: &Value) -> Result<JobInfo, BridgeError> {
     Ok(JobInfo {
         id: text_of(v, "id")?,
         machine: text_of(v, "machine")?,

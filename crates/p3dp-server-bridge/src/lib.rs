@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod client;
+pub mod events;
 pub mod queue;
 pub mod settings;
 pub mod sim;
@@ -19,5 +20,6 @@ pub use client::{
     Confirmation, HeaterInfo, JobInfo, LayerInfo, LinkState, MachineConnection, PrinterInfo,
     ServerClient, SwitchRead, APP,
 };
+pub use events::{events_path, follow_events, parse_event, ServerEvent};
 pub use queue::{board, check_enqueue, MachineQueue, QueuePolicy};
 pub use settings::{Connection, Settings};

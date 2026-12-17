@@ -105,6 +105,8 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE]
   phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
   phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set \"key=value;key=value\"]
+  phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
+  phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
   phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
   phoenix-3dp project list FILE.eh3d [--json]
   phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--name NAME] [--id ID]
@@ -128,6 +130,8 @@ branch 3dp only; their exit code is 1 when there is something to read and 2 when
 (--printer, or `default_printer`), and --max-range and --max-step win over all of them.
 `calibrate` writes the G-code of a small test piece in which one setting changes from step to step (the temperature of the nozzle, the pressure advance, the retraction, the speed that grows the flow, the factor of the flow, or the
 level of a first layer), for the dialect, the temperature limits and the volume of the printer; without --out it only lists the steps. The figures it starts from are the `calibration_*` keys of the settings file, careful ones for a 0.4 mm nozzle and PLA; a step past a limit of the printer is refused, never cut down, and nothing has been printed on a real printer.
+`link-state` reads a printer in memory with the driver of Moonraker, OctoPrint, PrusaLink or Duet, by asking and, for Moonraker with --live, pushed over a WebSocket; `server-events` follows the stream of events of the
+EH3D server over a WebSocket and keeps the queue of the Device tab from it; both read only what is in memory, nothing is asked of a network or a printer.
 `export-project` writes a model with the settings of its job (printer, filament, process) as a 3MF project of another slicer, the settings in the file that program keeps them in; it has not been opened there.
 `export-profile` writes a printer of the catalog as the settings file of another slicer (the shape and the height of the bed, the nozzle and the flavour of the G-code); --kind filament writes a filament of the catalog and --kind process the slicing settings of a file over the defaults. None has been opened in that program.
 `slice` makes the layers and the G-code of a closed model for a printer of the catalog and refuses, never cuts down, what does not fit or goes past a limit;
@@ -274,6 +278,8 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         "fit" => fit_job(rest, env_lang),
         "slice" => slice(rest, env_lang),
         "check-sequence" => check_sequence(rest, env_lang),
+        "link-state" => link_state(rest, env_lang),
+        "server-events" => server_events(rest, env_lang),
         "project"
             if rest
                 .first()
@@ -2264,6 +2270,203 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
     Outcome::ok(out)
 }
 
+/// The lines that tell a state: its name and a line for each heater and for the job.
+fn state_lines(st: &p3dp_link::PrinterState, lang: Lang) -> String {
+    let mut out = format!("{}\n", crate::i18n::state_text(st.state, lang));
+    for b in crate::device::state_bars(st, lang) {
+        out.push_str(&format!("  {}: {}\n", b.label, b.figures));
+    }
+    out
+}
+
+/// Reads a printer in memory with its driver, a few times, letting its time go on between the readings.
+fn poll_states<D: p3dp_link::PrinterDriver>(
+    driver: &mut D,
+    core: &p3dp_link::sim::Shared,
+    steps: usize,
+) -> Result<Vec<p3dp_link::PrinterState>, String> {
+    let mut out = Vec::new();
+    for _ in 0..steps {
+        out.push(driver.status().map_err(|e| e.to_string())?);
+        core.borrow_mut().advance(300.0);
+    }
+    Ok(out)
+}
+
+/// `link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N]`: the state of a printer in memory with the driver of its family, read by asking (the
+/// four families) or, with `--live`, pushed over a WebSocket (Moonraker). It reads only a printer in memory: nothing is asked of a network or a printer.
+fn link_state(args: &[String], env_lang: Option<&str>) -> Outcome {
+    use p3dp_link::duet::DuetDriver;
+    use p3dp_link::moonraker::MoonrakerDriver;
+    use p3dp_link::octoprint::OctoPrintDriver;
+    use p3dp_link::prusalink::PrusaLinkDriver;
+    use p3dp_link::sim::{SimCore, SimMoonraker, SimOctoPrint};
+    use p3dp_link::sim_other::{SimDuet, SimPrusaLink};
+    let p = match parse(
+        args,
+        &["family", "steps", "config", "lang"],
+        &["simulate", "live"],
+    ) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    if !p.positional.is_empty() {
+        return Outcome::usage("link-state takes no file");
+    }
+    if !p.flags.contains_key("simulate") {
+        return Outcome::usage(
+            "link-state reads only a printer in memory for now: give --simulate",
+        );
+    }
+    let Some(family) = p.flags.get("family").map(String::as_str) else {
+        return Outcome::usage("link-state needs --family moonraker, octoprint, prusalink or duet");
+    };
+    if !["moonraker", "octoprint", "prusalink", "duet"].contains(&family) {
+        return Outcome::usage("--family is moonraker, octoprint, prusalink or duet");
+    }
+    let live = p.flags.contains_key("live");
+    if live && family != "moonraker" {
+        return Outcome::usage("--live is for moonraker");
+    }
+    let steps = match p.flags.get("steps").map(|v| v.parse::<usize>()) {
+        None => 3,
+        Some(Ok(n)) if (1..=100).contains(&n) => n,
+        Some(_) => return Outcome::usage("--steps takes a whole number from 1 to 100"),
+    };
+    let config = match load_config(&p) {
+        Ok(c) => c,
+        Err(e) => return Outcome::fail(e),
+    };
+    let lang = p
+        .flags
+        .get("lang")
+        .and_then(|l| Lang::from_code(l))
+        .or(config.lang)
+        .unwrap_or_else(|| Lang::detect(None, env_lang));
+    let core = SimCore::shared();
+    {
+        let mut c = core.borrow_mut();
+        c.total_s = 3600.0;
+        c.store("part.gcode", b"G28\n".to_vec());
+        if c.start("part.gcode").is_err() {
+            return Outcome::fail("the printer in memory did not start".to_string());
+        }
+        c.nozzle_target = 210.0;
+        c.bed_target = 60.0;
+    }
+    let limits = p3dp_core::TempLimits {
+        nozzle_c: 300.0,
+        bed_c: 120.0,
+        chamber_c: None,
+    };
+    let secret = p3dp_core::Secret::default;
+    let states = if live {
+        let server = p3dp_link::sim_ws::SimWsServer::new(
+            core.clone(),
+            p3dp_link::sim_ws::WsKind::Moonraker,
+            steps,
+        );
+        p3dp_link::ws::WebSocket::connect(server, "192.0.2.5", "/websocket", &[])
+            .and_then(|mut ws| p3dp_link::live::follow_moonraker(&mut ws, steps + 1))
+            .map_err(|e| e.to_string())
+    } else {
+        match family {
+            "moonraker" => poll_states(
+                &mut MoonrakerDriver::new(SimMoonraker::new(core.clone()), secret(), limits, false),
+                &core,
+                steps,
+            ),
+            "octoprint" => poll_states(
+                &mut OctoPrintDriver::new(SimOctoPrint::new(core.clone()), secret(), limits, false),
+                &core,
+                steps,
+            ),
+            "prusalink" => poll_states(
+                &mut PrusaLinkDriver::new(SimPrusaLink::new(core.clone()), secret(), limits, false),
+                &core,
+                steps,
+            ),
+            _ => poll_states(
+                &mut DuetDriver::new(SimDuet::new(core.clone()), secret(), limits, false),
+                &core,
+                steps,
+            ),
+        }
+    };
+    let states = match states {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(e),
+    };
+    let mut out = String::new();
+    for (i, s) in states.iter().enumerate() {
+        out.push_str(&format!("[{}] {}", i + 1, state_lines(s, lang)));
+    }
+    out.push_str(Msg::SimulatorOnly.tr(lang));
+    out.push('\n');
+    Outcome::ok(out)
+}
+
+/// `server-events --simulate [--events N]`: the stream of events of the server over a WebSocket, from a server in memory, put in the queue of the Device tab. A person asks for a
+/// ticket and opens the stream with the settings of the server; this reads only the one in memory.
+fn server_events(args: &[String], env_lang: Option<&str>) -> Outcome {
+    let p = match parse(args, &["events", "config", "lang"], &["simulate"]) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    if !p.positional.is_empty() || !p.flags.contains_key("simulate") {
+        return Outcome::usage(
+            "server-events reads only a server in memory for now: give --simulate",
+        );
+    }
+    let count = match p.flags.get("events").map(|v| v.parse::<usize>()) {
+        None => 3,
+        Some(Ok(n)) if (1..=1000).contains(&n) => n,
+        Some(_) => return Outcome::usage("--events takes a whole number from 1 to 1000"),
+    };
+    let config = match load_config(&p) {
+        Ok(c) => c,
+        Err(e) => return Outcome::fail(e),
+    };
+    let lang = p
+        .flags
+        .get("lang")
+        .and_then(|l| Lang::from_code(l))
+        .or(config.lang)
+        .unwrap_or_else(|| Lang::detect(None, env_lang));
+    let server = p3dp_link::sim_ws::SimWsServer::new(
+        p3dp_link::sim::SimCore::shared(),
+        p3dp_link::sim_ws::WsKind::Eh3dServer,
+        count,
+    );
+    let followed = p3dp_server_bridge::events_path("ticket-in-memory")
+        .and_then(|path| {
+            p3dp_link::ws::WebSocket::connect(server, "192.0.2.5", &path, &[])
+                .map_err(|e| p3dp_server_bridge::BridgeError::BadReply(e.to_string()))
+        })
+        .and_then(|mut ws| p3dp_server_bridge::follow_events(&mut ws, count + 1));
+    let events = match followed {
+        Ok(e) => e,
+        Err(e) => return Outcome::fail(e.to_string()),
+    };
+    let mut panel = crate::device::DevicePanel::new();
+    let mut out = String::new();
+    for e in events {
+        panel.apply_event(e);
+        for j in &panel.queue {
+            let b = crate::device::job_bar(j);
+            out.push_str(&format!(
+                "{}: {} {}\n",
+                b.label,
+                b.figures,
+                b.detail.unwrap_or_default()
+            ));
+        }
+    }
+    out.push_str(Msg::SimulatorOnly.tr(lang));
+    out.push('\n');
+    Outcome::ok(out)
+}
+
 /// `check-sequence MODEL --printer ID --copies N`: the copies are printed one after another, the lowest first, and the head and the gantry are put at every point of every layer
 /// against the shape of the parts already finished (their heights, with brim and supports). The exit code is 1 when the head would hit one. Nothing is written.
 fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
@@ -3901,6 +4104,61 @@ mod tests {
             None,
         );
         assert_eq!(r.code, 1);
+    }
+
+    #[test]
+    fn link_state_reads_a_printer_in_memory_with_each_driver_and_over_a_websocket() {
+        for family in ["moonraker", "octoprint", "prusalink", "duet"] {
+            let r = run(
+                &args(&format!(
+                    "link-state --family {family} --simulate --steps 3"
+                )),
+                None,
+            );
+            assert_eq!(r.code, 0, "{family}: {}{}", r.out, r.err);
+            assert_eq!(r.out.matches("\n[").count() + 1, 3, "{family}: {}", r.out);
+            assert!(r.out.contains("Printing"), "{family}: {}", r.out);
+            assert!(r.out.contains("part.gcode"), "{family}: {}", r.out);
+            assert!(r.out.contains("Simulator only"), "{family}: {}", r.out);
+        }
+        // pushed over a WebSocket: the answer to the subscription and one state for each change
+        let r = run(
+            &args("link-state --family moonraker --simulate --live --steps 2"),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert_eq!(r.out.matches("\n[").count() + 1, 3, "{}", r.out);
+        let es = run(
+            &args("link-state --family duet --simulate --steps 1 --lang es"),
+            None,
+        );
+        assert!(es.out.contains("Solo simulador"), "{}", es.out);
+        // nothing is asked of a network, and the flags are checked
+        for bad in [
+            "link-state --family duet",
+            "link-state --simulate",
+            "link-state --family cura --simulate",
+            "link-state --family duet --simulate --live",
+            "link-state --family duet --simulate --steps 0",
+            "link-state --family duet --simulate extra",
+        ] {
+            assert_eq!(run(&args(bad), None).code, 2, "{bad}");
+        }
+    }
+
+    #[test]
+    fn server_events_put_the_jobs_of_a_server_in_memory_in_the_queue() {
+        let r = run(&args("server-events --simulate --events 3"), None);
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(r.out.contains("cube: running"), "{}", r.out);
+        // the job moves on at every event: the last line says 70 %
+        assert!(r.out.lines().filter(|l| l.starts_with("cube")).count() >= 4);
+        assert!(r.out.contains("70 %"), "{}", r.out);
+        assert_eq!(run(&args("server-events"), None).code, 2);
+        assert_eq!(
+            run(&args("server-events --simulate --events 0"), None).code,
+            2
+        );
     }
 
     #[test]
