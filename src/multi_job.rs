@@ -9,8 +9,9 @@
 
 use crate::i18n::{fill, Lang, Msg};
 use crate::package::ToolFact;
+use p3dp_core::mesh::Mesh;
 use p3dp_profiles::filament::FilamentCatalog;
-use p3dp_profiles::toolset::Toolset;
+use p3dp_profiles::toolset::{PaintMap, Toolset};
 use p3dp_profiles::{caps_of, PrinterProfile};
 use p3dp_slicer::multi::{apply, MultiConfig, MultiJob, MultiReport, Tool};
 use p3dp_slicer::Plan;
@@ -31,6 +32,8 @@ pub struct MultiSpec {
     pub settings_pairs: String,
     /// `tool_1 = 5, -2, 0.5` lines (or separated by semicolons): where each head is from the first. Empty: the offsets stay in the firmware.
     pub offsets: String,
+    /// The tool the print starts with (0 unless the layers painted from the first are painted with another).
+    pub first_tool: u8,
 }
 
 impl MultiSpec {
@@ -50,6 +53,7 @@ impl MultiSpec {
             self.settings_text.trim(),
             self.settings_pairs.trim(),
             self.offsets.trim(),
+            &self.first_tool.to_string(),
         ]
         .join("\u{1f}")
     }
@@ -207,6 +211,121 @@ pub fn parse_changes(spec: &str, plan: &Plan, tools: usize) -> Result<Vec<(usize
     Ok(out)
 }
 
+/// Reads the file of a painted model: runs of triangles in the order of the model, as `COUNT:TOOL` words separated by commas, semicolons or lines (a line may have a comment after `#`).
+/// A run of 120 triangles of tool 1 is `120:1`; the runs have to add up to the triangles of the model, and no tool may be past the last.
+pub fn parse_paint(text: &str, triangles: usize, tools: usize) -> Result<PaintMap, String> {
+    let mut runs = Vec::new();
+    for word in text
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or(""))
+        .flat_map(|l| l.split([',', ';']))
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+    {
+        let Some((n, tool)) = word.split_once(':') else {
+            return Err(format!("{word:?}: a run of paint is COUNT:TOOL"));
+        };
+        let n: usize = n
+            .trim()
+            .parse()
+            .map_err(|_| format!("{word:?}: the count is a whole number"))?;
+        let tool: u8 = tool
+            .trim()
+            .parse()
+            .map_err(|_| format!("{word:?}: the tool is a whole number"))?;
+        runs.push((n, tool));
+    }
+    let last = u8::try_from(tools.saturating_sub(1)).map_err(|_| "too many tools".to_string())?;
+    PaintMap::from_runs(&runs, triangles, last).map_err(|e| e.to_string())
+}
+
+/// What the paint of a model comes to in a plan, which can change the tool only between two layers: for every layer, the tool that most of the painted surface of the layer has
+/// (every triangle counts with its area, shared among the layers it crosses by the height it has in each); a layer that no triangle reaches keeps the tool of the one before. Returns
+/// the tool of the first layer and the changes `(layer, tool)` after it. Painting inside one layer is not done: the layer is printed with the tool that has the most of it.
+pub fn paint_changes(
+    plan: &Plan,
+    mesh: &Mesh,
+    paint: &PaintMap,
+) -> Result<(u8, Vec<(usize, u8)>), String> {
+    if paint.triangles() != mesh.triangles.len() {
+        return Err(format!(
+            "the paint covers {} triangles and the model has {}",
+            paint.triangles(),
+            mesh.triangles.len()
+        ));
+    }
+    let n = plan.layers.len();
+    if n == 0 {
+        return Err("the plan has no layer".to_string());
+    }
+    let Some((lo, _)) = mesh.bounds() else {
+        return Err("the model has no vertex".to_string());
+    };
+    let base = lo.z.to_mm();
+    let slots = usize::from(paint.slots_used().last().copied().unwrap_or(0)) + 1;
+    // the weight of every tool in every layer
+    let mut weight = vec![0.0f64; n * slots];
+    let tops: Vec<f64> = plan.layers.iter().map(|l| l.z_mm).collect();
+    for (t, tri) in mesh.triangles.iter().enumerate() {
+        let slot = usize::from(paint.slot_of(t).unwrap_or(0));
+        let p = |i: u32| mesh.vertices.get(i as usize).map(|v| v.mm());
+        let (Some(a), Some(b), Some(c)) = (p(tri[0]), p(tri[1]), p(tri[2])) else {
+            return Err(format!("the triangle {t} names a vertex that is not there"));
+        };
+        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let cross = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let area = 0.5 * (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+        if !area.is_finite() || area <= 0.0 {
+            continue;
+        }
+        let z0 = a[2].min(b[2]).min(c[2]) - base;
+        let z1 = a[2].max(b[2]).max(c[2]) - base;
+        // the first layer whose top is at or above the bottom of the triangle
+        let first = tops.partition_point(|top| *top < z0 - 1e-9).min(n - 1);
+        if z1 - z0 < 1e-9 {
+            weight[first * slots + slot] += area;
+            continue;
+        }
+        for layer in first..n {
+            let bottom = if layer == 0 { 0.0 } else { tops[layer - 1] };
+            if bottom >= z1 {
+                break;
+            }
+            let overlap = (z1.min(tops[layer]) - z0.max(bottom)).max(0.0);
+            weight[layer * slots + slot] += area * overlap / (z1 - z0);
+        }
+    }
+    // the tool of each layer: the heaviest (the lower number on a tie), or the one before when nothing reaches the layer
+    let mut now: Option<u8> = None;
+    let mut first_tool = 0u8;
+    let mut changes = Vec::new();
+    for layer in 0..n {
+        let row = &weight[layer * slots..(layer + 1) * slots];
+        let best = row
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| **w > 0.0)
+            .fold(None::<(usize, f64)>, |acc, (s, w)| match acc {
+                Some((_, bw)) if bw >= *w => acc,
+                _ => Some((s, *w)),
+            })
+            .map(|(s, _)| s as u8);
+        let tool = best.or(now).unwrap_or(0);
+        match now {
+            None => first_tool = tool,
+            Some(prev) if prev != tool => changes.push((layer, tool)),
+            Some(_) => {}
+        }
+        now = Some(tool);
+    }
+    Ok((first_tool, changes))
+}
+
 fn settings_of(spec: &MultiSpec) -> Result<MultiConfig, String> {
     let mut config = if spec.settings_text.trim().is_empty() {
         MultiConfig::default()
@@ -242,9 +361,12 @@ pub fn apply_spec(
     let (tools, info) = parse_tools(&spec.tools, catalog)?;
     let changes = parse_changes(&spec.changes, plan, tools.len())?;
     let config = settings_of(spec)?;
+    if usize::from(spec.first_tool) >= tools.len() {
+        return Err(format!("there is no tool {}", spec.first_tool));
+    }
     let job = MultiJob {
         tools,
-        first: 0,
+        first: spec.first_tool,
         changes,
         purge_overrides: Vec::new(),
         config,
@@ -392,5 +514,79 @@ mod tests {
         apply_spec(&mut b, &s, &printer(), &catalog, 40.0).unwrap();
         assert!(a.head_offsets.is_none() && b.head_offsets.is_some());
         assert_ne!(a.gcode("t").unwrap(), b.gcode("t").unwrap());
+    }
+
+    #[test]
+    fn the_paint_of_a_model_becomes_changes_of_tool_by_height() {
+        let m = cube(20.0);
+        let n = m.triangles.len();
+        let p = plan();
+        // nothing painted with another tool: no change at all, and the first layer is tool 0
+        let plain = PaintMap::plain(n, 0);
+        assert_eq!(paint_changes(&p, &m, &plain).unwrap(), (0, Vec::new()));
+        // the cube has 12 triangles; the ones whose three corners are above the middle (the top face) painted with tool 1 give a change in the last layer
+        let (lo, hi) = m.bounds().unwrap();
+        let mid = (lo.z.to_mm() + hi.z.to_mm()) / 2.0;
+        let runs: Vec<(usize, u8)> = m
+            .triangles
+            .iter()
+            .map(|t| {
+                let above = t.iter().all(|i| m.vertices[*i as usize].z.to_mm() > mid);
+                (1, u8::from(above))
+            })
+            .collect();
+        let paint = PaintMap::from_runs(&runs, n, 1).unwrap();
+        let (first, changes) = paint_changes(&p, &m, &paint).unwrap();
+        assert_eq!(first, 0);
+        assert!(!changes.is_empty(), "{changes:?}");
+        assert!(changes
+            .windows(2)
+            .all(|w| w[0].0 < w[1].0 && w[0].1 != w[1].1));
+        assert!(changes
+            .iter()
+            .all(|(l, t)| *l > 0 && *l < p.layers.len() && *t <= 1));
+        // painted everywhere with tool 1: the print starts with it and never changes
+        let all = PaintMap::plain(n, 1);
+        assert_eq!(paint_changes(&p, &m, &all).unwrap(), (1, Vec::new()));
+        // a paint for another model is refused
+        assert!(paint_changes(&p, &m, &PaintMap::plain(n + 1, 0)).is_err());
+    }
+
+    #[test]
+    fn a_file_of_paint_is_read_with_its_comments_and_checked_against_the_model_and_the_tools() {
+        let t = parse_paint("# the base\n4:0, 8:1 # the top\n", 12, 2).unwrap();
+        assert_eq!(
+            (t.slot_of(0), t.slot_of(4), t.slot_of(11)),
+            (Some(0), Some(1), Some(1))
+        );
+        assert_eq!(parse_paint("4:0;8:1", 12, 2).unwrap(), t);
+        for (bad, why) in [
+            ("4:0,7:1", "short"),
+            ("4:0,9:1", "long"),
+            ("4:0,8:2", "no such tool"),
+            ("a:0", "count"),
+            ("4:x", "tool"),
+            ("4", "no colon"),
+        ] {
+            assert!(parse_paint(bad, 12, 2).is_err(), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_job_may_start_with_another_tool_and_the_one_that_does_not_exist_is_refused() {
+        let mut p = plan();
+        let mut s = spec();
+        s.first_tool = 1;
+        s.changes = "10:0".to_string();
+        let catalog = FilamentCatalog::builtin().unwrap();
+        let out = apply_spec(&mut p, &s, &printer(), &catalog, 40.0).unwrap();
+        assert_eq!(out.report.changes.len(), 1);
+        assert_eq!(
+            (out.report.changes[0].from, out.report.changes[0].to),
+            (1, 0)
+        );
+        let mut q = plan();
+        s.first_tool = 5;
+        assert!(apply_spec(&mut q, &s, &printer(), &catalog, 40.0).is_err());
     }
 }

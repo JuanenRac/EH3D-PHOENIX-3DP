@@ -58,6 +58,8 @@ pub struct DirectConfig {
     pub camera_port: u16,
     /// The most time the whole upload of a file may take.
     pub upload_timeout_s: u64,
+    /// `bambu_allow_files_read`: whether the files on the storage of the printer may be listed and read (nothing is ever written or deleted by it). Off by default.
+    pub files_read: bool,
     pub switches: Switches,
     pub limits: OrderLimits,
 }
@@ -80,6 +82,7 @@ impl Default for DirectConfig {
             ftps_port: FTPS_PORT,
             camera_port: CAMERA_PORT,
             upload_timeout_s: 300,
+            files_read: false,
             switches: Switches::default(),
             limits: OrderLimits::default(),
         }
@@ -163,6 +166,7 @@ impl DirectConfig {
             "bambu_allow_extrusion" => self.switches.extrusion = flag()?,
             "bambu_allow_start" => self.switches.job = flag()?,
             "bambu_allow_upload" => self.switches.upload = flag()?,
+            "bambu_allow_files_read" => self.files_read = flag()?,
             "bambu_ftps_port" => self.ftps_port = int(1, 65_535)? as u16,
             "bambu_camera_port" => self.camera_port = int(1, 65_535)? as u16,
             "bambu_upload_timeout_s" => self.upload_timeout_s = int(10, 3600)? as u64,
@@ -180,7 +184,7 @@ impl DirectConfig {
     /// The lines of the settings file.
     pub fn to_text(&self) -> String {
         format!(
-            "bambu_direct = {}\nbambu_host = {}\nbambu_port = {}\nbambu_serial = {}\nbambu_fingerprint = {}\nbambu_remember_certificate = {}\nbambu_remembered_certificate = {}\nbambu_timeout_s = {}\nbambu_refresh_s = {}\nbambu_allow_heat = {}\nbambu_allow_motion = {}\nbambu_allow_extrusion = {}\nbambu_allow_start = {}\nbambu_max_move_mm = {}\nbambu_max_extrude_mm = {}\nbambu_max_nozzle_c = {}\nbambu_max_bed_c = {}\nbambu_min_extrude_c = {}\nbambu_allow_upload = {}\nbambu_ftps_port = {}\nbambu_camera_port = {}\nbambu_upload_timeout_s = {}\nbambu_max_upload_mb = {}\n",
+            "bambu_direct = {}\nbambu_host = {}\nbambu_port = {}\nbambu_serial = {}\nbambu_fingerprint = {}\nbambu_remember_certificate = {}\nbambu_remembered_certificate = {}\nbambu_timeout_s = {}\nbambu_refresh_s = {}\nbambu_allow_heat = {}\nbambu_allow_motion = {}\nbambu_allow_extrusion = {}\nbambu_allow_start = {}\nbambu_max_move_mm = {}\nbambu_max_extrude_mm = {}\nbambu_max_nozzle_c = {}\nbambu_max_bed_c = {}\nbambu_min_extrude_c = {}\nbambu_allow_upload = {}\nbambu_ftps_port = {}\nbambu_camera_port = {}\nbambu_upload_timeout_s = {}\nbambu_max_upload_mb = {}\nbambu_allow_files_read = {}\n",
             on_off(self.enabled),
             self.host,
             self.port,
@@ -204,6 +208,7 @@ impl DirectConfig {
             self.camera_port,
             self.upload_timeout_s,
             self.limits.max_upload_bytes / MIB,
+            on_off(self.files_read),
         )
     }
 
@@ -235,6 +240,14 @@ impl DirectConfig {
             access_code: session.access_code,
             fingerprint: self.pinned_fingerprint()?,
         })
+    }
+
+    /// The limits of a read of the storage of the printer: the same size and time as the upload.
+    pub fn read_limits(&self) -> p3dp_link::bambu_ftps::ReadLimits {
+        p3dp_link::bambu_ftps::ReadLimits {
+            max_bytes: self.limits.max_upload_bytes,
+            timeout: Duration::from_secs(self.upload_timeout_s),
+        }
     }
 
     /// The limits of the upload of a file.

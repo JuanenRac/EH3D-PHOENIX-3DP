@@ -32,6 +32,7 @@ use std::time::Duration;
 pub const USAGE: &str = "phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
   phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH|start-project NAME [PLATE] --config FILE [--yes]
   phoenix-3dp bambu-direct upload FILE.3mf|FILE.gcode --config FILE [--yes]
+  phoenix-3dp bambu-direct files|fetch NAME.3mf|NAME.gcode FILE --config FILE [--yes]
   phoenix-3dp bambu-direct camera PICTURE.jpg [COUNT] --config FILE";
 
 /// A file that was written to the printer: its name there, what to tell the person and the bytes that were sent.
@@ -151,6 +152,118 @@ pub(crate) fn upload_file(
                 &[bambu_ftps::error_code(&e), &e.to_string()],
             ),
         )),
+    }
+}
+
+/// The gate of reading the storage of the printer (`files` and `fetch`): the switch `bambu_allow_files_read` and the yes of the person (the window asks its own question). It is
+/// checked before the network is touched.
+pub(crate) fn files_gate(
+    bambu: &DirectConfig,
+    what: &str,
+    yes: bool,
+    lang: Lang,
+) -> Result<(), Outcome> {
+    if !bambu.files_read {
+        return Err(failed(1, D::FilesSwitchedOff.tr(lang).to_string()));
+    }
+    if !yes {
+        return Err(failed(2, fill(D::NeedsYesFiles.tr(lang), &[what])));
+    }
+    Ok(())
+}
+
+/// `files`: the names and sizes of the `.3mf` and `.gcode` files on the printer. Only reads; nothing is written to the printer.
+fn list_files(
+    bambu: &DirectConfig,
+    yes: bool,
+    code: Option<Secret>,
+    connectors: &Connectors,
+    lang: Lang,
+) -> Outcome {
+    if let Err(o) = files_gate(bambu, "files", yes, lang) {
+        return o;
+    }
+    let target = match bambu.upload_target(code) {
+        Ok(t) => t,
+        Err(p) => return failed(1, p.text(lang)),
+    };
+    match bambu_ftps::list(&mut *connectors(), &target, &bambu.read_limits()) {
+        Ok(list) => {
+            let mut out = fill(
+                D::FilesListed.tr(lang),
+                &[&list.files.len().to_string(), &list.skipped.to_string()],
+            );
+            out.push('\n');
+            for f in &list.files {
+                out.push_str(&format!("{}\t{}\n", f.name, f.bytes));
+            }
+            done(out)
+        }
+        Err(e) => failed(
+            1,
+            fill(
+                D::FilesFailed.tr(lang),
+                &[bambu_ftps::error_code(&e), &e.to_string()],
+            ),
+        ),
+    }
+}
+
+/// `fetch NAME FILE`: one file of the printer into a file of this computer that did not exist (a file is never written over). Only reads; nothing is written to the printer.
+fn fetch_file(
+    bambu: &DirectConfig,
+    words: &[String],
+    yes: bool,
+    code: Option<Secret>,
+    connectors: &Connectors,
+    lang: Lang,
+) -> Outcome {
+    let (name, path) = (&words[0], Path::new(&words[1]));
+    if let Err(o) = files_gate(bambu, name, yes, lang) {
+        return o;
+    }
+    if path.exists() {
+        return failed(
+            1,
+            format!(
+                "{}: the file exists and is never written over",
+                path.display()
+            ),
+        );
+    }
+    let target = match bambu.upload_target(code) {
+        Ok(t) => t,
+        Err(p) => return failed(1, p.text(lang)),
+    };
+    match bambu_ftps::download(&mut *connectors(), &target, name, &bambu.read_limits()) {
+        Ok((data, report)) => {
+            let written = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .and_then(|mut f| std::io::Write::write_all(&mut f, &data));
+            match written {
+                Ok(()) => done(format!(
+                    "{}\n",
+                    fill(
+                        D::FileFetched.tr(lang),
+                        &[
+                            &report.name,
+                            &report.bytes.to_string(),
+                            &path.display().to_string()
+                        ],
+                    )
+                )),
+                Err(e) => failed(1, format!("{}: {e}", path.display())),
+            }
+        }
+        Err(e) => failed(
+            1,
+            fill(
+                D::FilesFailed.tr(lang),
+                &[bambu_ftps::error_code(&e), &e.to_string()],
+            ),
+        ),
     }
 }
 
@@ -375,7 +488,9 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
     ];
     let order = order_of(&words);
     let file_verb = (verb == "upload" && words.len() == 2)
-        || (verb == "camera" && (2..=3).contains(&words.len()));
+        || (verb == "camera" && (2..=3).contains(&words.len()))
+        || (verb == "files" && words.len() == 1)
+        || (verb == "fetch" && words.len() == 3);
     if order.is_none() && !file_verb && !(simple.contains(&verb.as_str()) && words.len() == 1) {
         return usage();
     }
@@ -447,6 +562,10 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
                 Ok(sent) => done(format!("{}\n", sent.told)),
                 Err(outcome) => outcome,
             }
+        } else if verb == "files" {
+            list_files(&bambu, yes, code, &connectors, lang)
+        } else if verb == "fetch" {
+            fetch_file(&bambu, &words[1..], yes, code, &connectors, lang)
         } else {
             take_pictures(&bambu, &words[1..], code, &connectors, lang)
         };

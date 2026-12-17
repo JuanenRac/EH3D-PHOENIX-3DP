@@ -16,8 +16,10 @@
 //! * a damaged file is a `FormatError`, never a panic, and the walk takes a time proportional to the size of the file.
 //!
 //! A `.ctb` of version 3 has the header, the table of layers and the cipher of version 2, and puts a block of settings of each layer just before its coded image, whose length is in the record of the
-//! layer. That layout and the constants of the cipher are the ones of the project uv3dp (MIT licence, see the `THIRD_PARTY_NOTICES` file of this crate). The block is only checked to be inside the
-//! file and after the header: nothing is read from it. No file of a real slicer or printer has been tried, so version 3 is marked as not tested ([`ResinFile::untested`]).
+//! layer. That layout and the constants of the cipher are the ones of the project uv3dp (MIT licence, see the `THIRD_PARTY_NOTICES` file of this crate). The block has to be inside the
+//! file and after the header; its first 0x54 bytes give the exposure and the off time of the layer, the lift, the speed of the lift and of the retract and the power of the light, each
+//! kept only if it is a sensible number, and the second extension record points at the name of the machine. No file of a real slicer or printer has been tried, so version 3 is marked
+//! as not tested ([`ResinFile::untested`]).
 //!
 //! Everything else is refused with a reason that says whether the version or the type is the problem: `.ctb` of versions 4 and up, `.cbddlp` of another version, `.photon`, `.pwmx`, `.phz`,
 //! `.fdg`, `.lys` and the rest of the closed formats. The header of a file that is refused is still recognised, to say what it is.
@@ -93,6 +95,12 @@ pub struct ResinLayer {
     pub light_off_s: f64,
     /// The bytes of the coded image of the layer in the file.
     pub data_bytes: u32,
+    /// What the block of settings of the layer says (`.ctb` of version 3 only; `None` where the file leaves it out or says something that cannot be): the lift of the platform in
+    /// millimetres, the speed of the lift and of the retract in millimetres a minute, and the power of the light (a figure of the file, as it is).
+    pub lift_mm: Option<f64>,
+    pub lift_speed_mm_min: Option<f64>,
+    pub retract_speed_mm_min: Option<f64>,
+    pub light_power: Option<f64>,
 }
 
 /// What a resin file says about the job. Every figure is what the header says, not a measure.
@@ -552,6 +560,10 @@ fn read_goo(bytes: &[u8]) -> Result<ResinFile, FormatError> {
             exposure_s: exposure,
             light_off_s: off,
             data_bytes: size as u32,
+            lift_mm: None,
+            lift_speed_mm_min: None,
+            retract_speed_mm_min: None,
+            light_power: None,
         });
     }
     Ok(ResinFile {
@@ -714,6 +726,49 @@ fn check_preview(bytes: &[u8], at: u32, which: &str) -> Result<(), FormatError> 
     Ok(())
 }
 
+/// What the block of settings of a layer of a `.ctb` of version 3 says, as far as it is plausible: the exposure and the off time (a copy of what the table says, taken when it is a
+/// sensible number), the lift, the speed of the lift and of the retract and the power of the light. A figure that is not a finite number in a sensible range is left out, not an error:
+/// nothing is checked against a real file, and this block is the part of the layout the least is known about.
+struct LayerBlock {
+    exposure_s: Option<f64>,
+    light_off_s: Option<f64>,
+    lift_mm: Option<f64>,
+    lift_speed_mm_min: Option<f64>,
+    retract_speed_mm_min: Option<f64>,
+    light_power: Option<f64>,
+}
+
+fn layer_block(block: &[u8]) -> LayerBlock {
+    let pick = |at: usize, hi: f64| {
+        let v = clean(le_f32(block, at));
+        (v.is_finite() && v > 0.0 && v <= hi).then_some(v)
+    };
+    LayerBlock {
+        exposure_s: pick(0x04, 36_000.0),
+        light_off_s: pick(0x08, 36_000.0),
+        lift_mm: pick(0x28, 1_000.0),
+        lift_speed_mm_min: pick(0x2C, 100_000.0),
+        retract_speed_mm_min: pick(0x38, 100_000.0),
+        light_power: pick(0x50, 100_000.0),
+    }
+}
+
+/// The name of the machine that the second extension record of a `.ctb` of version 3 points at (it holds the offset and the size of a text at 0x1C and 0x20), cut and with only plain
+/// characters; empty when the record is too short, the text is not inside the file or it is longer than a name can be.
+fn machine_name(bytes: &[u8], record: &[u8]) -> String {
+    if record.len() < 0x24 {
+        return String::new();
+    }
+    let (at, len) = (le_u32(record, 0x1C) as usize, le_u32(record, 0x20) as usize);
+    if len == 0 || len > 256 {
+        return String::new();
+    }
+    match region(bytes, at, len, "the name of the machine") {
+        Ok(name) => text(name),
+        Err(_) => String::new(),
+    }
+}
+
 /// The block of settings that version 3 of `.ctb` puts just before the coded image of a layer: none, or one of a plausible length that is between the header and the image.
 fn check_layer_block(data_at: usize, size: u32, what: &str) -> Result<(), FormatError> {
     if size == 0 {
@@ -807,9 +862,21 @@ fn read_chitubox(bytes: &[u8], format: ResinFormat) -> Result<ResinFile, FormatE
         Some(region(bytes, ext_at, ext_len, "the extension record")?)
     };
     let (ext2_at, ext2_len) = (le_u32(bytes, 0x68) as usize, le_u32(bytes, 0x6C) as usize);
-    if ext2_at != 0 || ext2_len != 0 {
-        region(bytes, ext2_at, ext2_len, "the second extension record")?;
-    }
+    let ext2 = if ext2_at != 0 || ext2_len != 0 {
+        Some(region(
+            bytes,
+            ext2_at,
+            ext2_len,
+            "the second extension record",
+        )?)
+    } else {
+        None
+    };
+    // only version 3 has a name of the machine in it
+    let printer = match (version_3, ext2) {
+        (true, Some(record)) => machine_name(bytes, record),
+        _ => String::new(),
+    };
     let ext = ext.filter(|e| e.len() >= EXT_CONFIG_MIN);
     let pixels = pixels_of(resolution);
     let mut layers = Vec::with_capacity(count);
@@ -834,8 +901,15 @@ fn read_chitubox(bytes: &[u8], format: ResinFormat) -> Result<ResinFile, FormatE
         }
         let coded_at = le_u32(record, 12) as usize;
         let coded = region(bytes, coded_at, len, &what)?;
+        let mut block = None;
         if version_3 {
-            check_layer_block(coded_at, le_u32(record, 24), &what)?;
+            let size = le_u32(record, 24);
+            check_layer_block(coded_at, size, &what)?;
+            if size != 0 {
+                // the block is the size the record says, just before the image; its first 0x54 bytes are the ones that are read
+                let from = coded_at - size as usize;
+                block = Some(layer_block(&bytes[from..from + LAYER_BLOCK_MIN]));
+            }
         }
         // the index that the cipher takes is the one of the entry in the table
         let walked = if key != 0 {
@@ -849,11 +923,17 @@ fn read_chitubox(bytes: &[u8], format: ResinFormat) -> Result<ResinFile, FormatE
             other => other,
         })?;
         if index < count {
+            let b = block.as_ref();
             layers.push(ResinLayer {
                 z_mm,
-                exposure_s: exposure,
-                light_off_s: off,
+                // what the block says wins over the table where it says something (as the project the layout comes from does)
+                exposure_s: b.and_then(|b| b.exposure_s).unwrap_or(exposure),
+                light_off_s: b.and_then(|b| b.light_off_s).unwrap_or(off),
                 data_bytes: len as u32,
+                lift_mm: b.and_then(|b| b.lift_mm),
+                lift_speed_mm_min: b.and_then(|b| b.lift_speed_mm_min),
+                retract_speed_mm_min: b.and_then(|b| b.retract_speed_mm_min),
+                light_power: b.and_then(|b| b.light_power),
             });
         }
     }
@@ -877,7 +957,7 @@ fn read_chitubox(bytes: &[u8], format: ResinFormat) -> Result<ResinFile, FormatE
         volume_ml: positive(ext_f32(20)),
         level_sets,
         encrypted: key != 0,
-        printer: String::new(),
+        printer,
         profile: String::new(),
         layers,
         layers_checked: entries,
@@ -1471,6 +1551,75 @@ mod tests {
         let e = read(&version_3(7, vec![rle7_layer(), vec![0x7F]]), &limits()).unwrap_err();
         assert_eq!(refusal_kind(&e), None, "{e}");
         assert!(e.to_string().contains("layer 2"), "{e}");
+    }
+
+    #[test]
+    fn a_ctb_version_3_gives_the_settings_of_each_layer_and_the_name_of_the_machine() {
+        let mut file = version_3(0x1234_5678, vec![rle7_layer(), rle7_layer()]);
+        let table_at = HEADER_BYTES + 60;
+        // the block of each layer is just before its image: a different lift for each
+        for i in 0..2usize {
+            let coded_at = le_u32(&file, table_at + i * TABLE_RECORD + 12) as usize;
+            let at = coded_at - LAYER_BLOCK_MIN;
+            put_f32(&mut file, at + 0x04, 3.5 + i as f32); // the exposure of the layer
+            put_f32(&mut file, at + 0x28, 6.0 + i as f32); // the lift
+            put_f32(&mut file, at + 0x2C, 120.0); // the speed of the lift
+            put_f32(&mut file, at + 0x38, 150.0); // the speed of the retract
+            put_f32(&mut file, at + 0x50, 255.0); // the power of the light
+        }
+        // the second extension record, at the end of the file, and the name it points at
+        let name = b"Test Machine";
+        let record_at = file.len();
+        let mut record = vec![0u8; 0x4C];
+        put_u32(&mut record, 0x1C, (record_at + 0x4C) as u32);
+        put_u32(&mut record, 0x20, name.len() as u32);
+        file.extend_from_slice(&record);
+        file.extend_from_slice(name);
+        put_u32(&mut file, 0x68, record_at as u32);
+        put_u32(&mut file, 0x6C, 0x4C);
+        let info = read(&file, &limits()).unwrap();
+        assert_eq!(info.printer, "Test Machine");
+        assert_eq!(info.layers[0].exposure_s, 3.5);
+        assert_eq!(info.layers[1].exposure_s, 4.5);
+        assert_eq!(info.layers[0].lift_mm, Some(6.0));
+        assert_eq!(info.layers[1].lift_mm, Some(7.0));
+        assert_eq!(info.layers[1].lift_speed_mm_min, Some(120.0));
+        assert_eq!(info.layers[1].retract_speed_mm_min, Some(150.0));
+        assert_eq!(info.layers[1].light_power, Some(255.0));
+        // what the block does not say stays what the table says, and a number that cannot be is left out
+        let plain = read(&version_3(0, vec![rle7_layer()]), &limits()).unwrap();
+        assert_eq!(
+            (plain.layers[0].exposure_s, plain.layers[0].lift_mm),
+            (2.0, None)
+        );
+        assert_eq!(plain.printer, "");
+        let coded_at = le_u32(&file, table_at + 12) as usize;
+        put_f32(&mut file, coded_at - LAYER_BLOCK_MIN + 0x28, f32::NAN);
+        put_f32(&mut file, coded_at - LAYER_BLOCK_MIN + 0x2C, -5.0);
+        let odd = read(&file, &limits()).unwrap();
+        assert_eq!(
+            (odd.layers[0].lift_mm, odd.layers[0].lift_speed_mm_min),
+            (None, None)
+        );
+        // a name that is outside the file is no name, not an error; a version 2 has none
+        put_u32(&mut file, record_at + 0x1C, u32::MAX);
+        assert_eq!(read(&file, &limits()).unwrap().printer, "");
+        let two = plain_v2_with_record();
+        assert_eq!(read(&two, &limits()).unwrap().printer, "");
+    }
+
+    /// A version 2 file whose second extension record points at a name: version 2 does not read it.
+    fn plain_v2_with_record() -> Vec<u8> {
+        let mut file = plain(CTB_MAGIC, vec![rle7_layer()]);
+        let record_at = file.len();
+        let mut record = vec![0u8; 0x4C];
+        put_u32(&mut record, 0x1C, (record_at + 0x4C) as u32);
+        put_u32(&mut record, 0x20, 4);
+        file.extend_from_slice(&record);
+        file.extend_from_slice(b"Name");
+        put_u32(&mut file, 0x68, record_at as u32);
+        put_u32(&mut file, 0x6C, 0x4C);
+        file
     }
 
     #[test]

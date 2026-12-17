@@ -104,7 +104,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
   phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE]
-  phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
+  phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"] [--paint FILE]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
   phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set \"key=value;key=value\"]
   phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
   phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
@@ -141,8 +141,8 @@ the maker states are kept to. --start-gcode and --end-gcode add your own lines t
 without slicing, whether the job fits and keeps to the machine. --turn turns the part about the vertical, --scale sizes it and --copies lays several of it in rows on the bed
 (all of them or none); --set changes single settings over the settings file and --save-settings writes the ones the slice used. --tools slices with several materials: one filament of the
 catalog per tool (the first is T0) with its colour, --changes says from which layer, or from which height, another tool prints, --multi-settings and --multi-set give the purge tower and the purge, and --head-offsets
-the place of each head of a toolchanger from the first; a printer without a system for several materials is refused, and so is a tower that does not fit; the package then lists one filament per tool. `check-sequence` prints the copies one after another, the lowest first, and puts the head (a profile of steps over the tip) and the gantry at every point
-of every layer against the heights of the parts already finished, with their brim and supports; the head and gantry figures are those of --collision-settings (`head_sections`, `gantry_z_mm`, `gantry_half_y_mm`, `cell_mm`, `margin_mm`, `max_conflicts`),
+the place of each head of a toolchanger from the first, --paint FILE (runs of triangles as COUNT:TOOL, for one part, instead of --changes) gives each layer the tool that has most of its painted surface (the colour changes between layers, never inside one); a printer without a system for several materials is refused, and so is a tower that does not fit; the package then lists one filament per tool. `check-sequence` prints the copies one after another, the lowest first, and puts the head (a profile of steps over the tip) and the gantry at every point
+of every layer against the heights of the parts already finished, with their brim and supports; the head and gantry figures are those of --collision-settings (or, with no flag, of the file the key `collision_settings` of --config names; `head_sections`, `gantry_z_mm`, `gantry_half_y_mm`, `cell_mm`, `margin_mm`, `max_conflicts`),
 careful guesses until the owner sets them for the printer, and the exit code is 1 when the head would hit a part (the moves between lines are not looked at). A name that ends in .gcode.3mf writes the package
 of a printer of the Bambu family (G-code, checksum, picture and figures; its layout is not published in full by the maker and no printer has been given one); `project` checks such
 a package and takes its G-code or its picture out. With --report it also tells the material, its cost, the time and the layers. `resins` lists the resins and, with --part-ml, what a part of that
@@ -2034,6 +2034,7 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
             "multi-settings",
             "multi-set",
             "head-offsets",
+            "paint",
         ],
         &["force", "hardened", "report"],
     ) {
@@ -2043,7 +2044,7 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
     let [model] = p.positional.as_slice() else {
         return Outcome::usage("slice takes one model file");
     };
-    let multi = match multi_spec(&p) {
+    let mut multi = match multi_spec(&p) {
         Ok(m) => m,
         Err(o) => return o,
     };
@@ -2160,6 +2161,44 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
         Err(e) => return Outcome::fail(format!("{model}: {e}")),
     };
     let mut several = None;
+    if let Some(path) = p.flags.get("paint") {
+        // the paint of the model: the layers get the tool that has most of their painted surface
+        if !multi.is_on() {
+            return Outcome::usage("--paint belongs to --tools");
+        }
+        if !multi.changes.trim().is_empty() {
+            return Outcome::usage(
+                "--paint gives the changes of tool: do not give --changes as well",
+            );
+        }
+        if bed.copies > 1 {
+            return Outcome::usage(
+                "--paint is for one part: the paint is of the triangles of one model",
+            );
+        }
+        let tools = multi
+            .tools
+            .split(',')
+            .filter(|w| !w.trim().is_empty())
+            .count();
+        let found = read_text(path)
+            .and_then(|t| {
+                multi_job::parse_paint(&t, mesh.triangles.len(), tools)
+                    .map_err(|e| format!("{path}: {e}"))
+            })
+            .and_then(|paint| multi_job::paint_changes(&plan, &mesh, &paint));
+        match found {
+            Ok((first, changes)) => {
+                multi.first_tool = first;
+                multi.changes = changes
+                    .iter()
+                    .map(|(l, t)| format!("{l}:{t}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+            }
+            Err(e) => return Outcome::fail(e),
+        }
+    }
     if multi.is_on() {
         let catalog = match FilamentCatalog::builtin() {
             Ok(c) => c,
@@ -2498,8 +2537,17 @@ fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
             "check-sequence needs --copies 2 or more: one part has nothing to hit",
         );
     }
-    let mut collide = match p.flags.get("collision-settings") {
-        Some(path) => match read_text(path)
+    let mut state = match state_of(&p, env_lang) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(e),
+    };
+    // the figures of the head come from --collision-settings, else from the key `collision_settings` of the settings file (as the window does), else the careful defaults
+    let collide_path =
+        p.flags.get("collision-settings").cloned().or_else(|| {
+            Some(state.config.collision_settings.clone()).filter(|c| !c.trim().is_empty())
+        });
+    let mut collide = match collide_path {
+        Some(path) => match read_text(&path)
             .and_then(|t| CollisionConfig::from_text(&t).map_err(|e| format!("{path}: {e}")))
         {
             Ok(c) => c,
@@ -2518,10 +2566,6 @@ fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
             }
         }
     }
-    let mut state = match state_of(&p, env_lang) {
-        Ok(s) => s,
-        Err(e) => return Outcome::fail(e),
-    };
     if !state.select_printer(id) {
         return Outcome::fail(state.status.text(state.lang));
     }
@@ -2596,6 +2640,7 @@ fn multi_spec(p: &Parsed) -> Result<multi_job::MultiSpec, Outcome> {
         },
         settings_pairs: flag("multi-set"),
         offsets: flag("head-offsets"),
+        first_tool: 0,
     };
     if !spec.is_on() {
         for (name, set) in [
@@ -4016,6 +4061,48 @@ mod tests {
     }
 
     #[test]
+    fn a_painted_model_is_sliced_with_the_tool_that_has_most_of_each_layer() {
+        let model = write_cube("paint_cube.stl", Format::Stl);
+        let base = format!(
+            "slice {model} --printer bambu-lab-a1 --tools generic-pla:202020,generic-petg:f0f0f0"
+        );
+        // the cube has 12 triangles: painted all over with tool 1, the print starts with it and never changes
+        let all = tmp("paint_all.txt");
+        std::fs::write(&all, "# all over\n12:1\n").unwrap();
+        let r = run(&args(&format!("{base} --paint {all}")), None);
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(!r.out.contains("change at layer"), "{}", r.out);
+        // half of the triangles with each tool: the layers follow the paint, and the plan has a change or none, never a mistake
+        let half = tmp("paint_half.txt");
+        std::fs::write(&half, "6:0,6:1\n").unwrap();
+        assert_eq!(run(&args(&format!("{base} --paint {half}")), None).code, 0);
+        // a paint that does not cover the model, a tool that does not exist and a paint with --changes or without tools are refused
+        let short = tmp("paint_short.txt");
+        std::fs::write(&short, "5:0\n").unwrap();
+        let r = run(&args(&format!("{base} --paint {short}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("paint_short.txt"), "{}", r.err);
+        let odd = tmp("paint_odd.txt");
+        std::fs::write(&odd, "12:7\n").unwrap();
+        assert_eq!(run(&args(&format!("{base} --paint {odd}")), None).code, 1);
+        assert_eq!(
+            run(&args(&format!("{base} --paint {all} --changes 10:1")), None).code,
+            2
+        );
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer bambu-lab-a1 --paint {all}"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 2);
+        assert_eq!(
+            run(&args(&format!("{base} --paint {all} --copies 2")), None).code,
+            2
+        );
+    }
+
+    #[test]
     fn export_project_writes_the_model_with_the_settings_where_each_slicer_keeps_them() {
         use p3dp_formats::project3mf::Producer;
         let model = write_cube("export_project_cube.stl", Format::Stl);
@@ -4185,6 +4272,38 @@ mod tests {
         let r = run(&args(&format!("{base} --collision-settings {file}")), None);
         assert_eq!(r.code, 1);
         assert!(r.err.contains("sequence_collide.cfg"), "{}", r.err);
+        // with no flag, the key `collision_settings` of the settings file is read, and the flag wins over it
+        std::fs::write(
+            &file,
+            "head_sections = 0:2:2\ngantry_half_y_mm = 0\nmargin_mm = 0\n",
+        )
+        .unwrap();
+        let cfg = tmp("sequence_app.cfg");
+        std::fs::write(&cfg, format!("collision_settings = {file}\n")).unwrap();
+        let r = run(
+            &args(&format!(
+                "{base} --config {cfg} --collision-set cell_mm=0.5"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        std::fs::write(&file, "head = 1\n").unwrap();
+        let r = run(&args(&format!("{base} --config {cfg}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("sequence_collide.cfg"), "{}", r.err);
+        let other = tmp("sequence_other.cfg");
+        std::fs::write(
+            &other,
+            "head_sections = 0:2:2\ngantry_half_y_mm = 0\nmargin_mm = 0\n",
+        )
+        .unwrap();
+        let r = run(
+            &args(&format!(
+                "{base} --config {cfg} --collision-settings {other} --collision-set cell_mm=0.5"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
         // one part has nothing to hit, and the flags are checked
         let one = format!("check-sequence {model} --printer bambu-lab-a1");
         assert_eq!(run(&args(&one), None).code, 2);

@@ -19,9 +19,9 @@ fn invalid(s: impl Into<String>) -> LinkError {
     LinkError::Invalid(s.into())
 }
 
-/// The verbs this client sends.
-const VERBS: [&str; 9] = [
-    "USER", "PASS", "PBSZ", "PROT", "TYPE", "PASV", "STOR", "QUIT", "NOOP",
+/// The verbs this client sends. The only ones that read are LIST and RETR; there is no verb that deletes, renames or makes a folder.
+const VERBS: [&str; 11] = [
+    "USER", "PASS", "PBSZ", "PROT", "TYPE", "PASV", "STOR", "QUIT", "NOOP", "LIST", "RETR",
 ];
 
 /// Builds a command line (with its CR LF). The verb must be one of the list, and the argument must have no CR, LF or NUL.
@@ -214,6 +214,91 @@ pub fn upload_steps(user: &str, password: &Secret, name: &str) -> Result<Vec<Ste
     ])
 }
 
+/// The commands that come before a read of the storage of the printer, over an FTP connection that is already in TLS: the same login and the passive address as the upload, with
+/// no store. `LIST` or `RETR` follows (`list_line`, `retr_line`) and `QUIT` ends.
+pub fn read_login_steps(user: &str, password: &Secret) -> Result<Vec<Step>, LinkError> {
+    if user.is_empty() {
+        return Err(invalid("the user name is empty"));
+    }
+    let step = |verb: &str, arg: Option<&str>, expect: &'static [u16], secret: bool| {
+        command(verb, arg).map(|line| Step {
+            line,
+            expect,
+            secret,
+        })
+    };
+    Ok(vec![
+        step("USER", Some(user), &[2, 3], false)?,
+        step("PASS", Some(password.expose()), &[2], true)?,
+        step("PBSZ", Some("0"), &[2], false)?,
+        step("PROT", Some("P"), &[2], false)?,
+        step("TYPE", Some("I"), &[2], false)?,
+        step("PASV", None, &[2], false)?,
+    ])
+}
+
+/// The line that asks for the list of the files of the folder the login lands in.
+pub fn list_line() -> Result<String, LinkError> {
+    command("LIST", None)
+}
+
+/// The line that asks for one file, by a name that is checked like every other file name of the program.
+pub fn retr_line(name: &str) -> Result<String, LinkError> {
+    command("RETR", Some(safe_file_name(name)?))
+}
+
+/// The most files that a list keeps.
+pub const MAX_LISTED: usize = 1000;
+
+/// One file of the list of the printer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub name: String,
+    pub bytes: u64,
+}
+
+/// Reads the answer to LIST, in the format of the Unix `ls -l` that the printers use (`-rw-r--r-- 1 ftp ftp 1234 Dec 17 10:00 name.3mf`). Only regular files are kept (a line
+/// that starts with `-`); a folder, a link, a line of another shape and a name that the program would not accept are skipped, never an error, and the list is cut at `MAX_LISTED`.
+/// Returns the files and how many lines were left out.
+pub fn parse_list(text: &str, accept: impl Fn(&str) -> bool) -> (Vec<Listed>, usize) {
+    let mut files = Vec::new();
+    let mut skipped = 0usize;
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        if line.trim().is_empty() {
+            continue;
+        }
+        let parsed = (|| {
+            if !line.starts_with('-') {
+                return None;
+            }
+            // mode, links, owner, group, size, month, day, time or year, name (the name may hold spaces)
+            let mut rest = line;
+            let mut fields = Vec::with_capacity(8);
+            for _ in 0..8 {
+                rest = rest.trim_start();
+                let end = rest.find(char::is_whitespace)?;
+                fields.push(&rest[..end]);
+                rest = &rest[end..];
+            }
+            let name = rest.strip_prefix(' ').unwrap_or(rest.trim_start());
+            let bytes = fields[4].parse::<u64>().ok()?;
+            if name.is_empty() || !accept(name) {
+                return None;
+            }
+            Some(Listed {
+                name: name.to_string(),
+                bytes,
+            })
+        })();
+        match parsed {
+            Some(f) if files.len() < MAX_LISTED => files.push(f),
+            _ => skipped += 1,
+        }
+    }
+    (files, skipped)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,7 +308,12 @@ mod tests {
     fn a_command_has_one_line_and_a_verb_from_the_list() {
         assert_eq!(command("USER", Some("bblp")).unwrap(), "USER bblp\r\n");
         assert_eq!(command("PASV", None).unwrap(), "PASV\r\n");
-        for bad in ["DELE", "user", "RETR", "SITE", ""] {
+        // the only verbs that read are LIST and RETR; nothing deletes, renames or makes a folder
+        assert_eq!(command("LIST", None).unwrap(), "LIST\r\n");
+        assert_eq!(command("RETR", Some("a.3mf")).unwrap(), "RETR a.3mf\r\n");
+        for bad in [
+            "DELE", "user", "SITE", "RNFR", "RNTO", "MKD", "RMD", "APPE", "ABOR", "",
+        ] {
             assert!(command(bad, None).is_err(), "{bad:?}");
         }
         // a name cannot start a second command
@@ -344,6 +434,45 @@ mod tests {
                 },
                 "1.2.3.4",
             );
+        }
+    }
+
+    #[test]
+    fn a_list_keeps_regular_files_with_a_name_that_is_accepted_and_counts_the_rest() {
+        let text = "drwxr-xr-x 2 ftp ftp 4096 Dec 17 10:00 cache\r\n\
+                    -rw-r--r-- 1 ftp ftp 12345 Dec 17 10:00 my part v2.gcode.3mf\r\n\
+                    -rw-r--r--   1 ftp   ftp   77 Dec 17  2025 b.gcode\r\n\
+                    -rw-r--r-- 1 ftp ftp x Dec 17 10:00 broken size.3mf\r\n\
+                    -rw-r--r-- 1 ftp ftp 5 Dec 17 10:00 ../evil.3mf\r\n\
+                    total 3\r\n\r\n";
+        let accept = |n: &str| n.ends_with(".3mf") && !n.contains("..") || n.ends_with(".gcode");
+        let (files, skipped) = parse_list(text, accept);
+        let seen: Vec<(&str, u64)> = files.iter().map(|f| (f.name.as_str(), f.bytes)).collect();
+        assert_eq!(seen, [("my part v2.gcode.3mf", 12345), ("b.gcode", 77)]);
+        assert_eq!(skipped, 4);
+        assert_eq!(parse_list("", accept), (Vec::new(), 0));
+        // the list is cut at the limit
+        let many: String = (0..MAX_LISTED + 5)
+            .map(|i| format!("-rw-r--r-- 1 ftp ftp 1 Dec 17 10:00 f{i}.gcode\r\n"))
+            .collect();
+        let (files, skipped) = parse_list(&many, accept);
+        assert_eq!((files.len(), skipped), (MAX_LISTED, 5));
+    }
+
+    #[test]
+    fn the_steps_of_a_read_have_no_store_and_the_name_of_a_file_is_checked() {
+        let steps = read_login_steps("bblp", &Secret::new("12345678")).unwrap();
+        let verbs: Vec<&str> = steps
+            .iter()
+            .map(|s| s.line.split(' ').next().unwrap().trim_end())
+            .collect();
+        assert_eq!(verbs, ["USER", "PASS", "PBSZ", "PROT", "TYPE", "PASV"]);
+        assert!(steps.iter().any(|s| s.masked() == "PASS ***"));
+        assert!(read_login_steps("", &Secret::new("1")).is_err());
+        assert_eq!(list_line().unwrap(), "LIST\r\n");
+        assert_eq!(retr_line("a b.3mf").unwrap(), "RETR a b.3mf\r\n");
+        for bad in ["../a.3mf", "a.exe", "a\r\nDELE x.3mf", ""] {
+            assert!(retr_line(bad).is_err(), "{bad:?}");
         }
     }
 }

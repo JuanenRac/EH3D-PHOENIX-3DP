@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **The files of a Bambu Lab printer can be listed and read, read-only** (`phoenix-3dp bambu-direct files` and `bambu-direct fetch NAME FILE`, `p3dp_link::bambu_ftps::list` and `download`): the same FTP over TLS as the upload, to the pinned certificate only, to see the names and sizes of the `.3mf` and `.gcode` files on the storage and to bring one into a file of this computer that did not exist. It is off (`bambu_allow_files_read = off`; the switch of the upload does not open it) and asks for `--yes` each time; a name that is not plain is refused before anything is opened, a file over `bambu_max_upload_mb` is cut and refused, and the client has no command that writes, deletes or renames. Tried only against printers made in memory and a simulator on a socket of this computer; the words are in the eight languages and have not been reviewed by a native speaker.
+- **A `.ctb` of version 3 gives the settings of each layer and the name of the machine** (`ResinLayer::lift_mm`, `lift_speed_mm_min`, `retract_speed_mm_min`, `light_power`, and `ResinFile::printer`): the block of settings that sits before the coded image of each layer is read for the exposure, the off time, the lift, the speeds and the power of the light, each kept only if it is a sensible number, and the second extension record points at the name of the machine. Made from the public description of the layout (the notice of uv3dp, MIT, says so); no real file has been tried, so version 3 is still marked as not tested.
+- **Painted models become changes of tool by layer** (`slice ... --tools ... --paint FILE`, `multi_job::parse_paint` and `paint_changes`): the file lists runs of triangles as `COUNT:TOOL` and every layer gets the tool that has most of its painted surface (a triangle counts with its area, shared among the layers it crosses); the print starts with the tool of the first layer (`MultiSpec::first_tool`). The colour changes between layers, never inside one; it belongs to `--tools`, takes the place of `--changes` and is for one part.
+
+### Changed
+
+- **`check-sequence` reads the key `collision_settings`** of the settings file (`--config FILE`) when `--collision-settings` is not given, as the window does; the flag wins over the key, and a mistake in the file it names says which file.
+
+
 ## [0.1.8] - Slicing with several materials, collisions by shape, projects for other slicers and the Device tab pushed to over a WebSocket and a ticket
 
 ### Changed

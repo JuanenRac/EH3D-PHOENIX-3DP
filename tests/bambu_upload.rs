@@ -353,6 +353,48 @@ fn serve_ftp(socket: TcpStream, config: &Arc<ServerConfig>, mode: Ftp, log: &Mut
                 log.lock().unwrap().stored.push((arg.to_string(), got));
                 say(&mut stream, "226 Transfer complete");
             }
+            "LIST" | "RETR" => {
+                let body: Vec<u8> = if verb == "LIST" {
+                    let mut text = String::from("drwxr-xr-x 2 ftp ftp 4096 Dec 17 10:00 cache\r\n");
+                    for (n, d) in STORAGE {
+                        text.push_str(&format!(
+                            "-rw-r--r-- 1 ftp ftp {} Dec 17 10:00 {n}\r\n",
+                            d.len()
+                        ));
+                    }
+                    text.into_bytes()
+                } else if let Some((_, d)) = STORAGE.iter().find(|(n, _)| *n == arg) {
+                    d.to_vec()
+                } else {
+                    say(&mut stream, "550 No such file");
+                    continue;
+                };
+                let Some(l) = listener.take() else {
+                    say(&mut stream, "425 No data connection");
+                    continue;
+                };
+                l.set_nonblocking(true).unwrap();
+                let started = Instant::now();
+                let data_socket = loop {
+                    match l.accept() {
+                        Ok((s, _)) => break s,
+                        Err(_) if started.elapsed() < Duration::from_secs(5) => {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(_) => return,
+                    }
+                };
+                data_socket.set_nonblocking(false).unwrap();
+                let Some(mut data) = handshake(data_socket, config) else {
+                    return;
+                };
+                say(&mut stream, "150 Here it comes");
+                let _ = data.write_all(&body);
+                data.conn.send_close_notify();
+                let _ = data.flush();
+                drop(data);
+                say(&mut stream, "226 Transfer complete");
+            }
             "QUIT" => {
                 say(&mut stream, "221 Goodbye");
                 return;
@@ -361,6 +403,16 @@ fn serve_ftp(socket: TcpStream, config: &Arc<ServerConfig>, mode: Ftp, log: &Mut
         }
     }
 }
+
+/// What is on the storage of the simulated printer: the name and the bytes.
+const STORAGE: &[(&str, &[u8])] = &[
+    (
+        "cube v2.gcode.3mf",
+        b"PK\x03\x04the first package of the storage",
+    ),
+    ("old.gcode", b"G28\nG1 X10\n"),
+    ("notes.txt", b"not a print file"),
+];
 
 /// The camera: the greeting is read and checked, and then the pictures.
 fn serve_camera(socket: TcpStream, config: &Arc<ServerConfig>, mode: Cam, log: &Mutex<Log>) {
@@ -851,4 +903,127 @@ fn the_window_uploads_a_package_and_knows_its_plates_and_takes_a_picture() {
     assert_eq!(picture, jpeg(2000));
     assert!(printer.log().orders.is_empty());
     clean(path.parent().unwrap());
+}
+
+/// The settings with the reading of the files switched on (the upload stays off).
+fn read_setup(printer: &Printer, name: &str, extra: &str) -> (PathBuf, PathBuf) {
+    let dir = work_dir(name);
+    let config = dir.join("settings.cfg");
+    std::fs::write(
+        &config,
+        printer.settings(&format!("bambu_allow_files_read = on\n{extra}")),
+    )
+    .unwrap();
+    (dir, config)
+}
+
+#[test]
+fn the_files_of_the_printer_are_listed_and_one_is_read_over_tls_and_nothing_is_written() {
+    let printer = Printer::start();
+    let (dir, config) = read_setup(&printer, "read_good", "");
+    let (code, out, err) = run("files --yes", &config);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("2 file(s) on the printer (2 line(s) left out)"),
+        "{out}"
+    );
+    assert!(out.contains("cube v2.gcode.3mf\t"), "{out}");
+    assert!(out.contains("old.gcode\t11"), "{out}");
+    assert!(
+        !out.contains("notes.txt") && !out.contains("cache"),
+        "{out}"
+    );
+    // one file, into a file that did not exist
+    let target = dir.join("cube.gcode.3mf");
+    let (code, out, err) = run(
+        &format!("fetch cube v2.gcode.3mf {} --yes", target.display()),
+        &config,
+    );
+    // the words of the command are split on spaces: the name with spaces is one file that has to be asked for by a name without them, so this is a usage error
+    assert_eq!(code, 2, "{out}{err}");
+    let (code, out, err) = run(
+        &format!("fetch old.gcode {} --yes", target.display()),
+        &config,
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("Read old.gcode (11 bytes)"), "{out}");
+    assert_eq!(std::fs::read(&target).unwrap(), b"G28\nG1 X10\n");
+    // a file is never written over
+    let (code, _, err) = run(
+        &format!("fetch old.gcode {} --yes", target.display()),
+        &config,
+    );
+    assert_eq!(code, 1);
+    assert!(err.contains("never written over"), "{err}");
+    let log = printer.log();
+    let verbs: Vec<&str> = log
+        .ftp_commands
+        .iter()
+        .map(|c| c.split(' ').next().unwrap())
+        .collect();
+    // no command that writes or deletes ever went to the printer, and the state line was never opened
+    assert!(
+        verbs
+            .iter()
+            .all(|v| !["STOR", "DELE", "RNFR", "RNTO", "MKD", "RMD", "APPE"].contains(v)),
+        "{verbs:?}"
+    );
+    assert!(log.stored.is_empty() && log.mqtt_connections == 0);
+    clean(&dir);
+}
+
+#[test]
+fn reading_the_files_is_off_by_default_needs_the_yes_and_a_bad_name_opens_nothing() {
+    let printer = Printer::start();
+    let dir = work_dir("read_off");
+    let config = dir.join("settings.cfg");
+    // the upload switch does not open the reading
+    std::fs::write(&config, printer.settings("bambu_allow_upload = on\n")).unwrap();
+    let (code, _, err) = run("files --yes", &config);
+    assert_eq!(code, 1);
+    assert!(err.contains("bambu_allow_files_read"), "{err}");
+    std::fs::write(&config, printer.settings("bambu_allow_files_read = on\n")).unwrap();
+    let (code, _, err) = run("files", &config);
+    assert_eq!(code, 2);
+    assert!(err.contains("--yes"), "{err}");
+    let out_file = dir.join("x.3mf");
+    for name in ["../a.3mf", "a.txt", ".hidden.3mf"] {
+        let (code, _, _) = run(
+            &format!("fetch {name} {} --yes", out_file.display()),
+            &config,
+        );
+        assert_eq!(code, 1, "{name}");
+    }
+    assert!(!out_file.exists());
+    // the fetch of a file that is not there is the refusal of the printer and leaves no file
+    let (code, _, err) = run(
+        &format!("fetch none.3mf {} --yes", out_file.display()),
+        &config,
+    );
+    assert_eq!(code, 1);
+    assert!(err.contains("bambu-upload-refused"), "{err}");
+    assert!(!out_file.exists());
+    clean(&dir);
+}
+
+#[test]
+fn another_certificate_gets_neither_the_code_nor_a_request_to_read() {
+    let printer = Printer::start();
+    let (dir, config) = read_setup(&printer, "read_cert", "");
+    let other = Fingerprint::of_der(b"another certificate").to_hex();
+    std::fs::write(
+        &config,
+        with_line(
+            &std::fs::read_to_string(&config).unwrap(),
+            "bambu_fingerprint",
+            &other,
+        ),
+    )
+    .unwrap();
+    let (code, _, err) = run("files --yes", &config);
+    assert_eq!(code, 1);
+    assert!(err.contains("bambu-upload-wrong-certificate"), "{err}");
+    let log = printer.log();
+    assert!(log.ftp_commands.is_empty(), "{:?}", log.ftp_commands);
+    clean(&dir);
 }

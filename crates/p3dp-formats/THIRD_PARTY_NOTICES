@@ -6,7 +6,8 @@ uv3dp
 
 The layout of version 3 of the .ctb files of resin printers and the key stream that ciphers their layers (and one pair of
 known values of that stream, used in a test) follow the code of the project uv3dp (https://github.com/ezrec/uv3dp), which
-names https://github.com/cbiffle/catibo as the source of the key stream. The reader is written for this program.
+names https://github.com/cbiffle/catibo as the source of the key stream. The fields of the block of settings of each layer, the record that points at the name of the machine
+and the places of the figures in them were read from the same project too, as a description of the layout; no code was copied. The reader is written for this program.
 
 MIT License
 
