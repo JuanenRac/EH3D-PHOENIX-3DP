@@ -38,6 +38,7 @@ pub mod preview;
 pub mod project;
 pub mod report;
 pub mod ribbon;
+pub mod sequence_check;
 pub mod server_ui;
 pub mod shade;
 pub mod shot;

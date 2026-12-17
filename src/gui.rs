@@ -30,6 +30,7 @@ use crate::panels::{self, id as pid, Cmd, LayoutWatch, MenuFacts};
 use crate::preflight::{self, Severity};
 use crate::preview::{self, PreviewState};
 use crate::ribbon;
+use crate::sequence_check::{self, SequenceJob, SequenceOutcome};
 use crate::server_ui::{self, ServerUi};
 use crate::shade::{self, LineKind, ShadedTriangle, StdView};
 use crate::shot::{self, ShotRequest, WindowArgs};
@@ -257,6 +258,10 @@ struct App {
     live_error: Option<String>,
     /// Where the stream of events of a server comes from (only a server in memory has one; a real server keeps being read when the person asks).
     events_source: Option<Box<dyn EventsSource>>,
+    /// The check of the print order of the parts of the bed, while it runs.
+    seq_job: Option<SequenceJob>,
+    /// What the last check said, with the places of the parts it was made for (it is dropped when a part moves).
+    seq_outcome: Option<(String, Result<SequenceOutcome, String>)>,
     server: ServerUi,
     scheme: Scheme,
     show_help: bool,
@@ -369,6 +374,8 @@ impl App {
             live_at: None,
             live_error: None,
             events_source,
+            seq_job: None,
+            seq_outcome: None,
             server,
             scheme,
             show_help: false,
@@ -2024,6 +2031,83 @@ impl App {
 
     // ---- the Prepare tab: the right panel
 
+    /// The check of the print order: with two parts or more on the bed, a button that slices each part where it stands and puts the head and the gantry against the parts already
+    /// finished; what it says stays until a part moves.
+    fn sequence_section(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
+        let places = format!("{:?}", self.studio.boxes());
+        if let Some(answer) = self.seq_job.as_ref().and_then(SequenceJob::poll) {
+            self.seq_job = None;
+            self.seq_outcome = Some((places.clone(), answer));
+        }
+        if self.seq_outcome.as_ref().is_some_and(|(k, _)| *k != places) {
+            self.seq_outcome = None;
+        }
+        if self.studio.plate.len() < sequence_check::MIN_PARTS {
+            ui.label(
+                egui::RichText::new(Msg::SeqCheckNeedParts.tr(lang))
+                    .small()
+                    .color(col(self.look.dim)),
+            );
+            return;
+        }
+        let running = self.seq_job.is_some();
+        if ui
+            .add_enabled(!running, egui::Button::new(Msg::SeqCheckTitle.tr(lang)))
+            .clicked()
+        {
+            self.start_sequence_check();
+        }
+        if running {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(150));
+        }
+        match &self.seq_outcome {
+            Some((_, Ok(o))) => {
+                let colour = if o.is_clear() {
+                    self.look.good
+                } else {
+                    self.look.danger
+                };
+                for line in o.lines(lang) {
+                    ui.label(egui::RichText::new(line).small().color(col(colour)));
+                }
+                ui.label(
+                    egui::RichText::new(Msg::SimulatorOnly.tr(lang))
+                        .small()
+                        .color(col(self.look.dim)),
+                );
+            }
+            Some((_, Err(e))) => {
+                ui.label(
+                    egui::RichText::new(fill(Msg::Problem.tr(lang), &[e]))
+                        .small()
+                        .color(col(self.look.danger)),
+                );
+            }
+            None => {}
+        }
+    }
+
+    fn start_sequence_check(&mut self) {
+        let Some(printer) = self.state.printer().cloned() else {
+            return;
+        };
+        let parts: Vec<Mesh> = self
+            .studio
+            .world_parts()
+            .iter()
+            .map(|(_, m)| m.clone())
+            .collect();
+        self.seq_outcome = None;
+        self.seq_job = Some(SequenceJob::spawn(
+            parts,
+            printer,
+            self.preview.config.clone(),
+            self.state.config.collision_settings.clone(),
+        ));
+    }
+
     fn objects_panel(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         let volume = self.volume();
@@ -2054,6 +2138,7 @@ impl App {
                 self.studio.arrange(volume, &self.state.config);
             }
         });
+        self.sequence_section(ui);
         let rows: Vec<(u32, String)> = self
             .studio
             .plate

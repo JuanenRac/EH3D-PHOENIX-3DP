@@ -207,7 +207,8 @@ mod tests {
             }
             assert!(!live.has_more() && live.taken >= 4, "{kind:?}");
             assert!(
-                progress.windows(2).all(|w| w[0] <= w[1]) && progress[0] < progress[progress.len() - 1],
+                progress.windows(2).all(|w| w[0] <= w[1])
+                    && progress[0] < progress[progress.len() - 1],
                 "{kind:?} {progress:?}"
             );
             // nothing more to take: the panel was never asked

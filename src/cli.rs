@@ -18,6 +18,7 @@ use crate::multi_job;
 use crate::objects::{Plate, MAX_OBJECTS, SCALE_MAX, SCALE_MIN};
 use crate::package::{self, Facts, Target};
 use crate::report;
+use crate::sequence_check::SequenceOutcome;
 use eh3d_printers::{Level, Processes};
 use p3dp_core::Mesh;
 use p3dp_formats::gcode3mf::{self, Checksum};
@@ -2567,33 +2568,13 @@ fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
         Err(e) => return Outcome::fail(format!("{model}: {e}")),
     };
     let lang = state.lang;
-    let words: Vec<String> = order.iter().map(ToString::to_string).collect();
-    let mut out = fill(Msg::SeqOrder.tr(lang), &[&words.join(", ")]);
-    out.push('\n');
-    for h in &hits {
-        let what = match h.step {
-            Some(i) => fill(Msg::SeqStepHead.tr(lang), &[&(i + 1).to_string()]),
-            None => Msg::SeqStepGantry.tr(lang).to_string(),
-        };
-        out.push_str(&fill(
-            Msg::SeqHit.tr(lang),
-            &[
-                &h.printing.to_string(),
-                &h.finished.to_string(),
-                &h.layer.to_string(),
-                &format!("{:.1}", h.z_mm),
-                &format!("{:.1}", h.at[0]),
-                &format!("{:.1}", h.at[1]),
-                &format!("{:.1}", h.reaches_mm),
-                &what,
-            ],
-        ));
+    let found = SequenceOutcome { order, hits };
+    let mut out = String::new();
+    for line in found.lines(lang) {
+        out.push_str(&line);
         out.push('\n');
     }
-    if hits.is_empty() {
-        out.push_str(Msg::SeqClear.tr(lang));
-        out.push('\n');
-    }
+    let hits = found.hits;
     out.push_str(Msg::SimulatorOnly.tr(lang));
     out.push('\n');
     Outcome {
