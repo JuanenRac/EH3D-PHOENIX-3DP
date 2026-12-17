@@ -305,10 +305,38 @@ impl Writer {
     }
 }
 
+/// The same package with more entries: every entry of `package` is copied as it is, then `extra` are added. A name that is already there is an error, never replaced.
+pub fn with_entries(
+    package: &[u8],
+    extra: &[(&str, &[u8])],
+    limits: &Limits,
+) -> Result<Vec<u8>, FormatError> {
+    let a = Archive::open(package, limits)?;
+    let mut w = Writer::new();
+    for e in &a.entries {
+        w.add(&e.name, &a.read(e)?)?;
+    }
+    for (name, data) in extra {
+        w.add(name, data)?;
+    }
+    Ok(w.finish())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use p3dp_core::rng::Rng;
+
+    #[test]
+    fn entries_are_added_to_a_package_and_a_repeated_name_is_refused() {
+        let z = with_entries(&sample(), &[("new/c.txt", b"more")], &Limits::default()).unwrap();
+        let a = Archive::open(&z, &Limits::default()).unwrap();
+        assert_eq!(a.entries.len(), 4);
+        assert_eq!(a.read(a.find("a.txt").unwrap()).unwrap(), b"hello");
+        assert_eq!(a.read(a.find("new/c.txt").unwrap()).unwrap(), b"more");
+        assert!(with_entries(&sample(), &[("a.txt", b"x")], &Limits::default()).is_err());
+        assert!(with_entries(b"not a package", &[], &Limits::default()).is_err());
+    }
 
     fn sample() -> Vec<u8> {
         let mut w = Writer::new();

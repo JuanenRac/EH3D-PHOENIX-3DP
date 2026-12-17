@@ -31,7 +31,9 @@ use p3dp_gcode::{
     read_motion, risky_commands, BlockJob, ExtrusionLimits, Place,
 };
 use p3dp_link::bambu_feed::{Evidence, FakeTransport};
-use p3dp_profiles::export::{export, export_filament, export_process, Target as ExportTarget};
+use p3dp_profiles::export::{
+    export, export_filament, export_process, export_project_settings, Target as ExportTarget,
+};
 use p3dp_profiles::filament::{FilamentCatalog, Nozzle};
 use p3dp_profiles::{
     motion_limits, suite_machines, MotionLimits, PrinterProfile, ResinCatalog, ResinKind,
@@ -93,6 +95,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
   phoenix-3dp calibrate temperature-tower|pressure-advance|retraction|max-flow|flow|first-layer --printer ID [--start N] [--end N] [--steps N] [--layers N] [--out FILE.gcode] [--force] [--config FILE]
   phoenix-3dp export-profile ID|FILE --target prusa-ini|orca-json [--kind printer|filament|process] [--out FILE] [--force]
+  phoenix-3dp export-project MODEL --target prusa-ini|orca-json --printer ID --out FILE.3mf [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--name NAME] [--force]
   phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
   phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
   phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH --config FILE [--yes]
@@ -125,6 +128,7 @@ branch 3dp only; their exit code is 1 when there is something to read and 2 when
 (--printer, or `default_printer`), and --max-range and --max-step win over all of them.
 `calibrate` writes the G-code of a small test piece in which one setting changes from step to step (the temperature of the nozzle, the pressure advance, the retraction, the speed that grows the flow, the factor of the flow, or the
 level of a first layer), for the dialect, the temperature limits and the volume of the printer; without --out it only lists the steps. The figures it starts from are the `calibration_*` keys of the settings file, careful ones for a 0.4 mm nozzle and PLA; a step past a limit of the printer is refused, never cut down, and nothing has been printed on a real printer.
+`export-project` writes a model with the settings of its job (printer, filament, process) as a 3MF project of another slicer, the settings in the file that program keeps them in; it has not been opened there.
 `export-profile` writes a printer of the catalog as the settings file of another slicer (the shape and the height of the bed, the nozzle and the flavour of the G-code); --kind filament writes a filament of the catalog and --kind process the slicing settings of a file over the defaults. None has been opened in that program.
 `slice` makes the layers and the G-code of a closed model for a printer of the catalog and refuses, never cuts down, what does not fit or goes past a limit;
 without --out it only reports; with --process it starts from that process for the nozzle (the keys of --settings win over it); the highest speed, acceleration and flow
@@ -262,6 +266,7 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         "mesh" => mesh_check(rest),
         "calibrate" => calibrate(rest, env_lang),
         "export-profile" => export_profile(rest, env_lang),
+        "export-project" => export_project(rest, env_lang),
         "bambu-state" => bambu_state(rest, env_lang),
         "bambu-direct" => {
             crate::bambu_directcli::run(rest, env_lang, crate::bambu_directcli::Deps::system())
@@ -457,6 +462,116 @@ fn export_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
             Ok(()) => Outcome::ok(format!("{file}: written for {}\n", target.name())),
             Err(e) => Outcome::fail(e),
         },
+    }
+}
+
+/// `export-project MODEL --target prusa-ini|orca-json --printer ID --out FILE.3mf`: the model and the settings of the job (printer, filament, process) as a 3MF project that the
+/// other slicer opens: the settings go in the file that program keeps them in. The file has not been opened in those programs.
+fn export_project(args: &[String], env_lang: Option<&str>) -> Outcome {
+    let p = match parse(
+        args,
+        &[
+            "target", "printer", "settings", "config", "lang", "filament", "nozzle", "process",
+            "set", "out", "name",
+        ],
+        &["force", "hardened"],
+    ) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    let [model] = p.positional.as_slice() else {
+        return Outcome::usage("export-project takes one model file");
+    };
+    let Some(target) = p
+        .flags
+        .get("target")
+        .and_then(|t| ExportTarget::from_name(t))
+    else {
+        return Outcome::usage("export-project needs --target prusa-ini or orca-json");
+    };
+    let (Some(id), Some(out)) = (p.flags.get("printer"), p.flags.get("out")) else {
+        return Outcome::usage("export-project needs --printer ID and --out FILE.3mf");
+    };
+    let lower = out.to_ascii_lowercase();
+    if !lower.ends_with(".3mf") || lower.ends_with(gcode3mf::SUFFIX) {
+        return Outcome::usage(
+            "--out is a project: a name that ends in .3mf and not in .gcode.3mf",
+        );
+    }
+    let mut state = match state_of(&p, env_lang) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(e),
+    };
+    if !state.select_printer(id) {
+        return Outcome::fail(state.status.text(state.lang));
+    }
+    let Some(profile) = state.printer().cloned() else {
+        return Outcome::fail(format!("{id}: no such printer in the catalog"));
+    };
+    let job = match job_config(&p, &profile, state.lang) {
+        Ok(j) => j,
+        Err(e) => return e,
+    };
+    let filament = match p.flags.get("filament") {
+        None => None,
+        Some(fid) => match FilamentCatalog::builtin() {
+            Ok(c) => match c.find(fid) {
+                Some(f) => Some(f.clone()),
+                None => return Outcome::fail(format!("{fid}: no such filament")),
+            },
+            Err(e) => return Outcome::fail(e.to_string()),
+        },
+    };
+    if same_file(model, out) {
+        return Outcome::fail(format!("{out}: the output is the model"));
+    }
+    if !p.flags.contains_key("force") && std::path::Path::new(out).exists() {
+        return Outcome::fail(format!(
+            "{out}: the file exists (use --force to replace it)"
+        ));
+    }
+    if !state.load_model_file(model) {
+        return Outcome::fail(state.status.text(state.lang));
+    }
+    let Some(mesh) = state.model.clone() else {
+        return Outcome::fail("no model".to_string());
+    };
+    let name = p.flags.get("name").cloned().unwrap_or_else(|| {
+        std::path::Path::new(model)
+            .file_stem()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
+    });
+    let config = job.config;
+    let settings = match export_project_settings(
+        &profile,
+        filament.as_ref(),
+        Some(("PHOENIX-3DP", &|k| config.value_of(k))),
+        target,
+    ) {
+        Ok(t) => t,
+        Err(e) => return Outcome::fail(e.to_string()),
+    };
+    let entries: Vec<(&str, &[u8])> = match target {
+        ExportTarget::PrusaIni => vec![("Metadata/Slic3r_PE.config", settings.as_bytes())],
+        ExportTarget::OrcaJson => vec![
+            ("Metadata/project_settings.config", settings.as_bytes()),
+            (
+                "Metadata/model_settings.config",
+                b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n <plate>\n  <metadata key=\"plater_id\" value=\"1\"/>\n </plate>\n</config>\n",
+            ),
+        ],
+    };
+    let made = crate::project::Project::new(&name, &profile.id, mesh)
+        .to_3mf()
+        .and_then(|b| p3dp_formats::zip::with_entries(&b, &entries, &state.config.limits))
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| package::write_whole(out, &bytes));
+    match made {
+        Ok(()) => Outcome::ok(format!(
+            "{out}: a project for {} with the model, the printer and the settings of the job; it has not been opened in that program\n",
+            target.name()
+        )),
+        Err(e) => Outcome::fail(e),
     }
 }
 
@@ -3724,6 +3839,68 @@ mod tests {
             None,
         );
         assert_eq!(r.code, 2);
+    }
+
+    #[test]
+    fn export_project_writes_the_model_with_the_settings_where_each_slicer_keeps_them() {
+        use p3dp_formats::project3mf::Producer;
+        let model = write_cube("export_project_cube.stl", Format::Stl);
+        let limits = p3dp_core::Limits::default();
+        for (target, producer) in [
+            ("prusa-ini", Producer::Prusa),
+            ("orca-json", Producer::Phoenix),
+        ] {
+            let out = tmp(&format!("export_project_{target}.3mf"));
+            let _ = std::fs::remove_file(&out);
+            let r = run(
+                &args(&format!(
+                    "export-project {model} --target {target} --printer bambu-lab-a1 --filament generic-petg --process fine --out {out}"
+                )),
+                None,
+            );
+            assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+            assert!(r.out.contains("has not been opened"), "{}", r.out);
+            let info = read_project(&std::fs::read(&out).unwrap(), &limits).unwrap();
+            assert_eq!(info.producer, producer, "{target}");
+            assert_eq!(info.setting("printer"), Some("bambu-lab-a1"), "{target}");
+            assert_eq!(info.setting("filament_type"), Some("PETG"), "{target}");
+            let layer: f64 = info.setting("layer_height_mm").unwrap().parse().unwrap();
+            assert!((0.05..0.2).contains(&layer), "{target}: {layer}");
+            assert_eq!(info.setting("nozzle_diameter_mm"), Some("0.4"), "{target}");
+            // it does not replace a file without --force
+            let again = run(
+                &args(&format!(
+                    "export-project {model} --target {target} --printer bambu-lab-a1 --out {out}"
+                )),
+                None,
+            );
+            assert_eq!(again.code, 1);
+            assert!(again.err.contains("--force"), "{}", again.err);
+        }
+        // a package of G-code is not a project, and the flags are checked
+        let r = run(
+            &args(&format!(
+                "export-project {model} --target orca-json --printer bambu-lab-a1 --out {}",
+                tmp("export_project_x.gcode.3mf")
+            )),
+            None,
+        );
+        assert_eq!(r.code, 2);
+        for bad in [
+            format!("export-project {model} --printer bambu-lab-a1 --out a.3mf"),
+            format!("export-project {model} --target orca-json --out a.3mf"),
+            format!("export-project {model} --target cura --printer bambu-lab-a1 --out a.3mf"),
+        ] {
+            assert_eq!(run(&args(&bad), None).code, 2, "{bad}");
+        }
+        let r = run(
+            &args(&format!(
+                "export-project {model} --target orca-json --printer bambu-lab-a1 --filament no-such --out {}",
+                tmp("export_project_y.3mf")
+            )),
+            None,
+        );
+        assert_eq!(r.code, 1);
     }
 
     #[test]
