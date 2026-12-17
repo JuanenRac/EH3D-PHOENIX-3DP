@@ -13,12 +13,12 @@
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.1.7-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
-  <img src="https://img.shields.io/badge/Tests-1619-4CAF50.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1652-4CAF50.svg" alt="Tests">
 </p>
 
 ---
 
-**诚实检查 - 今天真正能运行的内容：** 一个由八个库和一个命令行程序（`phoenix-3dp`）组成的 Rust 工作区，带有 1619 个可在电脑上运行的测试。它读取并检查 STL、OBJ 和 3MF 模型，包含一个由公开数据建立的 120 个打印机配置的目录（没有一个在机器上试过），为 Marlin、Klipper、RepRapFirmware 和 Bambu 方言写出 G 代码，温度上限会拒绝超限的值而不是截断它，并能操作 Moonraker 和 OctoPrint 打印机以及 EH3D 服务器，但仅限模拟器（内存中的，以及本机的套接字）。它能把封闭模型切成平整的层，生成外壁、直线填充和实心表层（一个小型切片器，有网格和螺旋体填充、桥接、简易支撑、接缝、可变线宽、移动时抬升、裙边/帽檐/筏板、花瓶模式、短层降速、随移动距离变化的回抽，以及带加速度的时间估算；已有按高度划分的多材料（带清洗塔）、顶面熨平、压力提前、高度随形状变化的层、为防象脚而内缩的首层和流量上限，但尚无颜色涂绘）；窗口（套件的可停靠框架，有五个工作区，用 `--features gui` 构建）还没有人在屏幕上看过；没有任何内容在真实打印机上运行过。
+**诚实检查 - 今天真正能运行的内容：** 一个由八个库和一个命令行程序（`phoenix-3dp`）组成的 Rust 工作区，带有 1652 个可在电脑上运行的测试。它读取并检查 STL、OBJ 和 3MF 模型，包含一个由公开数据建立的 120 个打印机配置的目录（没有一个在机器上试过），为 Marlin、Klipper、RepRapFirmware 和 Bambu 方言写出 G 代码，温度上限会拒绝超限的值而不是截断它，并能操作 Moonraker 和 OctoPrint 打印机以及 EH3D 服务器，但仅限模拟器（内存中的，以及本机的套接字）。它能把封闭模型切成平整的层，生成外壁、直线填充和实心表层（一个小型切片器，有网格和螺旋体填充、桥接、简易支撑、接缝、可变线宽、移动时抬升、裙边/帽檐/筏板、花瓶模式、短层降速、随移动距离变化的回抽，以及带加速度的时间估算；已有按高度划分的多材料（带清洗塔）、顶面熨平、压力提前、高度随形状变化的层、为防象脚而内缩的首层和流量上限，但尚无颜色涂绘）；窗口（套件的可停靠框架，有五个工作区，用 `--features gui` 构建）还没有人在屏幕上看过；没有任何内容在真实打印机上运行过。
 
 ---
 
@@ -33,7 +33,7 @@
 |---|---|
 | 版本 | `0.1.7` |
 | 成熟度 | 可用 |
-| 测试 | 1619 |
+| 测试 | 1652 |
 | 技术栈 | Rust |
 | 真实硬件 | 未试验：这里的任何内容都没有在打印机上运行过，包括 Bambu Lab A1 和 P1S。 |
 
@@ -55,7 +55,7 @@
 | 服务器连接 | 🟠 | 连接的设置，以及建立在套件通用客户端（登录、续期、重试、八种语言的错误信息）之上的服务器打印机插件客户端，已针对内存中的服务器试过；从未对真实服务器试过。 |
 | 切片器 | 🟡 | 封闭网格的平整层、外壁、直线、网格或螺旋体填充、实心表层、桥接、简易支撑、接缝、可变线宽、按方言生成的 G 代码、以数据形式提供的逐层预览，以及带加速度的时间估算；已用固定种子形状上的性质测试检查（挤出的塑料量等于零件体积，没有任何内容超出热床，没有温度超过上限）；还没有用它在打印机上打印过。 |
 | 命令行 | 🟡 | `phoenix-3dp`（`printers`、`info`、`check-profile`、`convert`、`filaments`、`resins`、`slice`、`project`、`version`）运行库中的函数并打印结果；每个错误都以消息和非零退出码返回。 |
-| 测试 | 🟡 | 1619 个测试通过（`cargo test --workspace`），包含正常情况、边界情况、损坏的输入，涉及随机的地方使用固定种子。 |
+| 测试 | 🟡 | 1652 个测试通过（`cargo test --workspace`），包含正常情况、边界情况、损坏的输入，涉及随机的地方使用固定种子。 |
 | 安全 | 🟡 | 纯安全 Rust（`forbid(unsafe_code)`）：上限是拒绝而不是截断；令牌绝不打印；收到的文件不会引发 panic；没有独立审查。 |
 | 窗口 | 🟠 | 用 `--features gui` 写成，作为套件的可停靠框架，有五个工作区（准备、检查、运行、配置和紧凑），其面板可取下、放回、移动、组成标签页、浮动和折叠，另有菜单栏：带筛选的打印机和耗材列表、带滑块的分层方案、需要确认才能开始的服务器队列、紧急停止、可修改的快捷键、图片模式（`--shot`）、以着色实体显示零件的热床 3D 视图、带自动摆放方向和排列的零件面板、带预估的后台切片、可编辑的温度上限以及深色和浅色外观；布局保存在设置文件中；逻辑已在无屏幕下测试，README 展示了程序自身在虚拟屏幕上拍摄的窗口照片，以及由模型生成的工作区示意图；还没有人在真实屏幕上使用过这个窗口。菜单栏下方是含四个视图的功能区，停止按钮始终排在最前。 |
 | 真实硬件 | 🔴 | 未试验：这里的任何内容都没有在打印机上运行过，包括 Bambu Lab A1 和 P1S。 |
@@ -154,6 +154,7 @@ EH3D-PHOENIX-3DP 是 EH3D Fabrication Suite 中 PHOENIX 家族的 3D 打印程�
 * **更细的质量设置：**悬垂外壁降速并开风扇、支撑界面层、首层温度、填充重叠、先打印外壁、接缝放在最尖的角、仅跨越外壁时回抽、回抽时擦嘴、在指定层前暂停、进度标记、裙边最小长度；它们在设置文件和窗口的“质量”一栏中。除进度标记外，不指定就全部关闭，并且都没有实际打印过。
 * **无需服务器连接 Bambu Lab 打印机：** 设置 `bambu_direct = on`、地址和序列号后，程序在局域网模式下直接与打印机通信。证书按指纹固定（或在你开启时于首次连接时记住），访问码保存在系统钥匙串中。停止、暂停和灯光始终可用；加热、运动、挤出和开始任务默认关闭，需逐项开启，每条此类指令都要确认，任务进行中一律拒绝。仅用模拟器测试，从未连接真实打印机。窗口和命令行还可以上传文件并拍摄摄像头图像；上传默认关闭，开启后每次都要确认；发送 `.3mf` 后，窗口会列出带 G-code 的盘。
 * **按任务划分的功能区：** 四个视图（准备、预览、打印机、项目），每个按钮都有文字和自绘图标；按钮仅在可用时出现，尚未实现的功能单独列出且不可点击，停止按钮始终排在最前。
+* **多种材料、按形状判断碰撞与其他程序：** `slice --tools` 按每个工具使用一种目录中的耗材切片，带擦料塔，换头式机器还带喷头偏移（窗口的“材料”面板里有同样的四行），文件包为每个工具列出一种耗材；`check-sequence` 把喷头和龙门架与已完成零件的高度对照；`export-project` 把模型连同任务设置写成 Prusa 系或 Orca 系的项目。这些都没有在打印机上试过，也没有在那些程序中打开过。
 
 ## 🔒 安全与防护
 
@@ -188,6 +189,10 @@ phoenix-3dp check-profile ID|--file PROFILE --set "key=value;key=value" [--save 
 phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
 phoenix-3dp calibrate temperature-tower|pressure-advance|retraction|max-flow|flow|first-layer --printer ID [--start N] [--end N] [--steps N] [--layers N] [--out FILE.gcode] [--force] [--config FILE]
 phoenix-3dp export-profile ID|FILE --target prusa-ini|orca-json [--kind printer|filament|process] [--out FILE] [--force]
+phoenix-3dp export-project MODEL --target prusa-ini|orca-json --printer ID --out FILE.3mf [--filament ID] [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--name NAME] [--force]
+phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
+phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
+phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set "key=value;key=value"]
 phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
 phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
 phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH|start-project NAME [PLATE] --config FILE [--yes]
@@ -197,7 +202,7 @@ phoenix-3dp convert IN OUT [--printer ID] [--force]
 phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
 phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
 phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE]
-phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
+phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set "key=value;key=value"] [--head-offsets "tool_1 = X, Y, Z"]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
 phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
 phoenix-3dp project list FILE.eh3d [--json]
 phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--name NAME] [--id ID]
@@ -228,7 +233,7 @@ cargo run --release --features gui -- gui   # the window
 
 ## 🧪 测试
 
-测试套件有 1619 个测试（`cargo test --workspace`，CI 中在 Windows 和 Linux 上运行），涉及随机的地方使用固定种子。它们检查正常情况、边界情况和损坏的输入：被截断的文件、乱码和恶意文件头绝不会 panic，目录中任何打印机的温度都不会超过其上限。CI 还会运行 `cargo fmt --all --check`、把警告当作错误的 `cargo clippy` 以及 `python -I tools/ci_validate.py`。
+测试套件有 1652 个测试（`cargo test --workspace`，CI 中在 Windows 和 Linux 上运行），涉及随机的地方使用固定种子。它们检查正常情况、边界情况和损坏的输入：被截断的文件、乱码和恶意文件头绝不会 panic，目录中任何打印机的温度都不会超过其上限。CI 还会运行 `cargo fmt --all --check`、把警告当作错误的 `cargo clippy` 以及 `python -I tools/ci_validate.py`。
 
 ## 🏗️ 构建与发布
 
@@ -339,7 +344,7 @@ EH3D-PHOENIX-3DP/
 * 切片器很小：支撑是简易的（没有树状支撑，界面层只是排得更密的线），桥接没有调校，多材料仅按高度切换（没有颜色涂绘，也没有换刀头的偏移），也没有用它在打印机上打印过。
 * 还没有连接过任何打印机，包括 Bambu Lab A1 和 P1S；每个配置都标为 `verified = false`。
 * 3MF 读取器只取网格（组件和生产扩展会被拒绝）；其他程序的项目只读取其对象、构建板和设置，绝不修改。
-* Moonraker 和 OctoPrint 驱动使用明文 HTTP 传输，仅对本机端口和模拟器测试；没有 TLS 和 WebSocket。Bambu 连接无论直接还是经服务器都只见过模拟器：从未读取或指挥真实打印机，文件上传和摄像头同样只见过该模拟器，也不包含 Bambu 云。
+* Moonraker 和 OctoPrint 驱动使用明文 HTTP 传输，仅对本机端口和模拟器测试；没有 TLS；Moonraker 的 WebSocket 推送、OctoPrint 的 SockJS 推送和服务器的事件流只接触过内存中的服务器。Bambu 连接无论直接还是经服务器都只见过模拟器：从未读取或指挥真实打印机，文件上传和摄像头同样只见过该模拟器，也不包含 Bambu 云。
 * 窗口（套件可停靠框架中的五个工作区）还没有人在屏幕上看过；README 中的图片是由其模型生成的示意图。
 
 **下一步**
@@ -348,7 +353,7 @@ EH3D-PHOENIX-3DP/
 * H2：在真机上打印的校准立方体（网格和螺旋体填充、接缝、可变线宽、桥接和简易支撑已编写，并用固定种子的形状测试过）。
 * H3：带继承的配置编辑器，以及配置与服务器的同步。
 * H4 至 H6：自适应层高、其余质量设置、树状支撑和高级填充，以及颜色涂绘和换刀头。
-* H7：打印机的 WebSocket 推送、直接连接上的第一台真实打印机，包括文件上传和摄像头（两者均已写好，仅用模拟器测试）。PrusaLink 和 Duet 的驱动已经写好，但只接触过测试中编造的响应。
+* H7：打印机的 WebSocket 推送、直接连接上的第一台真实打印机，包括文件上传和摄像头（两者均已写好，仅用模拟器测试）。PrusaLink 和 Duet 的驱动已经写好，但只接触过本仓库里写的内存中的打印机。
 * H8：有真实机器证据的配置（Bambu Lab A1 和 P1S 是计划中的首批）、在真实机器上打印的引导式校准（命令 `calibrate` 会写出它们，但尚未打印过）以及不只看零件包围盒而是看形状的碰撞模拟（热床分板和逐个零件依次打印的顺序目前只针对包围盒）。完整计划见 `docs/ROADMAP.md`。
 
 ## 🌍 语言

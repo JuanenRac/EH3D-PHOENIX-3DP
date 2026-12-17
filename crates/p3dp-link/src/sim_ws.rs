@@ -313,7 +313,7 @@ impl SimWsServer {
             self.updates_left -= 1;
             self.core.borrow_mut().advance(STEP_S);
             // a heartbeat now and then, as the protocol keeps the line alive
-            if self.updates_left % 2 == 0 {
+            if self.updates_left.is_multiple_of(2) {
                 self.text("h");
             }
             let current = self.octoprint_current();

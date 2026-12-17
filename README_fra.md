@@ -13,12 +13,12 @@
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.1.7-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
-  <img src="https://img.shields.io/badge/Tests-1619-4CAF50.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1652-4CAF50.svg" alt="Tests">
 </p>
 
 ---
 
-**Contrôle d'honnêteté - ce qui fonctionne vraiment aujourd'hui :** un espace de travail Rust de huit bibliothèques et un programme en ligne de commande (`phoenix-3dp`) avec 1619 tests qui s'exécutent sur un ordinateur. Il lit et vérifie des modèles STL, OBJ et 3MF, contient un catalogue de 120 profils d'imprimante construits à partir de données publiques (aucun essayé sur une machine), écrit du G-code pour les dialectes Marlin, Klipper, RepRapFirmware et Bambu avec des limites de température qui refusent une valeur au lieu de la rogner, et pilote des imprimantes Moonraker et OctoPrint et le serveur EH3D, mais seulement contre des simulateurs (en mémoire et sur un socket de cet ordinateur). Il découpe un modèle fermé en couches planes avec des périmètres, un remplissage rectiligne et des peaux pleines (un petit trancheur avec remplissage en grille et en gyroïde, ponts, supports simples, coutures, largeur variable, levée en déplacement, jupe, bordure ou radeau, mode vase, couches courtes ralenties, rétraction qui suit le déplacement et une estimation du temps avec accélération ; plusieurs matériaux par hauteur avec une tour de purge, le lissage du dessus, l'avance de pression, des couches dont la hauteur suit la forme, une première couche rentrée contre le pied d'éléphant et une limite du débit, mais pas encore de peinture des couleurs) ; la fenêtre, le cadre ancrable de la suite avec cinq espaces de travail (compilée avec `--features gui`), n'a pas été vue sur un écran par une personne ; rien n'a tourné sur une vraie imprimante.
+**Contrôle d'honnêteté - ce qui fonctionne vraiment aujourd'hui :** un espace de travail Rust de huit bibliothèques et un programme en ligne de commande (`phoenix-3dp`) avec 1652 tests qui s'exécutent sur un ordinateur. Il lit et vérifie des modèles STL, OBJ et 3MF, contient un catalogue de 120 profils d'imprimante construits à partir de données publiques (aucun essayé sur une machine), écrit du G-code pour les dialectes Marlin, Klipper, RepRapFirmware et Bambu avec des limites de température qui refusent une valeur au lieu de la rogner, et pilote des imprimantes Moonraker et OctoPrint et le serveur EH3D, mais seulement contre des simulateurs (en mémoire et sur un socket de cet ordinateur). Il découpe un modèle fermé en couches planes avec des périmètres, un remplissage rectiligne et des peaux pleines (un petit trancheur avec remplissage en grille et en gyroïde, ponts, supports simples, coutures, largeur variable, levée en déplacement, jupe, bordure ou radeau, mode vase, couches courtes ralenties, rétraction qui suit le déplacement et une estimation du temps avec accélération ; plusieurs matériaux par hauteur avec une tour de purge, le lissage du dessus, l'avance de pression, des couches dont la hauteur suit la forme, une première couche rentrée contre le pied d'éléphant et une limite du débit, mais pas encore de peinture des couleurs) ; la fenêtre, le cadre ancrable de la suite avec cinq espaces de travail (compilée avec `--features gui`), n'a pas été vue sur un écran par une personne ; rien n'a tourné sur une vraie imprimante.
 
 ---
 
@@ -33,7 +33,7 @@
 |---|---|
 | Version | `0.1.7` |
 | Maturité | Fonctionnel |
-| Tests | 1619 |
+| Tests | 1652 |
 | Pile technique | Rust |
 | Sur du matériel réel | Pas essayé : rien de tout cela n'a tourné sur une imprimante, pas même sur une Bambu Lab A1 ou une P1S. |
 
@@ -55,7 +55,7 @@ Chaque ligne est une partie de ce dépôt et le feu dit où elle en est aujourd'
 | Liaison avec le serveur | 🟠 | les réglages de la liaison et un client du greffon d'imprimantes du serveur au-dessus du client commun de la suite (connexion, renouvellement, nouvelles tentatives, erreurs en huit langues), essayé contre un serveur en mémoire ; jamais contre le vrai serveur. |
 | Trancheur | 🟡 | couches planes d'un maillage fermé, périmètres, remplissage rectiligne, en grille ou en gyroïde, peaux pleines, ponts, supports simples, coutures, largeur variable, G-code par dialecte, un aperçu par couches sous forme de données et une estimation du temps avec accélération ; vérifié par des propriétés sur des formes à graine fixe (le plastique déposé est le volume de la pièce, rien ne sort du plateau, aucune température ne dépasse une limite) ; aucune impression n'en est sortie sur une imprimante. |
 | Ligne de commande | 🟡 | `phoenix-3dp` (`printers`, `info`, `check-profile`, `convert`, `filaments`, `resins`, `slice`, `project`, `version`) exécute les fonctions des bibliothèques et affiche le résultat ; chaque erreur revient sous forme de message et d'un code de sortie non nul. |
-| Tests | 🟡 | 1619 tests réussissent (`cargo test --workspace`), avec des cas normaux, des cas limites, des entrées abîmées et une graine fixe là où il y a du hasard. |
+| Tests | 🟡 | 1652 tests réussissent (`cargo test --workspace`), avec des cas normaux, des cas limites, des entrées abîmées et une graine fixe là où il y a du hasard. |
 | Sécurité | 🟡 | Rust sûr et simple (`forbid(unsafe_code)`) : une limite est un refus et jamais une coupe ; le jeton ne s'affiche jamais ; rien ne panique sur les fichiers reçus ; pas de revue indépendante. |
 | Fenêtre | 🟠 | Écrite avec `--features gui` comme le cadre ancrable de la suite, avec cinq espaces de travail (Préparer, Réviser, Exécuter, Configurer et Compact) dont les panneaux peuvent être retirés, remis, déplacés, groupés en onglets, flottants et repliés, et une barre de menus : listes d'imprimantes et de filaments avec filtres, le plan par couches avec un curseur, la file du serveur avec un démarrage qui demande une confirmation, un arrêt d'urgence, des raccourcis modifiables, un mode image (`--shot`), une vue 3D du plateau avec les pièces en volumes ombrés, un panneau de pièces avec orienter auto et disposer, la découpe en arrière-plan avec estimations, des limites de température modifiables et un aspect sombre et un aspect clair ; la disposition est gardée dans le fichier de réglages ; la logique est testée sans écran et le README montre des photos de la fenêtre, prises par le programme lui-même sur un écran virtuel, et des dessins des espaces de travail faits à partir du modèle ; personne n'a utilisé la fenêtre sur un écran réel. Sous la barre de menus se trouve un ruban à quatre vues, l'arrêt toujours en premier. |
 | Matériel réel | 🔴 | Pas essayé : rien de tout cela n'a tourné sur une imprimante, pas même sur une Bambu Lab A1 ou une P1S. |
@@ -154,6 +154,7 @@ Schémas de la disposition d'usine de chaque espace de travail, faits à partir 
 * **Réglages de qualité plus fins :** parois plus lentes et ventilées en surplomb, couches d'interface des supports, températures de la première couche, recouvrement du remplissage, paroi extérieure d'abord, couture dans l'angle le plus vif, rétraction seulement en traversant une paroi, essuyage à la rétraction, pauses avant les couches choisies, repères de progression et longueur minimale de la jupe ; ils sont dans le fichier de réglages et dans la section « Qualité » de la fenêtre. Tous sont désactivés tant qu'on ne les demande pas, sauf les repères de progression, et rien n'a été imprimé avec eux.
 * **Une imprimante Bambu Lab sans serveur :** avec `bambu_direct = on`, l'adresse et le numéro de série, le programme parle à l'imprimante en mode LAN. Le certificat est épinglé par son empreinte (ou mémorisé à la première connexion, si vous l'activez) et le code d'accès reste dans le trousseau du système. L'arrêt, la pause et la lumière sont toujours là ; la chauffe, le mouvement, l'extrusion et le lancement d'un travail sont désactivés tant que vous ne les activez pas un par un, et chacun de ces ordres est confirmé et refusé pendant qu'un travail est en cours. Essayé seulement avec un simulateur, jamais avec une imprimante réelle. La fenêtre et la ligne de commande envoient aussi un fichier et prennent une image de la caméra ; l'envoi est désactivé tant que vous ne l'activez pas et demande confirmation à chaque fois, et après l'envoi d'un `.3mf` la fenêtre propose les plaques qui portent du G-code.
 * **Un ruban par tâches :** quatre vues (Préparer, Aperçu, Imprimante et Projet) avec du texte sur chaque bouton et des dessins propres ; un bouton n'apparaît que lorsqu'il peut servir, ce qui n'existe pas encore est listé à part et désactivé, et l'arrêt vient toujours en premier.
+* **Plusieurs matières, collisions par la forme et autres programmes :** `slice --tools` découpe avec un filament du catalogue par outil, une tour de purge et, pour un changeur d'outils, les décalages des têtes (les mêmes quatre lignes sont dans le panneau Matières de la fenêtre), et le paquet liste un filament par outil ; `check-sequence` met la tête et le portique face aux hauteurs des pièces déjà terminées ; `export-project` écrit le modèle avec les réglages du travail comme projet de la famille Prusa ou Orca. Rien de cela n'a été essayé sur une imprimante ni ouvert dans ces programmes.
 
 ## 🔒 Sécurité et protection
 
@@ -188,6 +189,10 @@ phoenix-3dp check-profile ID|--file PROFILE --set "key=value;key=value" [--save 
 phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
 phoenix-3dp calibrate temperature-tower|pressure-advance|retraction|max-flow|flow|first-layer --printer ID [--start N] [--end N] [--steps N] [--layers N] [--out FILE.gcode] [--force] [--config FILE]
 phoenix-3dp export-profile ID|FILE --target prusa-ini|orca-json [--kind printer|filament|process] [--out FILE] [--force]
+phoenix-3dp export-project MODEL --target prusa-ini|orca-json --printer ID --out FILE.3mf [--filament ID] [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--name NAME] [--force]
+phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
+phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
+phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set "key=value;key=value"]
 phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
 phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
 phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH|start-project NAME [PLATE] --config FILE [--yes]
@@ -197,7 +202,7 @@ phoenix-3dp convert IN OUT [--printer ID] [--force]
 phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
 phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
 phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE]
-phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
+phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set "key=value;key=value"] [--head-offsets "tool_1 = X, Y, Z"]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
 phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
 phoenix-3dp project list FILE.eh3d [--json]
 phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--name NAME] [--id ID]
@@ -228,7 +233,7 @@ cargo run --release --features gui -- gui   # the window
 
 ## 🧪 Tests
 
-La suite compte 1619 tests (`cargo test --workspace`, exécutés sous Windows et Linux dans la CI), avec une graine fixe là où il y a du hasard. Ils vérifient les cas normaux, les cas limites et les entrées abîmées : des fichiers coupés, du bruit et des en-têtes hostiles ne font jamais paniquer, et aucune température d'aucune imprimante du catalogue ne dépasse sa limite. La CI exécute aussi `cargo fmt --all --check`, `cargo clippy` avec les avertissements en erreurs et `python -I tools/ci_validate.py`.
+La suite compte 1652 tests (`cargo test --workspace`, exécutés sous Windows et Linux dans la CI), avec une graine fixe là où il y a du hasard. Ils vérifient les cas normaux, les cas limites et les entrées abîmées : des fichiers coupés, du bruit et des en-têtes hostiles ne font jamais paniquer, et aucune température d'aucune imprimante du catalogue ne dépasse sa limite. La CI exécute aussi `cargo fmt --all --check`, `cargo clippy` avec les avertissements en erreurs et `python -I tools/ci_validate.py`.
 
 ## 🏗️ Compilation et publication
 
@@ -339,7 +344,7 @@ EH3D-PHOENIX-3DP/
 * Le trancheur est petit : les supports sont simples (pas d'arbre ; les couches d'interface ne sont que des lignes plus serrées), les ponts ne sont pas affinés, plusieurs matériaux seulement par hauteur (ni peinture des couleurs ni décalages des têtes d'un changeur d'outils), et aucune impression n'en est sortie sur une imprimante.
 * Aucune imprimante n'a été connectée, pas même la Bambu Lab A1 ou la P1S ; chaque profil dit `verified = false`.
 * Le lecteur 3MF ne prend que le maillage (les composants et l'extension de production sont refusés) ; les projets d'autres programmes sont lus pour leurs objets, plateaux et réglages et jamais modifiés.
-* Les pilotes Moonraker et OctoPrint ont un transport HTTP simple, essayé seulement avec un port de cet ordinateur et les simulateurs ; ni TLS ni envoi par WebSocket. La liaison Bambu, directe ou par le serveur, n'a rencontré que des simulateurs : aucune imprimante réelle n'a été lue ni commandée, son envoi de fichiers et sa caméra n'ont eux aussi rencontré que ce simulateur, et le cloud de Bambu n'en fait pas partie.
+* Les pilotes Moonraker et OctoPrint ont un transport HTTP simple, essayé seulement avec un port de cet ordinateur et les simulateurs ; pas de TLS ; la poussée par WebSocket de Moonraker, celle par SockJS d'OctoPrint et le flux d'événements du serveur n'ont rencontré que des serveurs en mémoire. La liaison Bambu, directe ou par le serveur, n'a rencontré que des simulateurs : aucune imprimante réelle n'a été lue ni commandée, son envoi de fichiers et sa caméra n'ont eux aussi rencontré que ce simulateur, et le cloud de Bambu n'en fait pas partie.
 * La fenêtre (cinq espaces de travail dans le cadre ancrable de la suite) n'a pas été vue sur un écran par une personne ; les images du README sont des dessins faits à partir de son modèle.
 
 **Ensuite**
@@ -348,7 +353,7 @@ EH3D-PHOENIX-3DP/
 * H2 : un cube d'étalonnage imprimé sur une vraie machine (le remplissage en grille et en gyroïde, les coutures, la largeur variable, les ponts et les supports simples sont écrits et testés sur des formes à graine fixe).
 * H3 : l'éditeur de profils avec héritage et la synchronisation des profils avec le serveur.
 * H4 à H6 : la hauteur de couche adaptative, le reste des réglages de qualité, les supports en arbre et le remplissage avancé, et la peinture des couleurs et les têtes d'un changeur d'outils.
-* H7 : la poussée par WebSocket des imprimantes, la première imprimante réelle sur la liaison directe Bambu, avec son envoi de fichiers et sa caméra (tous deux écrits et essayés seulement avec le simulateur). Les pilotes PrusaLink et Duet sont écrits et n'ont rencontré que des réponses inventées dans les tests.
+* H7 : la poussée par WebSocket des imprimantes, la première imprimante réelle sur la liaison directe Bambu, avec son envoi de fichiers et sa caméra (tous deux écrits et essayés seulement avec le simulateur). Les pilotes PrusaLink et Duet sont écrits et n'ont rencontré qu'une imprimante en mémoire écrite dans ce dépôt.
 * H8 : des profils avec preuve de vraies machines (une Bambu Lab A1 et une P1S sont les premières prévues), les étalonnages guidés imprimés sur une vraie machine (la commande `calibrate` les écrit et aucun n'a été imprimé) et une simulation des collisions qui regarde les formes et pas seulement les boîtes des pièces (les plateaux et l'ordre d'impression d'une pièce après l'autre existent pour les boîtes). Tout le plan est dans `docs/ROADMAP.md`.
 
 ## 🌍 Langues

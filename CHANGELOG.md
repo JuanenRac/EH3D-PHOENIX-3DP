@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **The documents say what the program does now**: the register of requirements (P3DP-234 to P3DP-241), the status page, the page of what is not yet done and the eight README files (the new commands, the limits of the drivers and the WebSocket, 1652 tests) agree with the code, and the list of simulators of the architecture drawing names the three new ones.
+
 ### Added
 
 - **The SockJS socket of OctoPrint** (`p3dp_link::sockjs`, and `phoenix-3dp link-state --family octoprint --simulate --live`): the frames of the SockJS protocol (`o`, `h`, `a[...]`, `m`, `c[...]`) are read and the messages of the client written as a list with the JSON as text; the session says who it is with `{"auth":"user:session"}` and every `current` push (state flags, temperatures, progress, file) becomes the normalized state, keeping the last temperatures when a push carries none. It runs over the WebSocket client against a SockJS server in memory (`sim_ws::WsKind::OctoPrint`); no OctoPrint has been asked, and the format of the messages is the one its documentation describes. 3 new tests.

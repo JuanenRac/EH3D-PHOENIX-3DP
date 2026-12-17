@@ -138,6 +138,9 @@
       "code": [
         "crates/p3dp-link/src/sim.rs::pub struct SimMoonraker",
         "crates/p3dp-link/src/sim.rs::pub struct SimOctoPrint",
+        "crates/p3dp-link/src/sim_other.rs::pub struct SimPrusaLink",
+        "crates/p3dp-link/src/sim_other.rs::pub struct SimDuet",
+        "crates/p3dp-link/src/sim_ws.rs::pub struct SimWsServer",
         "crates/p3dp-server-bridge/src/sim.rs::pub struct SimPrinterServer"
       ]
     },

@@ -259,13 +259,16 @@ pub fn export_process(
     }
 }
 
+/// The name of a process and the way to read its values by our keys.
+pub type ProcessValues<'a> = (&'a str, &'a dyn Fn(&str) -> Option<String>);
+
 /// The settings that a project of another slicer keeps inside its package, in the file that program reads: for the Prusa family the `; key = value` lines of `Slic3r_PE.config`, for
 /// the Bambu and Orca family the JSON object of `project_settings.config`. They are the settings of the printer, of the filament (when one is given) and of the process (when its
 /// values are given), joined; the names of the profiles are written under the keys the readers look for. Not opened in those programs.
 pub fn export_project_settings(
     printer: &PrinterProfile,
     filament: Option<&FilamentProfile>,
-    process: Option<(&str, &dyn Fn(&str) -> Option<String>)>,
+    process: Option<ProcessValues<'_>>,
     target: Target,
 ) -> Result<String, ProfileError> {
     let title = printer.title();
