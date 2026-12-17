@@ -10,12 +10,13 @@
 //! (the panel and the badge of `eh3d-view`), the limits of a printer are `limits_ui`, the shortcuts are `keys`, the colours and the layout are `look` and the picture mode is `shot`.
 //! This file only draws and passes on what the person does. It has not been built or looked at on a screen yet: the part that can be checked without one is checked in those modules.
 
-use crate::app_state::{demo_device, AppState, Status, Tab};
+use crate::app_state::{AppState, Status, Tab};
 use crate::bambu_view::{self, Panel as BambuPanel, Tone, W as BambuWord};
 use crate::bambu_words::D as BambuNote;
 use crate::config::AppConfig;
 use crate::demo;
 use crate::device::{self, DevicePanel, Done};
+use crate::device_live::{DeviceLive, EventsSource, LiveKind};
 use crate::held::{self, Recipe};
 use crate::i18n::{fill, state_text, Lang, Msg};
 use crate::keys::{Action, Chord, Scheme, SchemeId};
@@ -245,6 +246,16 @@ struct App {
     device_read: bool,
     /// When the machines of the server were last read, for the line that says how old the figures are.
     device_read_at: Option<std::time::Instant>,
+    /// What the Device tab follows when it is pushed to: the state of the printer in memory over a WebSocket, or the stream of events of the server.
+    live: Option<DeviceLive>,
+    /// What the live stream was opened for (the printer, or the address of the server), so that another is opened when it changes.
+    live_for: String,
+    /// When the last item of the live stream was shown.
+    live_at: Option<std::time::Instant>,
+    /// Why no live stream could be opened or followed.
+    live_error: Option<String>,
+    /// Where the stream of events of a server comes from (only a server in memory has one; a real server keeps being read when the person asks).
+    events_source: Option<Box<dyn EventsSource>>,
     server: ServerUi,
     scheme: Scheme,
     show_help: bool,
@@ -303,9 +314,12 @@ impl App {
             .shortcuts()
             .unwrap_or_else(|_| Scheme::of(SchemeId::Family));
         // a picture reaches for no network: the server is the one made in memory, or none
+        let mut events_source: Option<Box<dyn EventsSource>> = None;
         let server = if shot.is_some() {
             if args.demo {
-                demo_server()
+                let (ui, source) = demo_server();
+                events_source = Some(source);
+                ui
             } else {
                 ServerUi::new(&p3dp_server_bridge::Settings::default())
             }
@@ -349,6 +363,11 @@ impl App {
             device: DevicePanel::with_policy(state.config.queue_policy()),
             device_read: false,
             device_read_at: None,
+            live: None,
+            live_for: String::new(),
+            live_at: None,
+            live_error: None,
+            events_source,
             server,
             scheme,
             show_help: false,
@@ -712,6 +731,89 @@ impl App {
         self.device.refresh(self.server.device_client());
         self.device_read = true;
         self.device_read_at = Some(std::time::Instant::now());
+    }
+
+    /// Forgets the live stream (the server or the printer changed).
+    fn drop_live(&mut self) {
+        self.live = None;
+        self.live_for.clear();
+        self.live_at = None;
+        self.live_error = None;
+    }
+
+    /// Opens the live stream for what the tab shows: a ticket from the server and its stream of events, or the printer in memory over a WebSocket. A real server has no source of
+    /// streams, so nothing is opened and the tab is read when the person asks.
+    fn open_live(&mut self) {
+        let opened = if self.server.has_server() {
+            match (self.events_source.as_deref(), self.server.device_client()) {
+                (Some(source), Some(client)) => {
+                    DeviceLive::open_server(client, source, LIVE_UPDATES).map_err(|e| e.to_string())
+                }
+                _ => return,
+            }
+        } else {
+            match self.state.printer() {
+                Some(p) => DeviceLive::open_printer(p, LiveKind::Moonraker, LIVE_UPDATES),
+                None => return,
+            }
+        };
+        match opened {
+            Ok(l) => self.live = Some(l),
+            Err(e) => self.live_error = Some(e),
+        }
+    }
+
+    /// Takes the next thing of the live stream when it is time, and asks for the machines again when an event says that they changed. Called by every panel that shows the machine.
+    fn run_live(&mut self, ctx: &egui::Context) {
+        let key = if self.server.has_server() {
+            format!("server:{}", self.state.config.server.server_address)
+        } else {
+            format!(
+                "printer:{}",
+                self.state.printer().map_or("", |p| p.id.as_str())
+            )
+        };
+        if self.live_for != key {
+            self.drop_live();
+            self.live_for = key;
+            self.open_live();
+        }
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        if !live.has_more() {
+            return;
+        }
+        if self.live_at.is_none_or(|t| t.elapsed() >= LIVE_STEP) {
+            live.advance(&mut self.device);
+            self.live_at = Some(std::time::Instant::now());
+            if self.device.refresh_needed {
+                self.refresh_device();
+            }
+        }
+        ctx.request_repaint_after(LIVE_STEP);
+    }
+
+    /// The line that says how the tab is kept up to date.
+    fn live_line(&self, ui: &mut egui::Ui) {
+        let lang = self.lang();
+        let dim = col(self.look.dim);
+        if let Some(e) = &self.live_error {
+            ui.label(
+                egui::RichText::new(fill(Msg::Problem.tr(lang), &[e]))
+                    .small()
+                    .color(col(self.look.danger)),
+            );
+            return;
+        }
+        let msg = match &self.live {
+            Some(l) if !l.has_more() => Msg::DeviceLiveEnded,
+            Some(l) if l.kind == LiveKind::ServerEvents => Msg::DeviceLiveEvents,
+            Some(_) => Msg::DeviceLivePushed,
+            None if self.server.has_server() => Msg::DeviceLivePolling,
+            None => return,
+        };
+        ui.label(egui::RichText::new(msg.tr(lang)).small().color(dim));
     }
 
     fn emergency_stop(&mut self) {
@@ -2488,6 +2590,7 @@ impl App {
                         self.keep_lines(&applied.lines);
                         self.device.clear();
                         self.device_read = false;
+                        self.drop_live();
                     }
                 }
             });
@@ -2615,6 +2718,8 @@ impl App {
         // always: the server's printer plugin is a simulator
         self.banner(ui, Msg::SimBanner.tr(lang));
         ui.add_space(6.0);
+        let ctx = ui.ctx().clone();
+        self.run_live(&ctx);
         egui::ScrollArea::vertical()
             .id_salt("device_centre_scroll")
             .show(ui, |ui| {
@@ -2651,6 +2756,7 @@ impl App {
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_secs(1));
                 }
+                self.live_line(ui);
                 ui.label(
                     egui::RichText::new(Msg::Safety.tr(lang))
                         .small()
@@ -2660,6 +2766,8 @@ impl App {
     }
 
     fn queue_section(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.run_live(&ctx);
         let lang = self.lang();
         ui.label(egui::RichText::new(Msg::QueueTitle.tr(lang)).strong());
         if self.device.queue.is_empty() {
@@ -2700,33 +2808,22 @@ impl App {
         }
     }
 
-    /// The printer that lives in memory, so that the tab has something to show with no server.
+    /// The printer that lives in memory, so that the tab has something to show with no server: its state is pushed over a WebSocket, one change at a time.
     fn demo_printer(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
-        let result: Option<Result<PrinterState, String>> = self
-            .state
-            .printer()
-            .map(|p| demo_device(p).map_err(|e| e.to_string()));
-        match result {
-            Some(Ok(st)) => {
-                ui.label(
-                    egui::RichText::new(fill(Msg::State.tr(lang), &[state_text(st.state, lang)]))
-                        .strong()
-                        .size(17.0),
-                );
-                self.section_title(ui, Msg::DeviceTemperatures);
-                for b in device::state_bars(&st, lang) {
-                    self.draw_bar(ui, &b);
-                }
+        let state: Option<PrinterState> = self.live.as_ref().and_then(|l| l.last.clone());
+        if let Some(st) = state {
+            ui.label(
+                egui::RichText::new(fill(Msg::State.tr(lang), &[state_text(st.state, lang)]))
+                    .strong()
+                    .size(17.0),
+            );
+            self.section_title(ui, Msg::DeviceTemperatures);
+            for b in device::state_bars(&st, lang) {
+                self.draw_bar(ui, &b);
             }
-            Some(Err(e)) => {
-                ui.label(
-                    egui::RichText::new(fill(Msg::Problem.tr(lang), &[&e]))
-                        .color(col(self.look.danger)),
-                );
-            }
-            None => {}
         }
+        self.live_line(ui);
     }
 
     // ---- the Project tab
@@ -2956,16 +3053,24 @@ impl App {
     }
 }
 
-/// A server made in memory with two printers, for the Device tab of a picture.
-fn demo_server() -> ServerUi {
+/// The pause between two items of the live stream of the Device tab, so that the changes are seen as they come.
+const LIVE_STEP: std::time::Duration = std::time::Duration::from_millis(700);
+
+/// How many changes the live stream of the Device tab brings in before the server in memory closes it.
+const LIVE_UPDATES: usize = 40;
+
+/// A server made in memory with two printers, for the Device tab of a picture, and the source of its stream of events.
+fn demo_server() -> (ServerUi, Box<dyn EventsSource>) {
     use p3dp_server_bridge::sim::{SimPrinterServer, TOKEN};
     let mut s = p3dp_server_bridge::Settings::default();
     let _ = s.set("server_address", "127.0.0.1:18200");
     let _ = s.set("server_token", TOKEN);
-    match p3dp_server_bridge::ServerClient::new(s, Box::new(SimPrinterServer::new())) {
+    let sim = SimPrinterServer::new();
+    let ui = match p3dp_server_bridge::ServerClient::new(s, Box::new(sim.clone())) {
         Ok(client) => ServerUi::with_bridge(client),
         Err(_) => ServerUi::new(&p3dp_server_bridge::Settings::default()),
-    }
+    };
+    (ui, Box::new(sim))
 }
 
 /// The window: the frame of the suite with the panels of the program in it, the menu bar above and the bars of the slice and of the state below.

@@ -17,6 +17,7 @@ pub mod cli;
 pub mod config;
 pub mod demo;
 pub mod device;
+pub mod device_live;
 pub mod eh3dcli;
 pub mod eh3dfile;
 pub mod glyphs;

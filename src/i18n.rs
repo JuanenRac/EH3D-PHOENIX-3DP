@@ -416,10 +416,16 @@ pub enum Msg {
     ProjectProgramPauses,
     ReadMissingEndsolid,
     ResinNotTested,
+    DeviceLivePushed,
+    DeviceLiveEvents,
+    DeviceLiveEnded,
+    DeviceLivePolling,
+    SeqCheckTitle,
+    SeqCheckNeedParts,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 337] = [
+    pub const ALL: [Msg; 343] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -757,6 +763,12 @@ impl Msg {
         Msg::ProjectProgramPauses,
         Msg::ReadMissingEndsolid,
         Msg::ResinNotTested,
+        Msg::DeviceLivePushed,
+        Msg::DeviceLiveEvents,
+        Msg::DeviceLiveEnded,
+        Msg::DeviceLivePolling,
+        Msg::SeqCheckTitle,
+        Msg::SeqCheckNeedParts,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1108,6 +1120,12 @@ impl Msg {
             Msg::ProjectProgramPauses => ["{} lines stop the print and wait for a person (change of filament or pause)", "{} líneas detienen la impresión y esperan a una persona (cambio de filamento o pausa)", "{} Zeilen halten den Druck an und warten auf eine Person (Filamentwechsel oder Pause)", "{} lignes arrêtent l'impression et attendent une personne (changement de filament ou pause)", "{} righe fermano la stampa e attendono una persona (cambio di filamento o pausa)", "{} 行が印刷を止めて人を待ちます（フィラメント交換または一時停止）", "有 {} 行会停止打印并等待人工操作（更换耗材或暂停）", "{} linhas param a impressão e esperam por uma pessoa (troca de filamento ou pausa)"],
             Msg::ReadMissingEndsolid => ["`endsolid` is missing: the file may be incomplete", "falta `endsolid`: el fichero puede estar incompleto", "`endsolid` fehlt: die Datei ist möglicherweise unvollständig", "`endsolid` est absent : le fichier est peut-être incomplet", "manca `endsolid`: il file potrebbe essere incompleto", "`endsolid` がありません。ファイルが不完全な可能性があります", "缺少 `endsolid`：文件可能不完整", "falta `endsolid`: o ficheiro pode estar incompleto"],
             Msg::ResinNotTested => ["NOT TESTED: version 3 of .ctb has not been checked against real files; do not trust these figures", "SIN COMPROBAR: la versión 3 de .ctb no se ha comprobado con ficheros reales; no se fíe de estas cifras", "NICHT GEPRÜFT: Version 3 von .ctb wurde nicht mit echten Dateien geprüft; verlassen Sie sich nicht auf diese Werte", "NON VÉRIFIÉ : la version 3 de .ctb n'a pas été vérifiée avec de vrais fichiers ; ne vous fiez pas à ces valeurs", "NON VERIFICATO: la versione 3 di .ctb non è stata verificata con file reali; non si fidi di questi valori", "未検証：.ctb のバージョン 3 は実際のファイルで確認していません。これらの数値を信用しないでください", "未经验证：.ctb 版本 3 尚未用真实文件核对，请勿信赖这些数值", "NÃO COMPROVADO: a versão 3 de .ctb não foi comprovada com ficheiros reais; não confie nestes valores"],
+            Msg::DeviceLivePushed => ["Live: the state is pushed over a WebSocket, not asked for again and again", "En vivo: el estado llega empujado por un WebSocket, sin preguntarlo una y otra vez", "Live: Der Zustand kommt per WebSocket vom Gerät, ohne ständiges Nachfragen", "En direct : l'état arrive poussé par un WebSocket, sans le redemander sans cesse", "In diretta: lo stato arriva spinto da un WebSocket, senza richiederlo di continuo", "ライブ：状態は WebSocket で送られてきます。何度も問い合わせることはしません", "实时：状态通过 WebSocket 推送，不再反复查询", "Em direto: o estado chega empurrado por um WebSocket, sem o pedir vezes sem conta"],
+            Msg::DeviceLiveEvents => ["Live: the stream of events of the server, opened with a ticket (the token is not in the address)", "En vivo: el flujo de eventos del servidor, abierto con un ticket (el token no va en la dirección)", "Live: der Ereignisstrom des Servers, mit einem Ticket geöffnet (das Token steht nicht in der Adresse)", "En direct : le flux d'événements du serveur, ouvert avec un ticket (le jeton n'est pas dans l'adresse)", "In diretta: il flusso di eventi del server, aperto con un ticket (il token non è nell'indirizzo)", "ライブ：サーバーのイベントストリームをチケットで開いています（トークンはアドレスに含まれません）", "实时：服务器的事件流，使用票据打开（令牌不在地址中）", "Em direto: o fluxo de eventos do servidor, aberto com um bilhete (o token não vai no endereço)"],
+            Msg::DeviceLiveEnded => ["The live stream has ended: the last state is shown", "El flujo en vivo ha terminado: se muestra el último estado", "Der Live-Strom ist zu Ende: der letzte Zustand wird gezeigt", "Le flux en direct est terminé : le dernier état est affiché", "Il flusso in diretta è terminato: viene mostrato l'ultimo stato", "ライブストリームが終了しました。最後の状態を表示しています", "实时流已结束：显示的是最后的状态", "O fluxo em direto terminou: mostra-se o último estado"],
+            Msg::DeviceLivePolling => ["No live stream is open for this server: press Refresh to read it again", "No hay flujo en vivo abierto para este servidor: pulse Actualizar para leerlo de nuevo", "Für diesen Server ist kein Live-Strom offen: Aktualisieren drücken, um neu zu lesen", "Aucun flux en direct n'est ouvert pour ce serveur : appuyez sur Actualiser pour relire", "Nessun flusso in diretta è aperto per questo server: prema Aggiorna per rileggere", "このサーバーにはライブストリームがありません。「更新」を押すと読み直します", "此服务器没有打开实时流：点击“刷新”重新读取", "Não há fluxo em direto aberto para este servidor: carregue em Atualizar para ler de novo"],
+            Msg::SeqCheckTitle => ["Check the print order", "Comprobar el orden de impresión", "Druckreihenfolge prüfen", "Vérifier l'ordre d'impression", "Verifica l'ordine di stampa", "印刷順序を確認", "检查打印顺序", "Verificar a ordem de impressão"],
+            Msg::SeqCheckNeedParts => ["Put at least two parts on the bed to check the order they are printed in", "Ponga al menos dos piezas en la cama para comprobar el orden en que se imprimen", "Legen Sie mindestens zwei Teile auf das Bett, um die Reihenfolge zu prüfen", "Placez au moins deux pièces sur le plateau pour vérifier l'ordre d'impression", "Metta almeno due pezzi sul piano per verificare l'ordine di stampa", "印刷順序を確認するには、ベッドにパーツを2つ以上置いてください", "请在热床上放置至少两个零件，以检查打印顺序", "Ponha pelo menos duas peças na mesa para verificar a ordem de impressão"],
         }
     }
 
@@ -1328,7 +1346,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 337);
+        assert_eq!(Msg::ALL.len(), 343);
     }
 
     #[test]
@@ -1649,5 +1667,25 @@ mod tests {
             both(Msg::FilamentsShown, Lang::En).contains('a')
                 && both(Msg::FilamentsShown, Lang::En).contains('b')
         );
+    }
+
+    #[test]
+    fn the_texts_of_the_live_device_and_of_the_check_of_the_order_have_their_places() {
+        let new = &Msg::ALL[337..343];
+        assert_eq!(new.len(), 6);
+        for m in new {
+            let en = m.tr(Lang::En);
+            for l in Lang::ALL {
+                let t = m.tr(l);
+                assert_eq!(t.matches("{}").count(), 0, "{m:?} in {}", l.code());
+                assert!(!t.trim().is_empty(), "{m:?} in {}", l.code());
+                if l != Lang::En {
+                    assert_ne!(t, en, "{m:?} is left in English in {}", l.code());
+                }
+            }
+        }
+        assert!(Msg::SeqCheckNeedParts.tr(Lang::Pt).contains("mesa"));
+        assert!(Msg::DeviceLivePolling.tr(Lang::Pt).contains("Atualizar"));
+        assert!(Msg::DeviceLiveEvents.tr(Lang::It).contains("ticket"));
     }
 }
