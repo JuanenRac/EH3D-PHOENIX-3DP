@@ -14,6 +14,7 @@ use crate::held;
 use crate::i18n::{fill, Lang, Msg};
 use crate::import::{self, Word as ImportWord};
 use crate::machine_view;
+use crate::multi_job;
 use crate::objects::{Plate, MAX_OBJECTS, SCALE_MAX, SCALE_MIN};
 use crate::package::{self, Facts, Target};
 use crate::report;
@@ -98,7 +99,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
   phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE]
-  phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
+  phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
   phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
   phoenix-3dp project list FILE.eh3d [--json]
   phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--name NAME] [--id ID]
@@ -127,7 +128,9 @@ level of a first layer), for the dialect, the temperature limits and the volume 
 without --out it only reports; with --process it starts from that process for the nozzle (the keys of --settings win over it); the highest speed, acceleration and flow
 the maker states are kept to. --start-gcode and --end-gcode add your own lines to the ones of the program, checked line by line against the limits and the volume. `fit` tells,
 without slicing, whether the job fits and keeps to the machine. --turn turns the part about the vertical, --scale sizes it and --copies lays several of it in rows on the bed
-(all of them or none); --set changes single settings over the settings file and --save-settings writes the ones the slice used. A name that ends in .gcode.3mf writes the package
+(all of them or none); --set changes single settings over the settings file and --save-settings writes the ones the slice used. --tools slices with several materials: one filament of the
+catalog per tool (the first is T0) with its colour, --changes says from which layer, or from which height, another tool prints, --multi-settings and --multi-set give the purge tower and the purge, and --head-offsets
+the place of each head of a toolchanger from the first; a printer without a system for several materials is refused, and so is a tower that does not fit; the package then lists one filament per tool. A name that ends in .gcode.3mf writes the package
 of a printer of the Bambu family (G-code, checksum, picture and figures; its layout is not published in full by the maker and no printer has been given one); `project` checks such
 a package and takes its G-code or its picture out. With --report it also tells the material, its cost, the time and the layers. `resins` lists the resins and, with --part-ml, what a part of that
 volume takes. `check-profile --set` edits a copy of a profile (a limit past the figure of the maker is allowed and told) and --save writes it as a profile file. `project` reads the
@@ -1884,6 +1887,11 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
             "scale",
             "copies",
             "save-settings",
+            "tools",
+            "changes",
+            "multi-settings",
+            "multi-set",
+            "head-offsets",
         ],
         &["force", "hardened", "report"],
     ) {
@@ -1892,6 +1900,10 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
     };
     let [model] = p.positional.as_slice() else {
         return Outcome::usage("slice takes one model file");
+    };
+    let multi = match multi_spec(&p) {
+        Ok(m) => m,
+        Err(o) => return o,
     };
     let Some(id) = p.flags.get("printer") else {
         return Outcome::usage("slice needs --printer ID (see `phoenix-3dp printers`)");
@@ -2001,12 +2013,29 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
     if let Some(placement) = placement {
         config.placement = placement;
     }
-    let sliced = p3dp_slicer::plan(&mesh, &machine, &config).and_then(|plan| {
-        let gcode = plan.gcode_with(p3dp_slicer::VERSION, &user)?;
-        Ok((plan, gcode))
-    });
-    let (plan, gcode) = match sliced {
-        Ok(r) => r,
+    let mut plan = match p3dp_slicer::plan(&mesh, &machine, &config) {
+        Ok(p) => p,
+        Err(e) => return Outcome::fail(format!("{model}: {e}")),
+    };
+    let mut several = None;
+    if multi.is_on() {
+        let catalog = match FilamentCatalog::builtin() {
+            Ok(c) => c,
+            Err(e) => return Outcome::fail(e.to_string()),
+        };
+        match multi_job::apply_spec(
+            &mut plan,
+            &multi,
+            &profile,
+            &catalog,
+            state.config.toolset_max_offset_mm,
+        ) {
+            Ok(o) => several = Some(o),
+            Err(e) => return Outcome::fail(format!("{model}: {e}")),
+        }
+    }
+    let gcode = match plan.gcode_with(p3dp_slicer::VERSION, &user) {
+        Ok(g) => g,
         Err(e) => return Outcome::fail(format!("{model}: {e}")),
     };
     let secs = plan.estimated_seconds();
@@ -2025,6 +2054,33 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
         out.push_str(&fill(Msg::WarnThin.tr(state.lang), &[&layer.to_string()]));
         out.push('\n');
     }
+    if let Some(s) = &several {
+        for c in &s.report.changes {
+            out.push_str(&fill(
+                Msg::MultiChange.tr(state.lang),
+                &[
+                    &c.layer.to_string(),
+                    &c.from.to_string(),
+                    &c.to.to_string(),
+                    &format!("{:.0}", c.wanted_mm3),
+                    &format!("{:.0}", c.laid_mm3),
+                ],
+            ));
+            out.push('\n');
+        }
+        for (u, info) in s.report.tools.iter().zip(&s.tools) {
+            out.push_str(&fill(
+                Msg::MultiTool.tr(state.lang),
+                &[
+                    &u.slot.to_string(),
+                    &info.filament_id,
+                    &format!("{:.2}", u.length_mm / 1000.0),
+                    &format!("{:.1}", u.volume_mm3 * info.density_g_cm3 / 1000.0),
+                ],
+            ));
+            out.push('\n');
+        }
+    }
     if p.flags.contains_key("report") {
         match report::slice_lines(&plan, density, &state.config, state.lang) {
             Ok(lines) => {
@@ -2041,11 +2097,15 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
         let title = std::path::Path::new(model)
             .file_stem()
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let tool_facts: Vec<package::ToolFact> = several
+            .iter()
+            .flat_map(|s| s.tools.iter().map(multi_job::ToolInfo::as_fact))
+            .collect();
         let facts = Facts {
             title: &title,
             material: &material,
             density_g_cm3: density,
-            tools: &[],
+            tools: &tool_facts,
         };
         let written = package::file_for(target, &plan, &gcode, &facts, state.lang)
             .and_then(|(bytes, told)| package::write_whole(target, &bytes).map(|()| told));
@@ -2067,6 +2127,38 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
         out.push_str(&format!("{target}\n"));
     }
     Outcome::ok(out)
+}
+
+/// What the flags of `slice` ask for several materials; nothing when no tools are named. Tools and `--filament` are two ways to say the material, and both at once is a mistake.
+fn multi_spec(p: &Parsed) -> Result<multi_job::MultiSpec, Outcome> {
+    let flag = |name: &str| p.flags.get(name).cloned().unwrap_or_default();
+    let spec = multi_job::MultiSpec {
+        tools: flag("tools"),
+        changes: flag("changes"),
+        settings_text: match p.flags.get("multi-settings") {
+            Some(path) => read_text(path).map_err(Outcome::fail)?,
+            None => String::new(),
+        },
+        settings_pairs: flag("multi-set"),
+        offsets: flag("head-offsets"),
+    };
+    if !spec.is_on() {
+        for (name, set) in [
+            ("changes", !spec.changes.is_empty()),
+            ("multi-settings", p.flags.contains_key("multi-settings")),
+            ("multi-set", !spec.settings_pairs.is_empty()),
+            ("head-offsets", !spec.offsets.is_empty()),
+        ] {
+            if set {
+                return Err(Outcome::usage(&format!("--{name} belongs to --tools")));
+            }
+        }
+    } else if p.flags.contains_key("filament") {
+        return Err(Outcome::usage(
+            "--tools names the filament of every tool: do not give --filament as well",
+        ));
+    }
+    Ok(spec)
 }
 
 /// Whether two names are the same file (as far as the file system tells, or letter by letter for one that is not there yet).
@@ -3367,6 +3459,105 @@ mod tests {
         for f in [&model, &out, &cfg] {
             let _ = std::fs::remove_file(f);
         }
+    }
+
+    #[test]
+    fn slice_with_several_materials_changes_tool_and_lists_the_filaments() {
+        let model = write_cube("slice_multi_cube.stl", Format::Stl);
+        let tools =
+            "--tools generic-pla:202020,generic-petg:f0f0f0 --multi-set equipment_present=on";
+        let pack = tmp("slice_multi.gcode.3mf");
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer bambu-lab-a1 {tools} --changes 30:1,5mm:0 --out {pack}"
+            )),
+            None,
+        );
+        // the changes must rise: layer 20, then a height that falls before it
+        assert_eq!(r.code, 1, "{}", r.out);
+        assert!(r.err.contains("layers rise"), "{}", r.err);
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer bambu-lab-a1 {tools} --changes 20:1 --out {pack}"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(
+            r.out.contains("change at layer 20: tool 0 to tool 1"),
+            "{}",
+            r.out
+        );
+        assert!(r.out.contains("tool 1 (generic/generic-petg)"), "{}", r.out);
+        let bytes = std::fs::read(&pack).unwrap();
+        let a = p3dp_formats::zip::Archive::open(&bytes, &p3dp_core::Limits::default()).unwrap();
+        let info = String::from_utf8(
+            a.read(a.find("Metadata/slice_info.config").unwrap())
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(info.matches("<filament ").count(), 2, "{info}");
+        // a loose file has the change of tool in its G-code
+        let loose = tmp("slice_multi.gcode");
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer bambu-lab-a1 {tools} --changes 20:1 --out {loose}"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(std::fs::read_to_string(&loose)
+            .unwrap()
+            .lines()
+            .any(|l| l == "T1"));
+        // a printer with only an optional system: without the word that it is fitted the job is refused, with it the job goes on
+        let mk4 = "--printer prusa-mk4s --tools generic-pla,generic-petg --changes 20:1";
+        let r = run(&args(&format!("slice {model} {mk4}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("equipment_present"), "{}", r.err);
+        let r = run(
+            &args(&format!(
+                "slice {model} {mk4} --multi-set equipment_present=on"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        // a printer with no system for several materials is refused
+        let single = p3dp_profiles::Catalog::builtin()
+            .unwrap()
+            .technology(Technology::Fdm)
+            .into_iter()
+            .find(|p| p.multimaterial.is_none())
+            .unwrap()
+            .id
+            .clone();
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer {single} --tools generic-pla,generic-petg --changes 20:1"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 1);
+        assert!(
+            r.err.contains("no system for several materials"),
+            "{}",
+            r.err
+        );
+        // the flags that belong to --tools are not taken alone, and --filament is not mixed in
+        for extra in ["--changes 20:1", "--head-offsets tool_1=1,1,0"] {
+            let r = run(
+                &args(&format!("slice {model} --printer bambu-lab-a1 {extra}")),
+                None,
+            );
+            assert_eq!(r.code, 2, "{extra}");
+        }
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer bambu-lab-a1 --tools generic-pla --filament generic-pla"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 2);
     }
 
     #[test]

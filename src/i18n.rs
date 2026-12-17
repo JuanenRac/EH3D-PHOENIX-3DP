@@ -327,6 +327,8 @@ pub enum Msg {
     HeldMachineFlow,
     HeldOwnGcode,
     WarnThin,
+    MultiChange,
+    MultiTool,
     OutNotBambu,
     OutOther3mf,
     PackageNotTried,
@@ -407,7 +409,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 325] = [
+    pub const ALL: [Msg; 327] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -656,6 +658,8 @@ impl Msg {
         Msg::HeldMachineFlow,
         Msg::HeldOwnGcode,
         Msg::WarnThin,
+        Msg::MultiChange,
+        Msg::MultiTool,
         Msg::OutNotBambu,
         Msg::OutOther3mf,
         Msg::PackageNotTried,
@@ -994,6 +998,8 @@ impl Msg {
             Msg::NoteFilamentFlow => ["flow: held to {} mm3/s, what the maker gives for the filament", "caudal: limitado a {} mm3/s, lo que indica el fabricante del filamento", "Durchfluss: auf {} mm3/s begrenzt, so gibt es der Hersteller des Filaments an", "débit : limité à {} mm3/s, la valeur du fabricant du filament", "portata: limitata a {} mm3/s, quanto indica il produttore del filamento", "流量：フィラメントメーカーの値 {} mm3/s に制限", "流量：限制为 {} mm3/s，即耗材厂商给出的数值", "caudal: limitado a {} mm3/s, o que o fabricante do filamento indica"],
             Msg::HeldMachineFlow => ["flow: held to {} mm3/s, the most the maker states for the printer", "caudal: limitado a {} mm3/s, el máximo que declara el fabricante de la impresora", "Durchfluss: auf {} mm3/s begrenzt, das Höchste laut Hersteller des Druckers", "débit : limité à {} mm3/s, le maximum annoncé par le fabricant de l'imprimante", "portata: limitata a {} mm3/s, il massimo dichiarato dal produttore della stampante", "流量：プリンターメーカー公称の上限 {} mm3/s に制限", "流量：限制为 {} mm3/s，即打印机厂商标称的上限", "caudal: limitado a {} mm3/s, o máximo declarado pelo fabricante da impressora"],
             Msg::HeldOwnGcode => ["your own start or end G-code is in the file, checked line by line", "su G-code de inicio o de fin está en el archivo, comprobado línea por línea", "Ihr eigener Start- oder End-G-Code steht in der Datei, Zeile für Zeile geprüft", "votre G-code de début ou de fin est dans le fichier, vérifié ligne par ligne", "il suo G-code iniziale o finale è nel file, controllato riga per riga", "独自の開始・終了 G-code を 1 行ずつ確認してファイルに入れました", "您自己的起始或结束 G-code 已逐行检查并写入文件", "o seu G-code de início ou de fim está no ficheiro, verificado linha a linha"],
+            Msg::MultiChange => ["change at layer {}: tool {} to tool {}, purge asked {} mm3, laid in the tower {} mm3", "cambio en la capa {}: herramienta {} a herramienta {}, purga pedida {} mm3, depositada en la torre {} mm3", "Wechsel bei Schicht {}: Werkzeug {} zu Werkzeug {}, Spülung {} mm3 verlangt, {} mm3 im Turm abgelegt", "changement à la couche {} : outil {} vers outil {}, purge demandée {} mm3, déposée dans la tour {} mm3", "cambio allo strato {}: utensile {} a utensile {}, spurgo richiesto {} mm3, depositato nella torre {} mm3", "レイヤー {} で交換：ツール {} からツール {} へ、パージ要求 {} mm3、タワーに出した量 {} mm3", "第 {} 层换料：工具 {} 换为工具 {}，要求冲洗 {} mm3，塔内实际排出 {} mm3", "mudança na camada {}: ferramenta {} para ferramenta {}, purga pedida {} mm3, depositada na torre {} mm3"],
+            Msg::MultiTool => ["tool {} ({}): {} m of filament, {} g", "herramienta {} ({}): {} m de filamento, {} g", "Werkzeug {} ({}): {} m Filament, {} g", "outil {} ({}) : {} m de filament, {} g", "utensile {} ({}): {} m di filamento, {} g", "ツール {}（{}）：フィラメント {} m、{} g", "工具 {}（{}）：耗材 {} m，{} g", "ferramenta {} ({}): {} m de filamento, {} g"],
             Msg::WarnThin => ["warning: layer {} has a part thinner than the perimeters; it has fewer of them or none", "aviso: la capa {} tiene una parte más fina que los perímetros; lleva menos o ninguno", "Warnung: Schicht {} hat eine Stelle, die dünner als die Wände ist; dort sind es weniger oder keine", "attention : la couche {} a une partie plus fine que les parois ; elle en a moins ou aucune", "avviso: lo strato {} ha una parte più sottile delle pareti; ne ha meno o nessuna", "警告：レイヤー {} に外周より薄い部分があります。外周は少なくなるか、なくなります", "警告：第 {} 层有比外墙更薄的部分，该处外墙减少或没有", "aviso: a camada {} tem uma parte mais fina do que os perímetros; fica com menos ou nenhum"],
             Msg::OutNotBambu => ["The .gcode.3mf package is only for printers of the Bambu family: write a .gcode file for this one", "El paquete .gcode.3mf es solo para impresoras de la familia Bambu: para esta escriba un archivo .gcode", "Das Paket .gcode.3mf ist nur für Drucker der Bambu-Familie: für diesen eine .gcode-Datei schreiben", "Le paquet .gcode.3mf ne vaut que pour les imprimantes de la famille Bambu : pour celle-ci, écrivez un fichier .gcode", "Il pacchetto .gcode.3mf è solo per le stampanti della famiglia Bambu: per questa scriva un file .gcode", ".gcode.3mf パッケージは Bambu 系プリンター専用です。このプリンターには .gcode を書き出してください", ".gcode.3mf 打包文件仅用于 Bambu 系列打印机：本打印机请写出 .gcode 文件", "O pacote .gcode.3mf é só para impressoras da família Bambu: para esta, escreva um ficheiro .gcode"],
             Msg::OutOther3mf => ["A .3mf name here must end in .gcode.3mf: G-code is not written into another .3mf file", "Un nombre .3mf aquí debe terminar en .gcode.3mf: no se escribe G-code en otro archivo .3mf", "Ein .3mf-Name muss hier auf .gcode.3mf enden: G-Code wird in keine andere .3mf-Datei geschrieben", "Ici, un nom .3mf doit finir par .gcode.3mf : aucun G-code n'est écrit dans un autre fichier .3mf", "Qui un nome .3mf deve finire in .gcode.3mf: il G-code non viene scritto in un altro file .3mf", "ここで .3mf を使う場合は .gcode.3mf で終わる必要があります。他の .3mf には G-code を書きません", "此处的 .3mf 名称必须以 .gcode.3mf 结尾：不会把 G-code 写入其他 .3mf 文件", "Aqui, um nome .3mf tem de terminar em .gcode.3mf: não se escreve G-code noutro ficheiro .3mf"],
@@ -1292,7 +1298,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 325);
+        assert_eq!(Msg::ALL.len(), 327);
     }
 
     #[test]

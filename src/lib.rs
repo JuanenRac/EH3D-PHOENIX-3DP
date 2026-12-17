@@ -28,6 +28,7 @@ pub mod limits_ui;
 pub mod lists;
 pub mod look;
 pub mod machine_view;
+pub mod multi_job;
 pub mod objects;
 pub mod package;
 pub mod panels;
