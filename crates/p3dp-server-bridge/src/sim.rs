@@ -72,6 +72,10 @@ pub struct State {
     pub bambu_lan_enabled: bool,
     /// Counts the changes of the values the server shows, so that their tag changes with them.
     pub values_version: u32,
+    /// The tickets given for the stream of events and not used yet (each is good for one use).
+    pub tickets: Vec<String>,
+    /// How many tickets were given, so that each one is different.
+    pub tickets_given: u32,
 }
 
 /// A handle to the simulated server; clones share the state.
@@ -203,6 +207,57 @@ impl SimPrinterServer {
     pub fn with_state<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
         let mut g = self.state.lock().unwrap_or_else(|p| p.into_inner());
         f(&mut g)
+    }
+
+    /// Gives a ticket to a request that carries a good token (`POST /api/v1/tickets`); one without it gets what the login says.
+    fn ticket(&self, request: &sc::Request) -> Result<sc::Reply, sc::TransportError> {
+        let mut probe = request.clone();
+        probe.method = "GET".to_string();
+        probe.path = "/api/v1/echo".to_string();
+        probe.body = None;
+        let checked = sc::Transport::send(&self.auth, &probe)?;
+        if checked.status != 200 {
+            return Ok(checked);
+        }
+        let ticket = self.with_state(|s| {
+            s.tickets_given += 1;
+            let t = format!("ticket-{:08}", s.tickets_given);
+            s.tickets.push(t.clone());
+            t
+        });
+        Ok(reply(
+            200,
+            &Value::object(vec![
+                ("ticket", Value::Str(ticket)),
+                ("expires_s", Value::Num(30.0)),
+            ]),
+        ))
+    }
+
+    /// Opens the stream of events for the address that carries a ticket, as the server does: the ticket is used up by the first stream, and one that was never given, or is used,
+    /// is refused as `unauthorized`. The stream pushes `updates` changes of the job and closes.
+    pub fn open_events(
+        &self,
+        path: &str,
+        updates: usize,
+    ) -> Result<p3dp_link::sim_ws::SimWsServer, crate::BridgeError> {
+        let ticket = path.strip_prefix("/events?ticket=").ok_or_else(|| {
+            crate::BridgeError::Invalid("the address of the stream has no ticket".to_string())
+        })?;
+        let known = self.with_state(|s| {
+            let at = s.tickets.iter().position(|t| t == ticket);
+            at.map(|i| s.tickets.remove(i)).is_some()
+        });
+        if !known {
+            return Err(crate::BridgeError::Server(sc::ClientError::Unauthorized {
+                code: Some("unauthorized".to_string()),
+            }));
+        }
+        Ok(p3dp_link::sim_ws::SimWsServer::new(
+            p3dp_link::sim::SimCore::shared(),
+            p3dp_link::sim_ws::WsKind::Eh3dServer,
+            updates,
+        ))
     }
 
     /// The pauses between tries, the requests that carried a token and the like are in `auth`.
@@ -638,6 +693,9 @@ impl sc::Transport for SimPrinterServer {
     }
 
     fn send(&self, request: &sc::Request) -> Result<sc::Reply, sc::TransportError> {
+        if request.method == "POST" && request.path == "/api/v1/tickets" {
+            return self.ticket(request);
+        }
         if request.path.starts_with("/api/v1/work/") {
             // the login and the failures on demand are the suite's: a request of the same kind goes to its server first
             let mut probe = request.clone();

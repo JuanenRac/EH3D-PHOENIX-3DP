@@ -466,3 +466,37 @@ fn the_shapes_of_other_programs_are_off_until_the_machine_says_so() {
         .requests
         .contains(&"GET /api/v1/work/machines/p1s-1/compat/moonraker".to_string())));
 }
+
+#[test]
+fn a_ticket_opens_the_stream_of_events_once_and_the_token_never_goes_in_the_address() {
+    use p3dp_link::ws::WebSocket;
+    use p3dp_server_bridge::{events_path, follow_events, ServerEvent};
+    let (mut c, sim) = client(TOKEN);
+    let t = c.ticket().unwrap();
+    assert_eq!(t.expires_s, 30);
+    assert!(!format!("{t:?}").contains(t.as_str()));
+    let path = events_path(t.as_str()).unwrap();
+    assert!(!path.contains(TOKEN));
+    let server = sim.open_events(&path, 2).unwrap();
+    let mut ws = WebSocket::connect(server, "192.0.2.5", &path, &[]).unwrap();
+    let events = follow_events(&mut ws, 10).unwrap();
+    assert!(matches!(events[0], ServerEvent::Hello(_)));
+    assert_eq!(events.len(), 3);
+    // a ticket is good for one use
+    assert!(sim.open_events(&path, 2).is_err());
+    // each ticket is a different one, and one that was never given is refused
+    let u = c.ticket().unwrap();
+    assert_ne!(t.as_str(), u.as_str());
+    assert!(sim.open_events("/events?ticket=never-given-1", 1).is_err());
+    assert!(sim.open_events("/events", 1).is_err());
+    sim.with_state(|s| {
+        assert_eq!(s.requests.len(), 0);
+        assert_eq!(s.tickets_given, 2);
+    });
+}
+
+#[test]
+fn a_ticket_is_not_given_without_a_login() {
+    let (mut c, _sim) = client("");
+    assert!(c.ticket().is_err());
+}

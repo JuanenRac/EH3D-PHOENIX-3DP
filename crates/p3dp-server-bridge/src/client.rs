@@ -176,6 +176,30 @@ impl JobInfo {
     }
 }
 
+/// A ticket for the stream of events: good for one use within a short time, made for the session that asked (`POST /tickets`).
+#[derive(Clone, PartialEq)]
+pub struct Ticket {
+    ticket: String,
+    pub expires_s: u64,
+}
+
+impl Ticket {
+    /// The ticket as the address of the stream carries it.
+    pub fn as_str(&self) -> &str {
+        &self.ticket
+    }
+}
+
+impl fmt::Debug for Ticket {
+    // the ticket opens the stream once: it is not written out
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ticket")
+            .field("ticket", &"********")
+            .field("expires_s", &self.expires_s)
+            .finish()
+    }
+}
+
 /// How the server reaches the printer it is told about when a machine is made.
 #[derive(Clone, PartialEq)]
 pub enum MachineConnection {
@@ -683,6 +707,18 @@ impl ServerClient {
     /// Cancels a queued job or stops a running one (the heaters go off).
     pub fn cancel(&mut self, job: &str) -> Result<JobInfo, BridgeError> {
         job_of(&self.post(&format!("/api/v1/work/jobs/{}/cancel", path_id(job)?), None)?)
+    }
+
+    /// Asks the server for a ticket to open the stream of events (`POST /api/v1/tickets`). The address of the stream carries the ticket and never the token of the session. A ticket
+    /// the stream could not take (the wrong length or signs) is refused here, so the address cannot be broken by what the server says.
+    pub fn ticket(&mut self) -> Result<Ticket, BridgeError> {
+        let v = self.post("/api/v1/tickets", None)?;
+        let ticket = text_of(&v, "ticket")?;
+        crate::events::events_path(&ticket)?;
+        Ok(Ticket {
+            ticket,
+            expires_s: whole_or(&v, "expires_s"),
+        })
     }
 
     /// The emergency stop of a printer: heaters off and motors released at once, the job ends and the machine is latched until an administrator releases it. The answer says whether
