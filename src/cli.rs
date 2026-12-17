@@ -130,7 +130,7 @@ branch 3dp only; their exit code is 1 when there is something to read and 2 when
 (--printer, or `default_printer`), and --max-range and --max-step win over all of them.
 `calibrate` writes the G-code of a small test piece in which one setting changes from step to step (the temperature of the nozzle, the pressure advance, the retraction, the speed that grows the flow, the factor of the flow, or the
 level of a first layer), for the dialect, the temperature limits and the volume of the printer; without --out it only lists the steps. The figures it starts from are the `calibration_*` keys of the settings file, careful ones for a 0.4 mm nozzle and PLA; a step past a limit of the printer is refused, never cut down, and nothing has been printed on a real printer.
-`link-state` reads a printer in memory with the driver of Moonraker, OctoPrint, PrusaLink or Duet, by asking and, for Moonraker with --live, pushed over a WebSocket; `server-events` follows the stream of events of the
+`link-state` reads a printer in memory with the driver of Moonraker, OctoPrint, PrusaLink or Duet, by asking and, with --live, pushed over the WebSocket of Moonraker or the SockJS socket of OctoPrint; `server-events` follows the stream of events of the
 EH3D server over a WebSocket and keeps the queue of the Device tab from it; both read only what is in memory, nothing is asked of a network or a printer.
 `export-project` writes a model with the settings of its job (printer, filament, process) as a 3MF project of another slicer, the settings in the file that program keeps them in; it has not been opened there.
 `export-profile` writes a printer of the catalog as the settings file of another slicer (the shape and the height of the bed, the nozzle and the flavour of the G-code); --kind filament writes a filament of the catalog and --kind process the slicing settings of a file over the defaults. None has been opened in that program.
@@ -2294,7 +2294,7 @@ fn poll_states<D: p3dp_link::PrinterDriver>(
 }
 
 /// `link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N]`: the state of a printer in memory with the driver of its family, read by asking (the
-/// four families) or, with `--live`, pushed over a WebSocket (Moonraker). It reads only a printer in memory: nothing is asked of a network or a printer.
+/// four families) or, with `--live`, pushed over a WebSocket (Moonraker) or its SockJS socket (OctoPrint). It reads only a printer in memory: nothing is asked of a network or a printer.
 fn link_state(args: &[String], env_lang: Option<&str>) -> Outcome {
     use p3dp_link::duet::DuetDriver;
     use p3dp_link::moonraker::MoonrakerDriver;
@@ -2325,8 +2325,8 @@ fn link_state(args: &[String], env_lang: Option<&str>) -> Outcome {
         return Outcome::usage("--family is moonraker, octoprint, prusalink or duet");
     }
     let live = p.flags.contains_key("live");
-    if live && family != "moonraker" {
-        return Outcome::usage("--live is for moonraker");
+    if live && !["moonraker", "octoprint"].contains(&family) {
+        return Outcome::usage("--live is for moonraker and octoprint");
     }
     let steps = match p.flags.get("steps").map(|v| v.parse::<usize>()) {
         None => 3,
@@ -2360,7 +2360,18 @@ fn link_state(args: &[String], env_lang: Option<&str>) -> Outcome {
         chamber_c: None,
     };
     let secret = p3dp_core::Secret::default;
-    let states = if live {
+    let states = if live && family == "octoprint" {
+        let server = p3dp_link::sim_ws::SimWsServer::new(
+            core.clone(),
+            p3dp_link::sim_ws::WsKind::OctoPrint,
+            steps,
+        );
+        p3dp_link::ws::WebSocket::connect(server, "192.0.2.5", "/sockjs/websocket", &[])
+            .and_then(|mut ws| {
+                p3dp_link::sockjs::follow(&mut ws, Some(("phoenix", "session-in-memory")), steps)
+            })
+            .map_err(|e| e.to_string())
+    } else if live {
         let server = p3dp_link::sim_ws::SimWsServer::new(
             core.clone(),
             p3dp_link::sim_ws::WsKind::Moonraker,
@@ -4128,6 +4139,14 @@ mod tests {
         );
         assert_eq!(r.code, 0, "{}{}", r.out, r.err);
         assert_eq!(r.out.matches("\n[").count() + 1, 3, "{}", r.out);
+        // the SockJS socket of OctoPrint pushes one state for each change
+        let r = run(
+            &args("link-state --family octoprint --simulate --live --steps 3"),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert_eq!(r.out.matches("\n[").count() + 1, 3, "{}", r.out);
+        assert!(r.out.contains("part.gcode"), "{}", r.out);
         let es = run(
             &args("link-state --family duet --simulate --steps 1 --lang es"),
             None,

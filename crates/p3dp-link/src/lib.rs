@@ -30,6 +30,7 @@ pub mod retry;
 pub mod sim;
 pub mod sim_other;
 pub mod sim_ws;
+pub mod sockjs;
 pub mod state_map;
 pub mod tcp;
 pub mod tls;

@@ -21,6 +21,8 @@ pub enum WsKind {
     Moonraker,
     /// The stream of events of the EH3D server: a `hello` with the jobs when it opens and a `job` event at every change of the one job that runs.
     Eh3dServer,
+    /// The SockJS socket of OctoPrint (`/sockjs/websocket`): an `o` when it opens, `connected` after the auth message of the client, and a `current` at every change.
+    OctoPrint,
 }
 
 /// How far the printer in memory moves on between two pushes, in seconds.
@@ -121,6 +123,9 @@ impl SimWsServer {
         );
         self.push(answer.into_bytes());
         self.opened = true;
+        if self.kind == WsKind::OctoPrint {
+            self.text("o");
+        }
         if self.kind == WsKind::Eh3dServer {
             let hello = format!("{{\"type\":\"hello\",\"jobs\":[{}]}}", self.server_job());
             self.text(&hello);
@@ -160,8 +165,101 @@ impl SimWsServer {
         Some((opcode, payload))
     }
 
+    /// A message of the application of the SockJS socket, as the server frames it: `a["<json>"]`.
+    fn sockjs(&mut self, inner: &Value) {
+        let framed = format!(
+            "a{}",
+            Value::Arr(vec![Value::Str(inner.to_json())]).to_json()
+        );
+        self.text(&framed);
+    }
+
+    /// The `current` push of OctoPrint for the printer in memory.
+    fn octoprint_current(&self) -> Value {
+        use crate::sim::SimState;
+        let c = self.core.borrow();
+        let (text, printing, paused) = match c.state {
+            SimState::Idle => ("Operational", false, false),
+            SimState::Printing => ("Printing", true, false),
+            SimState::Paused => ("Paused", false, true),
+            SimState::Complete | SimState::Cancelled => ("Operational", false, false),
+            SimState::Error | SimState::Shutdown => ("Error", false, false),
+        };
+        let error = matches!(c.state, SimState::Error | SimState::Shutdown);
+        let b = Value::Bool;
+        let flags = Value::object(vec![
+            ("operational", b(!error)),
+            ("printing", b(printing)),
+            ("paused", b(paused)),
+            ("error", b(error)),
+            ("closedOrError", b(error)),
+        ]);
+        let temp = |actual: f64, target: f64| {
+            Value::object(vec![
+                ("actual", Value::Num(actual)),
+                ("target", Value::Num(target)),
+            ])
+        };
+        Value::object(vec![(
+            "current",
+            Value::object(vec![
+                (
+                    "state",
+                    Value::object(vec![
+                        ("text", Value::Str(text.to_string())),
+                        ("flags", flags),
+                    ]),
+                ),
+                (
+                    "temps",
+                    Value::Arr(vec![Value::object(vec![
+                        ("time", Value::Num(1.0)),
+                        ("tool0", temp(c.nozzle, c.nozzle_target)),
+                        ("bed", temp(c.bed, c.bed_target)),
+                    ])]),
+                ),
+                (
+                    "progress",
+                    Value::object(vec![
+                        ("completion", Value::Num(c.progress * 100.0)),
+                        ("printTime", Value::Num(c.elapsed_s.floor())),
+                        (
+                            "printTimeLeft",
+                            Value::Num(((1.0 - c.progress) * c.total_s).max(0.0).floor()),
+                        ),
+                    ]),
+                ),
+                (
+                    "job",
+                    Value::object(vec![(
+                        "file",
+                        Value::object(vec![(
+                            "name",
+                            Value::Str(c.file.clone().unwrap_or_default()),
+                        )]),
+                    )]),
+                ),
+            ]),
+        )])
+    }
+
     fn heard_text(&mut self, text: &str) {
         self.heard.push(text.to_string());
+        if self.kind == WsKind::OctoPrint {
+            // the client sends a list with one string: the JSON of the message
+            let inner = json::parse(text)
+                .ok()
+                .and_then(|v| v.at(0).and_then(Value::as_str).map(str::to_string))
+                .and_then(|s| json::parse(&s).ok());
+            if inner.is_some_and(|m| m.get("auth").is_some()) {
+                let connected = Value::object(vec![(
+                    "connected",
+                    Value::object(vec![("version", Value::Str("1.0".to_string()))]),
+                )]);
+                self.sockjs(&connected);
+                self.live = true;
+            }
+        }
         if self.kind == WsKind::Moonraker {
             let Ok(v) = json::parse(text) else {
                 return;
@@ -211,6 +309,15 @@ impl SimWsServer {
             self.percent += 20;
             let event = format!("{{\"type\":\"job\",\"job\":{}}}", self.server_job());
             self.text(&event);
+        } else if self.updates_left > 0 && self.kind == WsKind::OctoPrint {
+            self.updates_left -= 1;
+            self.core.borrow_mut().advance(STEP_S);
+            // a heartbeat now and then, as the protocol keeps the line alive
+            if self.updates_left % 2 == 0 {
+                self.text("h");
+            }
+            let current = self.octoprint_current();
+            self.sockjs(&current);
         } else if self.updates_left > 0 {
             self.updates_left -= 1;
             self.core.borrow_mut().advance(STEP_S);
@@ -225,6 +332,9 @@ impl SimWsServer {
             self.text(&note.to_json());
         } else {
             self.closed_sent = true;
+            if self.kind == WsKind::OctoPrint {
+                self.text("c[3000,\"Go away!\"]");
+            }
             self.push(frame(0x8, &1000u16.to_be_bytes()));
         }
     }
