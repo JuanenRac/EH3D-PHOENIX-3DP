@@ -110,9 +110,17 @@ pub struct Recipe {
     config: SliceConfig,
     start: String,
     end: String,
+    /// The several materials asked for (see `multi_job`), empty for one material.
+    multi: String,
 }
 
 impl Recipe {
+    /// The same recipe with the several materials of the job: a change in them makes the plan on view out of date.
+    pub fn with_multi(mut self, key: String) -> Recipe {
+        self.multi = key;
+        self
+    }
+
     pub fn new(
         printer: &str,
         filament: Option<(&str, Nozzle)>,
@@ -129,6 +137,7 @@ impl Recipe {
             config,
             start: start.trim().to_string(),
             end: end.trim().to_string(),
+            multi: String::new(),
         }
     }
 }

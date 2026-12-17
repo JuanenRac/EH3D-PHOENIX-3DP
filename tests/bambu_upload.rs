@@ -811,6 +811,7 @@ fn the_window_uploads_a_package_and_knows_its_plates_and_takes_a_picture() {
         weight_g: 1.0,
         filament_m: 0.3,
         filament_type: "PLA",
+        filaments: &[],
         picture: &[],
         picture_small: &[],
     })

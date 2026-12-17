@@ -250,7 +250,7 @@ impl SimCore {
         self.faults.pop_front()
     }
 
-    fn store(&mut self, name: &str, data: Vec<u8>) {
+    pub fn store(&mut self, name: &str, data: Vec<u8>) {
         self.files.retain(|(n, _)| n != name);
         self.files.push((name.to_string(), data));
     }
@@ -262,7 +262,7 @@ impl Default for SimCore {
     }
 }
 
-fn faulted(
+pub(crate) fn faulted(
     core: &Shared,
     req: &HttpRequest,
     key_header: &str,
@@ -293,14 +293,14 @@ fn uploaded(req: &HttpRequest) -> Result<Vec<crate::transport::Part>, String> {
     parse_multipart(&req.body, b).map_err(|e| e.to_string())
 }
 
-fn err_json(status: u16, msg: &str) -> HttpResponse {
+pub(crate) fn err_json(status: u16, msg: &str) -> HttpResponse {
     HttpResponse::json(
         status,
         &Value::object(vec![("error", Value::Str(msg.to_string()))]).to_json(),
     )
 }
 
-fn num(v: f64) -> Value {
+pub(crate) fn num(v: f64) -> Value {
     Value::Num((v * 100.0).round() / 100.0)
 }
 

@@ -124,6 +124,62 @@ fn read_temp(status: &Value, object: &str, zone: Zone) -> Option<Temperature> {
     })
 }
 
+/// The state of the printer from the objects Moonraker reports (`print_stats`, `extruder`, `heater_bed`, `virtual_sdcard`, `webhooks`): the answer to a query, or the objects that
+/// a WebSocket subscription has put together. An object that is not there is a figure that is not known.
+pub fn state_from_status(status: &Value) -> PrinterState {
+    let ps = status.get("print_stats");
+    let print_state = ps
+        .and_then(|p| p.get("state"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let web = status.get("webhooks");
+    let web_state = web
+        .and_then(|w| w.get("state"))
+        .and_then(Value::as_str)
+        .unwrap_or("ready");
+    let state = state_map::moonraker(print_state, web_state);
+    let mut temperatures = Vec::new();
+    temperatures.extend(read_temp(status, "extruder", Zone::Nozzle));
+    temperatures.extend(read_temp(status, "heater_bed", Zone::Bed));
+    let file = ps
+        .and_then(|p| p.get("filename"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let progress = status
+        .path(&["virtual_sdcard", "progress"])
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0);
+    let elapsed = ps
+        .and_then(|p| p.get("print_duration"))
+        .and_then(Value::as_f64)
+        .filter(|d| *d >= 0.0);
+    let job = (!file.is_empty()).then(|| JobInfo {
+        file: file.to_string(),
+        progress_pct: progress * 100.0,
+        elapsed_s: elapsed.map(|d| d as u64),
+        remaining_s: elapsed
+            .filter(|_| progress > 0.0)
+            .map(|d| (d * (1.0 - progress) / progress) as u64),
+    });
+    let mut alerts = Vec::new();
+    if let Some(m) = web
+        .and_then(|w| w.get("state_message"))
+        .and_then(Value::as_str)
+        .filter(|m| !m.is_empty())
+    {
+        alerts.push(m.chars().take(200).collect());
+    }
+    PrinterState {
+        family: Family::Moonraker,
+        state,
+        raw_state: print_state.to_string(),
+        temperatures,
+        job,
+        alerts,
+    }
+}
+
 impl<T: HttpTransport> PrinterDriver for MoonrakerDriver<T> {
     fn family(&self) -> Family {
         Family::Moonraker
@@ -150,57 +206,7 @@ impl<T: HttpTransport> PrinterDriver for MoonrakerDriver<T> {
         let status = v
             .path(&["result", "status"])
             .ok_or_else(|| LinkError::BadReply("no result.status".to_string()))?;
-        let ps = status.get("print_stats");
-        let print_state = ps
-            .and_then(|p| p.get("state"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let web = status.get("webhooks");
-        let web_state = web
-            .and_then(|w| w.get("state"))
-            .and_then(Value::as_str)
-            .unwrap_or("ready");
-        let state = state_map::moonraker(print_state, web_state);
-        let mut temperatures = Vec::new();
-        temperatures.extend(read_temp(status, "extruder", Zone::Nozzle));
-        temperatures.extend(read_temp(status, "heater_bed", Zone::Bed));
-        let file = ps
-            .and_then(|p| p.get("filename"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let progress = status
-            .path(&["virtual_sdcard", "progress"])
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0)
-            .clamp(0.0, 1.0);
-        let elapsed = ps
-            .and_then(|p| p.get("print_duration"))
-            .and_then(Value::as_f64)
-            .filter(|d| *d >= 0.0);
-        let job = (!file.is_empty()).then(|| JobInfo {
-            file: file.to_string(),
-            progress_pct: progress * 100.0,
-            elapsed_s: elapsed.map(|d| d as u64),
-            remaining_s: elapsed
-                .filter(|_| progress > 0.0)
-                .map(|d| (d * (1.0 - progress) / progress) as u64),
-        });
-        let mut alerts = Vec::new();
-        if let Some(m) = web
-            .and_then(|w| w.get("state_message"))
-            .and_then(Value::as_str)
-            .filter(|m| !m.is_empty())
-        {
-            alerts.push(m.chars().take(200).collect());
-        }
-        Ok(PrinterState {
-            family: Family::Moonraker,
-            state,
-            raw_state: print_state.to_string(),
-            temperatures,
-            job,
-            alerts,
-        })
+        Ok(state_from_status(status))
     }
 
     fn command(&mut self, command: &Command) -> Result<(), LinkError> {

@@ -14,9 +14,11 @@ use crate::held;
 use crate::i18n::{fill, Lang, Msg};
 use crate::import::{self, Word as ImportWord};
 use crate::machine_view;
+use crate::multi_job;
 use crate::objects::{Plate, MAX_OBJECTS, SCALE_MAX, SCALE_MIN};
 use crate::package::{self, Facts, Target};
 use crate::report;
+use crate::sequence_check::SequenceOutcome;
 use eh3d_printers::{Level, Processes};
 use p3dp_core::Mesh;
 use p3dp_formats::gcode3mf::{self, Checksum};
@@ -30,12 +32,15 @@ use p3dp_gcode::{
     read_motion, risky_commands, BlockJob, ExtrusionLimits, Place,
 };
 use p3dp_link::bambu_feed::{Evidence, FakeTransport};
-use p3dp_profiles::export::{export, export_filament, export_process, Target as ExportTarget};
+use p3dp_profiles::export::{
+    export, export_filament, export_process, export_project_settings, Target as ExportTarget,
+};
 use p3dp_profiles::filament::{FilamentCatalog, Nozzle};
 use p3dp_profiles::{
     motion_limits, suite_machines, MotionLimits, PrinterProfile, ResinCatalog, ResinKind,
     Technology,
 };
+use p3dp_slicer::collide::{check_sequence as check_sequence_shapes, CollisionConfig, Part};
 use p3dp_slicer::machine_check::{self, Held};
 use p3dp_slicer::{Machine, Placement, SliceConfig, UserGcode};
 use std::collections::HashMap;
@@ -91,6 +96,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
   phoenix-3dp calibrate temperature-tower|pressure-advance|retraction|max-flow|flow|first-layer --printer ID [--start N] [--end N] [--steps N] [--layers N] [--out FILE.gcode] [--force] [--config FILE]
   phoenix-3dp export-profile ID|FILE --target prusa-ini|orca-json [--kind printer|filament|process] [--out FILE] [--force]
+  phoenix-3dp export-project MODEL --target prusa-ini|orca-json --printer ID --out FILE.3mf [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--name NAME] [--force]
   phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
   phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
   phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH --config FILE [--yes]
@@ -98,7 +104,10 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
   phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE]
-  phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
+  phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
+  phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set \"key=value;key=value\"]
+  phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
+  phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
   phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
   phoenix-3dp project list FILE.eh3d [--json]
   phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--name NAME] [--id ID]
@@ -122,12 +131,19 @@ branch 3dp only; their exit code is 1 when there is something to read and 2 when
 (--printer, or `default_printer`), and --max-range and --max-step win over all of them.
 `calibrate` writes the G-code of a small test piece in which one setting changes from step to step (the temperature of the nozzle, the pressure advance, the retraction, the speed that grows the flow, the factor of the flow, or the
 level of a first layer), for the dialect, the temperature limits and the volume of the printer; without --out it only lists the steps. The figures it starts from are the `calibration_*` keys of the settings file, careful ones for a 0.4 mm nozzle and PLA; a step past a limit of the printer is refused, never cut down, and nothing has been printed on a real printer.
+`link-state` reads a printer in memory with the driver of Moonraker, OctoPrint, PrusaLink or Duet, by asking and, with --live, pushed over the WebSocket of Moonraker or the SockJS socket of OctoPrint; `server-events` follows the stream of events of the
+EH3D server over a WebSocket and keeps the queue of the Device tab from it; both read only what is in memory, nothing is asked of a network or a printer.
+`export-project` writes a model with the settings of its job (printer, filament, process) as a 3MF project of another slicer, the settings in the file that program keeps them in; it has not been opened there.
 `export-profile` writes a printer of the catalog as the settings file of another slicer (the shape and the height of the bed, the nozzle and the flavour of the G-code); --kind filament writes a filament of the catalog and --kind process the slicing settings of a file over the defaults. None has been opened in that program.
 `slice` makes the layers and the G-code of a closed model for a printer of the catalog and refuses, never cuts down, what does not fit or goes past a limit;
 without --out it only reports; with --process it starts from that process for the nozzle (the keys of --settings win over it); the highest speed, acceleration and flow
 the maker states are kept to. --start-gcode and --end-gcode add your own lines to the ones of the program, checked line by line against the limits and the volume. `fit` tells,
 without slicing, whether the job fits and keeps to the machine. --turn turns the part about the vertical, --scale sizes it and --copies lays several of it in rows on the bed
-(all of them or none); --set changes single settings over the settings file and --save-settings writes the ones the slice used. A name that ends in .gcode.3mf writes the package
+(all of them or none); --set changes single settings over the settings file and --save-settings writes the ones the slice used. --tools slices with several materials: one filament of the
+catalog per tool (the first is T0) with its colour, --changes says from which layer, or from which height, another tool prints, --multi-settings and --multi-set give the purge tower and the purge, and --head-offsets
+the place of each head of a toolchanger from the first; a printer without a system for several materials is refused, and so is a tower that does not fit; the package then lists one filament per tool. `check-sequence` prints the copies one after another, the lowest first, and puts the head (a profile of steps over the tip) and the gantry at every point
+of every layer against the heights of the parts already finished, with their brim and supports; the head and gantry figures are those of --collision-settings (`head_sections`, `gantry_z_mm`, `gantry_half_y_mm`, `cell_mm`, `margin_mm`, `max_conflicts`),
+careful guesses until the owner sets them for the printer, and the exit code is 1 when the head would hit a part (the moves between lines are not looked at). A name that ends in .gcode.3mf writes the package
 of a printer of the Bambu family (G-code, checksum, picture and figures; its layout is not published in full by the maker and no printer has been given one); `project` checks such
 a package and takes its G-code or its picture out. With --report it also tells the material, its cost, the time and the layers. `resins` lists the resins and, with --part-ml, what a part of that
 volume takes. `check-profile --set` edits a copy of a profile (a limit past the figure of the maker is allowed and told) and --save writes it as a profile file. `project` reads the
@@ -255,12 +271,16 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         "mesh" => mesh_check(rest),
         "calibrate" => calibrate(rest, env_lang),
         "export-profile" => export_profile(rest, env_lang),
+        "export-project" => export_project(rest, env_lang),
         "bambu-state" => bambu_state(rest, env_lang),
         "bambu-direct" => {
             crate::bambu_directcli::run(rest, env_lang, crate::bambu_directcli::Deps::system())
         }
         "fit" => fit_job(rest, env_lang),
         "slice" => slice(rest, env_lang),
+        "check-sequence" => check_sequence(rest, env_lang),
+        "link-state" => link_state(rest, env_lang),
+        "server-events" => server_events(rest, env_lang),
         "project"
             if rest
                 .first()
@@ -449,6 +469,116 @@ fn export_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
             Ok(()) => Outcome::ok(format!("{file}: written for {}\n", target.name())),
             Err(e) => Outcome::fail(e),
         },
+    }
+}
+
+/// `export-project MODEL --target prusa-ini|orca-json --printer ID --out FILE.3mf`: the model and the settings of the job (printer, filament, process) as a 3MF project that the
+/// other slicer opens: the settings go in the file that program keeps them in. The file has not been opened in those programs.
+fn export_project(args: &[String], env_lang: Option<&str>) -> Outcome {
+    let p = match parse(
+        args,
+        &[
+            "target", "printer", "settings", "config", "lang", "filament", "nozzle", "process",
+            "set", "out", "name",
+        ],
+        &["force", "hardened"],
+    ) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    let [model] = p.positional.as_slice() else {
+        return Outcome::usage("export-project takes one model file");
+    };
+    let Some(target) = p
+        .flags
+        .get("target")
+        .and_then(|t| ExportTarget::from_name(t))
+    else {
+        return Outcome::usage("export-project needs --target prusa-ini or orca-json");
+    };
+    let (Some(id), Some(out)) = (p.flags.get("printer"), p.flags.get("out")) else {
+        return Outcome::usage("export-project needs --printer ID and --out FILE.3mf");
+    };
+    let lower = out.to_ascii_lowercase();
+    if !lower.ends_with(".3mf") || lower.ends_with(gcode3mf::SUFFIX) {
+        return Outcome::usage(
+            "--out is a project: a name that ends in .3mf and not in .gcode.3mf",
+        );
+    }
+    let mut state = match state_of(&p, env_lang) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(e),
+    };
+    if !state.select_printer(id) {
+        return Outcome::fail(state.status.text(state.lang));
+    }
+    let Some(profile) = state.printer().cloned() else {
+        return Outcome::fail(format!("{id}: no such printer in the catalog"));
+    };
+    let job = match job_config(&p, &profile, state.lang) {
+        Ok(j) => j,
+        Err(e) => return e,
+    };
+    let filament = match p.flags.get("filament") {
+        None => None,
+        Some(fid) => match FilamentCatalog::builtin() {
+            Ok(c) => match c.find(fid) {
+                Some(f) => Some(f.clone()),
+                None => return Outcome::fail(format!("{fid}: no such filament")),
+            },
+            Err(e) => return Outcome::fail(e.to_string()),
+        },
+    };
+    if same_file(model, out) {
+        return Outcome::fail(format!("{out}: the output is the model"));
+    }
+    if !p.flags.contains_key("force") && std::path::Path::new(out).exists() {
+        return Outcome::fail(format!(
+            "{out}: the file exists (use --force to replace it)"
+        ));
+    }
+    if !state.load_model_file(model) {
+        return Outcome::fail(state.status.text(state.lang));
+    }
+    let Some(mesh) = state.model.clone() else {
+        return Outcome::fail("no model".to_string());
+    };
+    let name = p.flags.get("name").cloned().unwrap_or_else(|| {
+        std::path::Path::new(model)
+            .file_stem()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
+    });
+    let config = job.config;
+    let settings = match export_project_settings(
+        &profile,
+        filament.as_ref(),
+        Some(("PHOENIX-3DP", &|k| config.value_of(k))),
+        target,
+    ) {
+        Ok(t) => t,
+        Err(e) => return Outcome::fail(e.to_string()),
+    };
+    let entries: Vec<(&str, &[u8])> = match target {
+        ExportTarget::PrusaIni => vec![("Metadata/Slic3r_PE.config", settings.as_bytes())],
+        ExportTarget::OrcaJson => vec![
+            ("Metadata/project_settings.config", settings.as_bytes()),
+            (
+                "Metadata/model_settings.config",
+                b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n <plate>\n  <metadata key=\"plater_id\" value=\"1\"/>\n </plate>\n</config>\n",
+            ),
+        ],
+    };
+    let made = crate::project::Project::new(&name, &profile.id, mesh)
+        .to_3mf()
+        .and_then(|b| p3dp_formats::zip::with_entries(&b, &entries, &state.config.limits))
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| package::write_whole(out, &bytes));
+    match made {
+        Ok(()) => Outcome::ok(format!(
+            "{out}: a project for {} with the model, the printer and the settings of the job; it has not been opened in that program\n",
+            target.name()
+        )),
+        Err(e) => Outcome::fail(e),
     }
 }
 
@@ -1551,6 +1681,21 @@ impl Bed {
         if self == Bed::AS_IT_IS {
             return Ok((mesh.clone(), None));
         }
+        let plate = self.plate(mesh, volume_mm, config, lang)?;
+        Ok((
+            plate.merged()?,
+            (self.copies > 1).then_some(Placement::Origin),
+        ))
+    }
+
+    /// The bed with the part turned, sized and copied as asked, the copies laid in rows. Copies that do not all fit are refused: none is left out.
+    fn plate(
+        self,
+        mesh: &Mesh,
+        volume_mm: [f64; 3],
+        config: &SliceConfig,
+        lang: Lang,
+    ) -> Result<Plate, String> {
         let bed = [volume_mm[0], volume_mm[1]];
         let mut plate = Plate::new();
         let id = plate
@@ -1562,7 +1707,7 @@ impl Bed {
             }
         }
         if self.copies == 1 {
-            return Ok((plate.merged()?, None));
+            return Ok(plate);
         }
         plate.duplicate(id, self.copies - 1);
         // what the settings lay round a part, and the clearance of the bed
@@ -1578,7 +1723,7 @@ impl Bed {
                 ],
             ));
         }
-        Ok((plate.merged()?, Some(Placement::Origin)))
+        Ok(plate)
     }
 }
 
@@ -1884,6 +2029,11 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
             "scale",
             "copies",
             "save-settings",
+            "tools",
+            "changes",
+            "multi-settings",
+            "multi-set",
+            "head-offsets",
         ],
         &["force", "hardened", "report"],
     ) {
@@ -1892,6 +2042,10 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
     };
     let [model] = p.positional.as_slice() else {
         return Outcome::usage("slice takes one model file");
+    };
+    let multi = match multi_spec(&p) {
+        Ok(m) => m,
+        Err(o) => return o,
     };
     let Some(id) = p.flags.get("printer") else {
         return Outcome::usage("slice needs --printer ID (see `phoenix-3dp printers`)");
@@ -2001,12 +2155,29 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
     if let Some(placement) = placement {
         config.placement = placement;
     }
-    let sliced = p3dp_slicer::plan(&mesh, &machine, &config).and_then(|plan| {
-        let gcode = plan.gcode_with(p3dp_slicer::VERSION, &user)?;
-        Ok((plan, gcode))
-    });
-    let (plan, gcode) = match sliced {
-        Ok(r) => r,
+    let mut plan = match p3dp_slicer::plan(&mesh, &machine, &config) {
+        Ok(p) => p,
+        Err(e) => return Outcome::fail(format!("{model}: {e}")),
+    };
+    let mut several = None;
+    if multi.is_on() {
+        let catalog = match FilamentCatalog::builtin() {
+            Ok(c) => c,
+            Err(e) => return Outcome::fail(e.to_string()),
+        };
+        match multi_job::apply_spec(
+            &mut plan,
+            &multi,
+            &profile,
+            &catalog,
+            state.config.toolset_max_offset_mm,
+        ) {
+            Ok(o) => several = Some(o),
+            Err(e) => return Outcome::fail(format!("{model}: {e}")),
+        }
+    }
+    let gcode = match plan.gcode_with(p3dp_slicer::VERSION, &user) {
+        Ok(g) => g,
         Err(e) => return Outcome::fail(format!("{model}: {e}")),
     };
     let secs = plan.estimated_seconds();
@@ -2025,6 +2196,12 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
         out.push_str(&fill(Msg::WarnThin.tr(state.lang), &[&layer.to_string()]));
         out.push('\n');
     }
+    if let Some(s) = &several {
+        for line in multi_job::report_lines(&s.report, &s.tools, state.lang) {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
     if p.flags.contains_key("report") {
         match report::slice_lines(&plan, density, &state.config, state.lang) {
             Ok(lines) => {
@@ -2041,10 +2218,15 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
         let title = std::path::Path::new(model)
             .file_stem()
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let tool_facts: Vec<package::ToolFact> = several
+            .iter()
+            .flat_map(|s| s.tools.iter().map(multi_job::ToolInfo::as_fact))
+            .collect();
         let facts = Facts {
             title: &title,
             material: &material,
             density_g_cm3: density,
+            tools: &tool_facts,
         };
         let written = package::file_for(target, &plan, &gcode, &facts, state.lang)
             .and_then(|(bytes, told)| package::write_whole(target, &bytes).map(|()| told));
@@ -2066,6 +2248,372 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
         out.push_str(&format!("{target}\n"));
     }
     Outcome::ok(out)
+}
+
+/// The lines that tell a state: its name and a line for each heater and for the job.
+fn state_lines(st: &p3dp_link::PrinterState, lang: Lang) -> String {
+    let mut out = format!("{}\n", crate::i18n::state_text(st.state, lang));
+    for b in crate::device::state_bars(st, lang) {
+        out.push_str(&format!("  {}: {}\n", b.label, b.figures));
+    }
+    out
+}
+
+/// Reads a printer in memory with its driver, a few times, letting its time go on between the readings.
+fn poll_states<D: p3dp_link::PrinterDriver>(
+    driver: &mut D,
+    core: &p3dp_link::sim::Shared,
+    steps: usize,
+) -> Result<Vec<p3dp_link::PrinterState>, String> {
+    let mut out = Vec::new();
+    for _ in 0..steps {
+        out.push(driver.status().map_err(|e| e.to_string())?);
+        core.borrow_mut().advance(300.0);
+    }
+    Ok(out)
+}
+
+/// `link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N]`: the state of a printer in memory with the driver of its family, read by asking (the
+/// four families) or, with `--live`, pushed over a WebSocket (Moonraker) or its SockJS socket (OctoPrint). It reads only a printer in memory: nothing is asked of a network or a printer.
+fn link_state(args: &[String], env_lang: Option<&str>) -> Outcome {
+    use p3dp_link::duet::DuetDriver;
+    use p3dp_link::moonraker::MoonrakerDriver;
+    use p3dp_link::octoprint::OctoPrintDriver;
+    use p3dp_link::prusalink::PrusaLinkDriver;
+    use p3dp_link::sim::{SimCore, SimMoonraker, SimOctoPrint};
+    use p3dp_link::sim_other::{SimDuet, SimPrusaLink};
+    let p = match parse(
+        args,
+        &["family", "steps", "config", "lang"],
+        &["simulate", "live"],
+    ) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    if !p.positional.is_empty() {
+        return Outcome::usage("link-state takes no file");
+    }
+    if !p.flags.contains_key("simulate") {
+        return Outcome::usage(
+            "link-state reads only a printer in memory for now: give --simulate",
+        );
+    }
+    let Some(family) = p.flags.get("family").map(String::as_str) else {
+        return Outcome::usage("link-state needs --family moonraker, octoprint, prusalink or duet");
+    };
+    if !["moonraker", "octoprint", "prusalink", "duet"].contains(&family) {
+        return Outcome::usage("--family is moonraker, octoprint, prusalink or duet");
+    }
+    let live = p.flags.contains_key("live");
+    if live && !["moonraker", "octoprint"].contains(&family) {
+        return Outcome::usage("--live is for moonraker and octoprint");
+    }
+    let steps = match p.flags.get("steps").map(|v| v.parse::<usize>()) {
+        None => 3,
+        Some(Ok(n)) if (1..=100).contains(&n) => n,
+        Some(_) => return Outcome::usage("--steps takes a whole number from 1 to 100"),
+    };
+    let config = match load_config(&p) {
+        Ok(c) => c,
+        Err(e) => return Outcome::fail(e),
+    };
+    let lang = p
+        .flags
+        .get("lang")
+        .and_then(|l| Lang::from_code(l))
+        .or(config.lang)
+        .unwrap_or_else(|| Lang::detect(None, env_lang));
+    let core = SimCore::shared();
+    {
+        let mut c = core.borrow_mut();
+        c.total_s = 3600.0;
+        c.store("part.gcode", b"G28\n".to_vec());
+        if c.start("part.gcode").is_err() {
+            return Outcome::fail("the printer in memory did not start".to_string());
+        }
+        c.nozzle_target = 210.0;
+        c.bed_target = 60.0;
+    }
+    let limits = p3dp_core::TempLimits {
+        nozzle_c: 300.0,
+        bed_c: 120.0,
+        chamber_c: None,
+    };
+    let secret = p3dp_core::Secret::default;
+    let states = if live && family == "octoprint" {
+        let server = p3dp_link::sim_ws::SimWsServer::new(
+            core.clone(),
+            p3dp_link::sim_ws::WsKind::OctoPrint,
+            steps,
+        );
+        p3dp_link::ws::WebSocket::connect(server, "192.0.2.5", "/sockjs/websocket", &[])
+            .and_then(|mut ws| {
+                p3dp_link::sockjs::follow(&mut ws, Some(("phoenix", "session-in-memory")), steps)
+            })
+            .map_err(|e| e.to_string())
+    } else if live {
+        let server = p3dp_link::sim_ws::SimWsServer::new(
+            core.clone(),
+            p3dp_link::sim_ws::WsKind::Moonraker,
+            steps,
+        );
+        p3dp_link::ws::WebSocket::connect(server, "192.0.2.5", "/websocket", &[])
+            .and_then(|mut ws| p3dp_link::live::follow_moonraker(&mut ws, steps + 1))
+            .map_err(|e| e.to_string())
+    } else {
+        match family {
+            "moonraker" => poll_states(
+                &mut MoonrakerDriver::new(SimMoonraker::new(core.clone()), secret(), limits, false),
+                &core,
+                steps,
+            ),
+            "octoprint" => poll_states(
+                &mut OctoPrintDriver::new(SimOctoPrint::new(core.clone()), secret(), limits, false),
+                &core,
+                steps,
+            ),
+            "prusalink" => poll_states(
+                &mut PrusaLinkDriver::new(SimPrusaLink::new(core.clone()), secret(), limits, false),
+                &core,
+                steps,
+            ),
+            _ => poll_states(
+                &mut DuetDriver::new(SimDuet::new(core.clone()), secret(), limits, false),
+                &core,
+                steps,
+            ),
+        }
+    };
+    let states = match states {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(e),
+    };
+    let mut out = String::new();
+    for (i, s) in states.iter().enumerate() {
+        out.push_str(&format!("[{}] {}", i + 1, state_lines(s, lang)));
+    }
+    out.push_str(Msg::SimulatorOnly.tr(lang));
+    out.push('\n');
+    Outcome::ok(out)
+}
+
+/// `server-events --simulate [--events N]`: the stream of events of the server over a WebSocket, from a server in memory, put in the queue of the Device tab. A person asks for a
+/// ticket and opens the stream with the settings of the server; this reads only the one in memory.
+fn server_events(args: &[String], env_lang: Option<&str>) -> Outcome {
+    let p = match parse(args, &["events", "config", "lang"], &["simulate"]) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    if !p.positional.is_empty() || !p.flags.contains_key("simulate") {
+        return Outcome::usage(
+            "server-events reads only a server in memory for now: give --simulate",
+        );
+    }
+    let count = match p.flags.get("events").map(|v| v.parse::<usize>()) {
+        None => 3,
+        Some(Ok(n)) if (1..=1000).contains(&n) => n,
+        Some(_) => return Outcome::usage("--events takes a whole number from 1 to 1000"),
+    };
+    let config = match load_config(&p) {
+        Ok(c) => c,
+        Err(e) => return Outcome::fail(e),
+    };
+    let lang = p
+        .flags
+        .get("lang")
+        .and_then(|l| Lang::from_code(l))
+        .or(config.lang)
+        .unwrap_or_else(|| Lang::detect(None, env_lang));
+    let server = p3dp_link::sim_ws::SimWsServer::new(
+        p3dp_link::sim::SimCore::shared(),
+        p3dp_link::sim_ws::WsKind::Eh3dServer,
+        count,
+    );
+    let followed = p3dp_server_bridge::events_path("ticket-in-memory")
+        .and_then(|path| {
+            p3dp_link::ws::WebSocket::connect(server, "192.0.2.5", &path, &[])
+                .map_err(|e| p3dp_server_bridge::BridgeError::BadReply(e.to_string()))
+        })
+        .and_then(|mut ws| p3dp_server_bridge::follow_events(&mut ws, count + 1));
+    let events = match followed {
+        Ok(e) => e,
+        Err(e) => return Outcome::fail(e.to_string()),
+    };
+    let mut panel = crate::device::DevicePanel::new();
+    let mut out = String::new();
+    for e in events {
+        panel.apply_event(e);
+        for j in &panel.queue {
+            let b = crate::device::job_bar(j);
+            out.push_str(&format!(
+                "{}: {} {}\n",
+                b.label,
+                b.figures,
+                b.detail.unwrap_or_default()
+            ));
+        }
+    }
+    out.push_str(Msg::SimulatorOnly.tr(lang));
+    out.push('\n');
+    Outcome::ok(out)
+}
+
+/// `check-sequence MODEL --printer ID --copies N`: the copies are printed one after another, the lowest first, and the head and the gantry are put at every point of every layer
+/// against the shape of the parts already finished (their heights, with brim and supports). The exit code is 1 when the head would hit one. Nothing is written.
+fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
+    let p = match parse(
+        args,
+        &[
+            "printer",
+            "settings",
+            "config",
+            "lang",
+            "filament",
+            "nozzle",
+            "process",
+            "set",
+            "turn",
+            "scale",
+            "copies",
+            "collision-settings",
+            "collision-set",
+        ],
+        &["hardened"],
+    ) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    let [model] = p.positional.as_slice() else {
+        return Outcome::usage("check-sequence takes one model file");
+    };
+    let Some(id) = p.flags.get("printer") else {
+        return Outcome::usage("check-sequence needs --printer ID (see `phoenix-3dp printers`)");
+    };
+    let bed = match Bed::of(&p) {
+        Ok(b) => b,
+        Err(e) => return Outcome::usage(&e),
+    };
+    if bed.copies < 2 {
+        return Outcome::usage(
+            "check-sequence needs --copies 2 or more: one part has nothing to hit",
+        );
+    }
+    let mut collide = match p.flags.get("collision-settings") {
+        Some(path) => match read_text(path)
+            .and_then(|t| CollisionConfig::from_text(&t).map_err(|e| format!("{path}: {e}")))
+        {
+            Ok(c) => c,
+            Err(e) => return Outcome::fail(e),
+        },
+        None => CollisionConfig::default(),
+    };
+    if let Some(spec) = p.flags.get("collision-set") {
+        let pairs = match set_pairs(spec) {
+            Ok(v) => v,
+            Err(e) => return Outcome::usage(&e.replace("--set", "--collision-set")),
+        };
+        for (k, v) in pairs {
+            if let Err(e) = collide.set(k, v) {
+                return Outcome::fail(format!("--collision-set: {e}"));
+            }
+        }
+    }
+    let mut state = match state_of(&p, env_lang) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(e),
+    };
+    if !state.select_printer(id) {
+        return Outcome::fail(state.status.text(state.lang));
+    }
+    let Some(profile) = state.printer().cloned() else {
+        return Outcome::fail(format!("{id}: no such printer in the catalog"));
+    };
+    let machine = match Machine::from_profile(&profile) {
+        Ok(m) => m,
+        Err(e) => return Outcome::fail(e.to_string()),
+    };
+    let mut config = match job_config(&p, &profile, state.lang) {
+        Ok(j) => j.config,
+        Err(e) => return e,
+    };
+    if !state.load_model_file(model) {
+        return Outcome::fail(state.status.text(state.lang));
+    }
+    let Some(mesh) = state.model.as_ref() else {
+        return Outcome::fail("no model".to_string());
+    };
+    let plate = match bed.plate(mesh, machine.volume_mm, &config, state.lang) {
+        Ok(pl) => pl,
+        Err(e) => return Outcome::fail(e),
+    };
+    // every part is sliced where it stands on the bed
+    config.placement = Placement::Origin;
+    let mut plans = Vec::new();
+    for (i, o) in plate.objects.iter().enumerate() {
+        let sliced = o
+            .world_mesh()
+            .map_err(|e| e.to_string())
+            .and_then(|m| p3dp_slicer::plan(&m, &machine, &config).map_err(|e| e.to_string()));
+        match sliced {
+            Ok(plan) => plans.push((i + 1, plan)),
+            Err(e) => return Outcome::fail(format!("{model}: part {}: {e}", i + 1)),
+        }
+    }
+    let parts: Vec<Part> = plans
+        .iter()
+        .map(|(id, plan)| Part { id: *id, plan })
+        .collect();
+    let (order, hits) = match check_sequence_shapes(&parts, &collide) {
+        Ok(r) => r,
+        Err(e) => return Outcome::fail(format!("{model}: {e}")),
+    };
+    let lang = state.lang;
+    let found = SequenceOutcome { order, hits };
+    let mut out = String::new();
+    for line in found.lines(lang) {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    let hits = found.hits;
+    out.push_str(Msg::SimulatorOnly.tr(lang));
+    out.push('\n');
+    Outcome {
+        code: i32::from(!hits.is_empty()),
+        out,
+        err: String::new(),
+    }
+}
+
+/// What the flags of `slice` ask for several materials; nothing when no tools are named. Tools and `--filament` are two ways to say the material, and both at once is a mistake.
+fn multi_spec(p: &Parsed) -> Result<multi_job::MultiSpec, Outcome> {
+    let flag = |name: &str| p.flags.get(name).cloned().unwrap_or_default();
+    let spec = multi_job::MultiSpec {
+        tools: flag("tools"),
+        changes: flag("changes"),
+        settings_text: match p.flags.get("multi-settings") {
+            Some(path) => read_text(path).map_err(Outcome::fail)?,
+            None => String::new(),
+        },
+        settings_pairs: flag("multi-set"),
+        offsets: flag("head-offsets"),
+    };
+    if !spec.is_on() {
+        for (name, set) in [
+            ("changes", !spec.changes.is_empty()),
+            ("multi-settings", p.flags.contains_key("multi-settings")),
+            ("multi-set", !spec.settings_pairs.is_empty()),
+            ("head-offsets", !spec.offsets.is_empty()),
+        ] {
+            if set {
+                return Err(Outcome::usage(&format!("--{name} belongs to --tools")));
+            }
+        }
+    } else if p.flags.contains_key("filament") {
+        return Err(Outcome::usage(
+            "--tools names the filament of every tool: do not give --filament as well",
+        ));
+    }
+    Ok(spec)
 }
 
 /// Whether two names are the same file (as far as the file system tells, or letter by letter for one that is not there yet).
@@ -3366,6 +3914,292 @@ mod tests {
         for f in [&model, &out, &cfg] {
             let _ = std::fs::remove_file(f);
         }
+    }
+
+    #[test]
+    fn slice_with_several_materials_changes_tool_and_lists_the_filaments() {
+        let model = write_cube("slice_multi_cube.stl", Format::Stl);
+        let tools =
+            "--tools generic-pla:202020,generic-petg:f0f0f0 --multi-set equipment_present=on";
+        let pack = tmp("slice_multi.gcode.3mf");
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer bambu-lab-a1 {tools} --changes 30:1,5mm:0 --out {pack}"
+            )),
+            None,
+        );
+        // the changes must rise: layer 20, then a height that falls before it
+        assert_eq!(r.code, 1, "{}", r.out);
+        assert!(r.err.contains("layers rise"), "{}", r.err);
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer bambu-lab-a1 {tools} --changes 20:1 --out {pack}"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(
+            r.out.contains("change at layer 20: tool 0 to tool 1"),
+            "{}",
+            r.out
+        );
+        assert!(r.out.contains("tool 1 (generic/generic-petg)"), "{}", r.out);
+        let bytes = std::fs::read(&pack).unwrap();
+        let a = p3dp_formats::zip::Archive::open(&bytes, &p3dp_core::Limits::default()).unwrap();
+        let info = String::from_utf8(
+            a.read(a.find("Metadata/slice_info.config").unwrap())
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(info.matches("<filament ").count(), 2, "{info}");
+        // a loose file has the change of tool in its G-code
+        let loose = tmp("slice_multi.gcode");
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer bambu-lab-a1 {tools} --changes 20:1 --out {loose}"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(std::fs::read_to_string(&loose)
+            .unwrap()
+            .lines()
+            .any(|l| l == "T1"));
+        // a printer with only an optional system: without the word that it is fitted the job is refused, with it the job goes on
+        let mk4 = "--printer prusa-mk4s --tools generic-pla,generic-petg --changes 20:1";
+        let r = run(&args(&format!("slice {model} {mk4}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("equipment_present"), "{}", r.err);
+        let r = run(
+            &args(&format!(
+                "slice {model} {mk4} --multi-set equipment_present=on"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        // a printer with no system for several materials is refused
+        let single = p3dp_profiles::Catalog::builtin()
+            .unwrap()
+            .technology(Technology::Fdm)
+            .into_iter()
+            .find(|p| p.multimaterial.is_none())
+            .unwrap()
+            .id
+            .clone();
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer {single} --tools generic-pla,generic-petg --changes 20:1"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 1);
+        assert!(
+            r.err.contains("no system for several materials"),
+            "{}",
+            r.err
+        );
+        // the flags that belong to --tools are not taken alone, and --filament is not mixed in
+        for extra in ["--changes 20:1", "--head-offsets tool_1=1,1,0"] {
+            let r = run(
+                &args(&format!("slice {model} --printer bambu-lab-a1 {extra}")),
+                None,
+            );
+            assert_eq!(r.code, 2, "{extra}");
+        }
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer bambu-lab-a1 --tools generic-pla --filament generic-pla"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 2);
+    }
+
+    #[test]
+    fn export_project_writes_the_model_with_the_settings_where_each_slicer_keeps_them() {
+        use p3dp_formats::project3mf::Producer;
+        let model = write_cube("export_project_cube.stl", Format::Stl);
+        let limits = p3dp_core::Limits::default();
+        for (target, producer) in [
+            ("prusa-ini", Producer::Prusa),
+            ("orca-json", Producer::Phoenix),
+        ] {
+            let out = tmp(&format!("export_project_{target}.3mf"));
+            let _ = std::fs::remove_file(&out);
+            let r = run(
+                &args(&format!(
+                    "export-project {model} --target {target} --printer bambu-lab-a1 --filament generic-petg --process fine --out {out}"
+                )),
+                None,
+            );
+            assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+            assert!(r.out.contains("has not been opened"), "{}", r.out);
+            let info = read_project(&std::fs::read(&out).unwrap(), &limits).unwrap();
+            assert_eq!(info.producer, producer, "{target}");
+            assert_eq!(info.setting("printer"), Some("bambu-lab-a1"), "{target}");
+            assert_eq!(info.setting("filament_type"), Some("PETG"), "{target}");
+            let layer: f64 = info.setting("layer_height_mm").unwrap().parse().unwrap();
+            assert!((0.05..0.2).contains(&layer), "{target}: {layer}");
+            assert_eq!(info.setting("nozzle_diameter_mm"), Some("0.4"), "{target}");
+            // it does not replace a file without --force
+            let again = run(
+                &args(&format!(
+                    "export-project {model} --target {target} --printer bambu-lab-a1 --out {out}"
+                )),
+                None,
+            );
+            assert_eq!(again.code, 1);
+            assert!(again.err.contains("--force"), "{}", again.err);
+        }
+        // a package of G-code is not a project, and the flags are checked
+        let r = run(
+            &args(&format!(
+                "export-project {model} --target orca-json --printer bambu-lab-a1 --out {}",
+                tmp("export_project_x.gcode.3mf")
+            )),
+            None,
+        );
+        assert_eq!(r.code, 2);
+        for bad in [
+            format!("export-project {model} --printer bambu-lab-a1 --out a.3mf"),
+            format!("export-project {model} --target orca-json --out a.3mf"),
+            format!("export-project {model} --target cura --printer bambu-lab-a1 --out a.3mf"),
+        ] {
+            assert_eq!(run(&args(&bad), None).code, 2, "{bad}");
+        }
+        let r = run(
+            &args(&format!(
+                "export-project {model} --target orca-json --printer bambu-lab-a1 --filament no-such --out {}",
+                tmp("export_project_y.3mf")
+            )),
+            None,
+        );
+        assert_eq!(r.code, 1);
+    }
+
+    #[test]
+    fn link_state_reads_a_printer_in_memory_with_each_driver_and_over_a_websocket() {
+        for family in ["moonraker", "octoprint", "prusalink", "duet"] {
+            let r = run(
+                &args(&format!(
+                    "link-state --family {family} --simulate --steps 3"
+                )),
+                None,
+            );
+            assert_eq!(r.code, 0, "{family}: {}{}", r.out, r.err);
+            assert_eq!(r.out.matches("\n[").count() + 1, 3, "{family}: {}", r.out);
+            assert!(r.out.contains("Printing"), "{family}: {}", r.out);
+            assert!(r.out.contains("part.gcode"), "{family}: {}", r.out);
+            assert!(r.out.contains("Simulator only"), "{family}: {}", r.out);
+        }
+        // pushed over a WebSocket: the answer to the subscription and one state for each change
+        let r = run(
+            &args("link-state --family moonraker --simulate --live --steps 2"),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert_eq!(r.out.matches("\n[").count() + 1, 3, "{}", r.out);
+        // the SockJS socket of OctoPrint pushes one state for each change
+        let r = run(
+            &args("link-state --family octoprint --simulate --live --steps 3"),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert_eq!(r.out.matches("\n[").count() + 1, 3, "{}", r.out);
+        assert!(r.out.contains("part.gcode"), "{}", r.out);
+        let es = run(
+            &args("link-state --family duet --simulate --steps 1 --lang es"),
+            None,
+        );
+        assert!(es.out.contains("Solo simulador"), "{}", es.out);
+        // nothing is asked of a network, and the flags are checked
+        for bad in [
+            "link-state --family duet",
+            "link-state --simulate",
+            "link-state --family cura --simulate",
+            "link-state --family duet --simulate --live",
+            "link-state --family duet --simulate --steps 0",
+            "link-state --family duet --simulate extra",
+        ] {
+            assert_eq!(run(&args(bad), None).code, 2, "{bad}");
+        }
+    }
+
+    #[test]
+    fn server_events_put_the_jobs_of_a_server_in_memory_in_the_queue() {
+        let r = run(&args("server-events --simulate --events 3"), None);
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(r.out.contains("cube: running"), "{}", r.out);
+        // the job moves on at every event: the last line says 70 %
+        assert!(r.out.lines().filter(|l| l.starts_with("cube")).count() >= 4);
+        assert!(r.out.contains("70 %"), "{}", r.out);
+        assert_eq!(run(&args("server-events"), None).code, 2);
+        assert_eq!(
+            run(&args("server-events --simulate --events 0"), None).code,
+            2
+        );
+    }
+
+    #[test]
+    fn check_sequence_judges_the_head_against_the_shape_of_the_finished_parts() {
+        let model = write_cube("sequence_cube.stl", Format::Stl);
+        let base = format!("check-sequence {model} --printer bambu-lab-a1 --copies 2");
+        // the careful head, 25 mm wide a few millimetres over the tip, hits the first part while the second is printed
+        let r = run(&args(&base), None);
+        assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+        assert!(
+            r.out
+                .contains("printing order, the lowest first: parts 1, 2"),
+            "{}",
+            r.out
+        );
+        assert!(r.out.contains("part 2 would hit part 1"), "{}", r.out);
+        assert!(r.out.contains("step 2 of the head"), "{}", r.out);
+        // a narrow head with no gantry clears it, in the language asked
+        let narrow =
+            "--collision-set head_sections=0:2:2;gantry_half_y_mm=0;margin_mm=0;cell_mm=0.5";
+        let r = run(&args(&format!("{base} {narrow}")), None);
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(
+            r.out.contains("no collision between the parts"),
+            "{}",
+            r.out
+        );
+        let es = run(&args(&format!("{base} {narrow} --lang es")), None);
+        assert!(es.out.contains("ninguna colisión"), "{}", es.out);
+        // the settings can come from a file, and a mistake in them names the file
+        let file = tmp("sequence_collide.cfg");
+        std::fs::write(
+            &file,
+            "head_sections = 0:2:2\ngantry_half_y_mm = 0\nmargin_mm = 0\n",
+        )
+        .unwrap();
+        let r = run(
+            &args(&format!(
+                "{base} --collision-settings {file} --collision-set cell_mm=0.5"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        std::fs::write(&file, "head = 1\n").unwrap();
+        let r = run(&args(&format!("{base} --collision-settings {file}")), None);
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("sequence_collide.cfg"), "{}", r.err);
+        // one part has nothing to hit, and the flags are checked
+        let one = format!("check-sequence {model} --printer bambu-lab-a1");
+        assert_eq!(run(&args(&one), None).code, 2);
+        assert_eq!(
+            run(&args(&format!("{base} --collision-set cell_mm=0.1")), None).code,
+            1
+        );
+        assert_eq!(
+            run(
+                &args("check-sequence --printer bambu-lab-a1 --copies 2"),
+                None
+            )
+            .code,
+            2
+        );
     }
 
     #[test]

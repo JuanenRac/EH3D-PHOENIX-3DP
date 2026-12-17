@@ -327,6 +327,18 @@ pub enum Msg {
     HeldMachineFlow,
     HeldOwnGcode,
     WarnThin,
+    MultiChange,
+    MultiTool,
+    MultiTitle,
+    MultiToolsHint,
+    MultiChangesHint,
+    MultiSettingsHint,
+    MultiOffsetsHint,
+    SeqOrder,
+    SeqClear,
+    SeqHit,
+    SeqStepHead,
+    SeqStepGantry,
     OutNotBambu,
     OutOther3mf,
     PackageNotTried,
@@ -404,10 +416,16 @@ pub enum Msg {
     ProjectProgramPauses,
     ReadMissingEndsolid,
     ResinNotTested,
+    DeviceLivePushed,
+    DeviceLiveEvents,
+    DeviceLiveEnded,
+    DeviceLivePolling,
+    SeqCheckTitle,
+    SeqCheckNeedParts,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 325] = [
+    pub const ALL: [Msg; 343] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -656,6 +674,18 @@ impl Msg {
         Msg::HeldMachineFlow,
         Msg::HeldOwnGcode,
         Msg::WarnThin,
+        Msg::MultiChange,
+        Msg::MultiTool,
+        Msg::MultiTitle,
+        Msg::MultiToolsHint,
+        Msg::MultiChangesHint,
+        Msg::MultiSettingsHint,
+        Msg::MultiOffsetsHint,
+        Msg::SeqOrder,
+        Msg::SeqClear,
+        Msg::SeqHit,
+        Msg::SeqStepHead,
+        Msg::SeqStepGantry,
         Msg::OutNotBambu,
         Msg::OutOther3mf,
         Msg::PackageNotTried,
@@ -733,6 +763,12 @@ impl Msg {
         Msg::ProjectProgramPauses,
         Msg::ReadMissingEndsolid,
         Msg::ResinNotTested,
+        Msg::DeviceLivePushed,
+        Msg::DeviceLiveEvents,
+        Msg::DeviceLiveEnded,
+        Msg::DeviceLivePolling,
+        Msg::SeqCheckTitle,
+        Msg::SeqCheckNeedParts,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -994,6 +1030,18 @@ impl Msg {
             Msg::NoteFilamentFlow => ["flow: held to {} mm3/s, what the maker gives for the filament", "caudal: limitado a {} mm3/s, lo que indica el fabricante del filamento", "Durchfluss: auf {} mm3/s begrenzt, so gibt es der Hersteller des Filaments an", "débit : limité à {} mm3/s, la valeur du fabricant du filament", "portata: limitata a {} mm3/s, quanto indica il produttore del filamento", "流量：フィラメントメーカーの値 {} mm3/s に制限", "流量：限制为 {} mm3/s，即耗材厂商给出的数值", "caudal: limitado a {} mm3/s, o que o fabricante do filamento indica"],
             Msg::HeldMachineFlow => ["flow: held to {} mm3/s, the most the maker states for the printer", "caudal: limitado a {} mm3/s, el máximo que declara el fabricante de la impresora", "Durchfluss: auf {} mm3/s begrenzt, das Höchste laut Hersteller des Druckers", "débit : limité à {} mm3/s, le maximum annoncé par le fabricant de l'imprimante", "portata: limitata a {} mm3/s, il massimo dichiarato dal produttore della stampante", "流量：プリンターメーカー公称の上限 {} mm3/s に制限", "流量：限制为 {} mm3/s，即打印机厂商标称的上限", "caudal: limitado a {} mm3/s, o máximo declarado pelo fabricante da impressora"],
             Msg::HeldOwnGcode => ["your own start or end G-code is in the file, checked line by line", "su G-code de inicio o de fin está en el archivo, comprobado línea por línea", "Ihr eigener Start- oder End-G-Code steht in der Datei, Zeile für Zeile geprüft", "votre G-code de début ou de fin est dans le fichier, vérifié ligne par ligne", "il suo G-code iniziale o finale è nel file, controllato riga per riga", "独自の開始・終了 G-code を 1 行ずつ確認してファイルに入れました", "您自己的起始或结束 G-code 已逐行检查并写入文件", "o seu G-code de início ou de fim está no ficheiro, verificado linha a linha"],
+            Msg::MultiChange => ["change at layer {}: tool {} to tool {}, purge asked {} mm3, laid in the tower {} mm3", "cambio en la capa {}: herramienta {} a herramienta {}, purga pedida {} mm3, depositada en la torre {} mm3", "Wechsel bei Schicht {}: Werkzeug {} zu Werkzeug {}, Spülung {} mm3 verlangt, {} mm3 im Turm abgelegt", "changement à la couche {} : outil {} vers outil {}, purge demandée {} mm3, déposée dans la tour {} mm3", "cambio allo strato {}: utensile {} a utensile {}, spurgo richiesto {} mm3, depositato nella torre {} mm3", "レイヤー {} で交換：ツール {} からツール {} へ、パージ要求 {} mm3、タワーに出した量 {} mm3", "第 {} 层换料：工具 {} 换为工具 {}，要求冲洗 {} mm3，塔内实际排出 {} mm3", "mudança na camada {}: ferramenta {} para ferramenta {}, purga pedida {} mm3, depositada na torre {} mm3"],
+            Msg::MultiTool => ["tool {} ({}): {} m of filament, {} g", "herramienta {} ({}): {} m de filamento, {} g", "Werkzeug {} ({}): {} m Filament, {} g", "outil {} ({}) : {} m de filament, {} g", "utensile {} ({}): {} m di filamento, {} g", "ツール {}（{}）：フィラメント {} m、{} g", "工具 {}（{}）：耗材 {} m，{} g", "ferramenta {} ({}): {} m de filamento, {} g"],
+            Msg::MultiTitle => ["Several materials (off while there are no tools)", "Varios materiales (apagado mientras no haya herramientas)", "Mehrere Materialien (aus, solange keine Werkzeuge angegeben sind)", "Plusieurs matières (désactivé tant qu'il n'y a pas d'outils)", "Più materiali (spento finché non ci sono utensili)", "複数の材料（ツールがない間はオフ）", "多种材料（未填写工具时关闭）", "Vários materiais (desligado enquanto não houver ferramentas)"],
+            Msg::MultiToolsHint => ["tools: filament:RRGGBB, filament:RRGGBB", "herramientas: filamento:RRGGBB, filamento:RRGGBB", "Werkzeuge: Filament:RRGGBB, Filament:RRGGBB", "outils : filament:RRGGBB, filament:RRGGBB", "utensili: filamento:RRGGBB, filamento:RRGGBB", "ツール：フィラメント:RRGGBB, フィラメント:RRGGBB", "工具：耗材:RRGGBB, 耗材:RRGGBB", "ferramentas: filamento:RRGGBB, filamento:RRGGBB"],
+            Msg::MultiChangesHint => ["changes: layer:tool or heightmm:tool, ...", "cambios: capa:herramienta o alturamm:herramienta, ...", "Wechsel: Schicht:Werkzeug oder Höhemm:Werkzeug, ...", "changements : couche:outil ou hauteurmm:outil, ...", "cambi: strato:utensile o altezzamm:utensile, ...", "交換：レイヤー:ツール または 高さmm:ツール, ...", "换料：层:工具 或 高度mm:工具, ...", "mudanças: camada:ferramenta ou alturamm:ferramenta, ..."],
+            Msg::MultiSettingsHint => ["tower and purge: key=value; key=value", "torre y purga: clave=valor; clave=valor", "Turm und Spülung: Schlüssel=Wert; Schlüssel=Wert", "tour et purge : clé=valeur ; clé=valeur", "torre e spurgo: chiave=valore; chiave=valore", "タワーとパージ：キー=値; キー=値", "擦料塔与冲洗：键=值; 键=值", "torre e purga: chave=valor; chave=valor"],
+            Msg::MultiOffsetsHint => ["head offsets: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "desplazamientos de cabezales: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "Kopfversätze: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "décalages des têtes : tool_1 = X, Y, Z ; tool_2 = X, Y, Z", "scostamenti delle teste: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "ヘッドのオフセット：tool_1 = X, Y, Z; tool_2 = X, Y, Z", "喷头偏移：tool_1 = X, Y, Z; tool_2 = X, Y, Z", "deslocamentos das cabeças: tool_1 = X, Y, Z; tool_2 = X, Y, Z"],
+            Msg::SeqOrder => ["printing order, the lowest first: parts {}", "orden de impresión, de la más baja a la más alta: piezas {}", "Druckreihenfolge, die niedrigste zuerst: Teile {}", "ordre d'impression, de la plus basse à la plus haute : pièces {}", "ordine di stampa, dalla più bassa: pezzi {}", "印刷順（低いものから）：パーツ {}", "打印顺序（从低到高）：零件 {}", "ordem de impressão, da mais baixa para a mais alta: peças {}"],
+            Msg::SeqClear => ["no collision between the parts, by shape (the moves between lines are not looked at)", "ninguna colisión entre las piezas, por forma (no se miran los desplazamientos entre líneas)", "keine Kollision zwischen den Teilen, nach Form (die Fahrten zwischen den Linien werden nicht geprüft)", "aucune collision entre les pièces, d'après leur forme (les déplacements entre les lignes ne sont pas examinés)", "nessuna collisione tra i pezzi, in base alla forma (gli spostamenti tra le linee non sono esaminati)", "形状によるパーツ間の衝突はありません（線と線の間の移動は調べていません）", "按形状判断，零件之间没有碰撞（线与线之间的移动未检查）", "nenhuma colisão entre as peças, pela forma (os movimentos entre linhas não são examinados)"],
+            Msg::SeqHit => ["part {} would hit part {}: layer {}, nozzle at z {} mm, at ({}, {}) mm; the finished part reaches {} mm over {}", "la pieza {} chocaría con la pieza {}: capa {}, boquilla a z {} mm, en ({}, {}) mm; la pieza terminada llega a {} mm sobre {}", "Teil {} würde Teil {} treffen: Schicht {}, Düse bei z {} mm, an ({}, {}) mm; das fertige Teil reicht {} mm hoch über {}", "la pièce {} heurterait la pièce {} : couche {}, buse à z {} mm, en ({}, {}) mm ; la pièce terminée monte à {} mm au-dessus de {}", "il pezzo {} urterebbe il pezzo {}: strato {}, ugello a z {} mm, in ({}, {}) mm; il pezzo finito arriva a {} mm sopra {}", "パーツ {} がパーツ {} に衝突します：レイヤー {}、ノズル z {} mm、({}, {}) mm。完成済みのパーツは {} mm の高さで、当たる部分は {}", "零件 {} 会撞到零件 {}：第 {} 层，喷嘴 z {} mm，位于 ({}, {}) mm；已完成的零件高 {} mm，撞到 {}", "a peça {} chocaria com a peça {}: camada {}, bico a z {} mm, em ({}, {}) mm; a peça terminada chega a {} mm sobre {}"],
+            Msg::SeqStepHead => ["step {} of the head", "el escalón {} del cabezal", "Stufe {} des Kopfes", "le palier {} de la tête", "il gradino {} della testa", "ヘッドの段 {}", "喷头的第 {} 级", "o degrau {} da cabeça"],
+            Msg::SeqStepGantry => ["the gantry", "el pórtico", "die Portalbrücke", "le portique", "il portale", "ガントリー", "龙门架", "o pórtico"],
             Msg::WarnThin => ["warning: layer {} has a part thinner than the perimeters; it has fewer of them or none", "aviso: la capa {} tiene una parte más fina que los perímetros; lleva menos o ninguno", "Warnung: Schicht {} hat eine Stelle, die dünner als die Wände ist; dort sind es weniger oder keine", "attention : la couche {} a une partie plus fine que les parois ; elle en a moins ou aucune", "avviso: lo strato {} ha una parte più sottile delle pareti; ne ha meno o nessuna", "警告：レイヤー {} に外周より薄い部分があります。外周は少なくなるか、なくなります", "警告：第 {} 层有比外墙更薄的部分，该处外墙减少或没有", "aviso: a camada {} tem uma parte mais fina do que os perímetros; fica com menos ou nenhum"],
             Msg::OutNotBambu => ["The .gcode.3mf package is only for printers of the Bambu family: write a .gcode file for this one", "El paquete .gcode.3mf es solo para impresoras de la familia Bambu: para esta escriba un archivo .gcode", "Das Paket .gcode.3mf ist nur für Drucker der Bambu-Familie: für diesen eine .gcode-Datei schreiben", "Le paquet .gcode.3mf ne vaut que pour les imprimantes de la famille Bambu : pour celle-ci, écrivez un fichier .gcode", "Il pacchetto .gcode.3mf è solo per le stampanti della famiglia Bambu: per questa scriva un file .gcode", ".gcode.3mf パッケージは Bambu 系プリンター専用です。このプリンターには .gcode を書き出してください", ".gcode.3mf 打包文件仅用于 Bambu 系列打印机：本打印机请写出 .gcode 文件", "O pacote .gcode.3mf é só para impressoras da família Bambu: para esta, escreva um ficheiro .gcode"],
             Msg::OutOther3mf => ["A .3mf name here must end in .gcode.3mf: G-code is not written into another .3mf file", "Un nombre .3mf aquí debe terminar en .gcode.3mf: no se escribe G-code en otro archivo .3mf", "Ein .3mf-Name muss hier auf .gcode.3mf enden: G-Code wird in keine andere .3mf-Datei geschrieben", "Ici, un nom .3mf doit finir par .gcode.3mf : aucun G-code n'est écrit dans un autre fichier .3mf", "Qui un nome .3mf deve finire in .gcode.3mf: il G-code non viene scritto in un altro file .3mf", "ここで .3mf を使う場合は .gcode.3mf で終わる必要があります。他の .3mf には G-code を書きません", "此处的 .3mf 名称必须以 .gcode.3mf 结尾：不会把 G-code 写入其他 .3mf 文件", "Aqui, um nome .3mf tem de terminar em .gcode.3mf: não se escreve G-code noutro ficheiro .3mf"],
@@ -1072,6 +1120,12 @@ impl Msg {
             Msg::ProjectProgramPauses => ["{} lines stop the print and wait for a person (change of filament or pause)", "{} líneas detienen la impresión y esperan a una persona (cambio de filamento o pausa)", "{} Zeilen halten den Druck an und warten auf eine Person (Filamentwechsel oder Pause)", "{} lignes arrêtent l'impression et attendent une personne (changement de filament ou pause)", "{} righe fermano la stampa e attendono una persona (cambio di filamento o pausa)", "{} 行が印刷を止めて人を待ちます（フィラメント交換または一時停止）", "有 {} 行会停止打印并等待人工操作（更换耗材或暂停）", "{} linhas param a impressão e esperam por uma pessoa (troca de filamento ou pausa)"],
             Msg::ReadMissingEndsolid => ["`endsolid` is missing: the file may be incomplete", "falta `endsolid`: el fichero puede estar incompleto", "`endsolid` fehlt: die Datei ist möglicherweise unvollständig", "`endsolid` est absent : le fichier est peut-être incomplet", "manca `endsolid`: il file potrebbe essere incompleto", "`endsolid` がありません。ファイルが不完全な可能性があります", "缺少 `endsolid`：文件可能不完整", "falta `endsolid`: o ficheiro pode estar incompleto"],
             Msg::ResinNotTested => ["NOT TESTED: version 3 of .ctb has not been checked against real files; do not trust these figures", "SIN COMPROBAR: la versión 3 de .ctb no se ha comprobado con ficheros reales; no se fíe de estas cifras", "NICHT GEPRÜFT: Version 3 von .ctb wurde nicht mit echten Dateien geprüft; verlassen Sie sich nicht auf diese Werte", "NON VÉRIFIÉ : la version 3 de .ctb n'a pas été vérifiée avec de vrais fichiers ; ne vous fiez pas à ces valeurs", "NON VERIFICATO: la versione 3 di .ctb non è stata verificata con file reali; non si fidi di questi valori", "未検証：.ctb のバージョン 3 は実際のファイルで確認していません。これらの数値を信用しないでください", "未经验证：.ctb 版本 3 尚未用真实文件核对，请勿信赖这些数值", "NÃO COMPROVADO: a versão 3 de .ctb não foi comprovada com ficheiros reais; não confie nestes valores"],
+            Msg::DeviceLivePushed => ["Live: the state is pushed over a WebSocket, not asked for again and again", "En vivo: el estado llega empujado por un WebSocket, sin preguntarlo una y otra vez", "Live: Der Zustand kommt per WebSocket vom Gerät, ohne ständiges Nachfragen", "En direct : l'état arrive poussé par un WebSocket, sans le redemander sans cesse", "In diretta: lo stato arriva spinto da un WebSocket, senza richiederlo di continuo", "ライブ：状態は WebSocket で送られてきます。何度も問い合わせることはしません", "实时：状态通过 WebSocket 推送，不再反复查询", "Em direto: o estado chega empurrado por um WebSocket, sem o pedir vezes sem conta"],
+            Msg::DeviceLiveEvents => ["Live: the stream of events of the server, opened with a ticket (the token is not in the address)", "En vivo: el flujo de eventos del servidor, abierto con un ticket (el token no va en la dirección)", "Live: der Ereignisstrom des Servers, mit einem Ticket geöffnet (das Token steht nicht in der Adresse)", "En direct : le flux d'événements du serveur, ouvert avec un ticket (le jeton n'est pas dans l'adresse)", "In diretta: il flusso di eventi del server, aperto con un ticket (il token non è nell'indirizzo)", "ライブ：サーバーのイベントストリームをチケットで開いています（トークンはアドレスに含まれません）", "实时：服务器的事件流，使用票据打开（令牌不在地址中）", "Em direto: o fluxo de eventos do servidor, aberto com um bilhete (o token não vai no endereço)"],
+            Msg::DeviceLiveEnded => ["The live stream has ended: the last state is shown", "El flujo en vivo ha terminado: se muestra el último estado", "Der Live-Strom ist zu Ende: der letzte Zustand wird gezeigt", "Le flux en direct est terminé : le dernier état est affiché", "Il flusso in diretta è terminato: viene mostrato l'ultimo stato", "ライブストリームが終了しました。最後の状態を表示しています", "实时流已结束：显示的是最后的状态", "O fluxo em direto terminou: mostra-se o último estado"],
+            Msg::DeviceLivePolling => ["No live stream is open for this server: press Refresh to read it again", "No hay flujo en vivo abierto para este servidor: pulse Actualizar para leerlo de nuevo", "Für diesen Server ist kein Live-Strom offen: Aktualisieren drücken, um neu zu lesen", "Aucun flux en direct n'est ouvert pour ce serveur : appuyez sur Actualiser pour relire", "Nessun flusso in diretta è aperto per questo server: prema Aggiorna per rileggere", "このサーバーにはライブストリームがありません。「更新」を押すと読み直します", "此服务器没有打开实时流：点击“刷新”重新读取", "Não há fluxo em direto aberto para este servidor: carregue em Atualizar para ler de novo"],
+            Msg::SeqCheckTitle => ["Check the print order", "Comprobar el orden de impresión", "Druckreihenfolge prüfen", "Vérifier l'ordre d'impression", "Verifica l'ordine di stampa", "印刷順序を確認", "检查打印顺序", "Verificar a ordem de impressão"],
+            Msg::SeqCheckNeedParts => ["Put at least two parts on the bed to check the order they are printed in", "Ponga al menos dos piezas en la cama para comprobar el orden en que se imprimen", "Legen Sie mindestens zwei Teile auf das Bett, um die Reihenfolge zu prüfen", "Placez au moins deux pièces sur le plateau pour vérifier l'ordre d'impression", "Metta almeno due pezzi sul piano per verificare l'ordine di stampa", "印刷順序を確認するには、ベッドにパーツを2つ以上置いてください", "请在热床上放置至少两个零件，以检查打印顺序", "Ponha pelo menos duas peças na mesa para verificar a ordem de impressão"],
         }
     }
 
@@ -1292,7 +1346,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 325);
+        assert_eq!(Msg::ALL.len(), 343);
     }
 
     #[test]
@@ -1613,5 +1667,25 @@ mod tests {
             both(Msg::FilamentsShown, Lang::En).contains('a')
                 && both(Msg::FilamentsShown, Lang::En).contains('b')
         );
+    }
+
+    #[test]
+    fn the_texts_of_the_live_device_and_of_the_check_of_the_order_have_their_places() {
+        let new = &Msg::ALL[337..343];
+        assert_eq!(new.len(), 6);
+        for m in new {
+            let en = m.tr(Lang::En);
+            for l in Lang::ALL {
+                let t = m.tr(l);
+                assert_eq!(t.matches("{}").count(), 0, "{m:?} in {}", l.code());
+                assert!(!t.trim().is_empty(), "{m:?} in {}", l.code());
+                if l != Lang::En {
+                    assert_ne!(t, en, "{m:?} is left in English in {}", l.code());
+                }
+            }
+        }
+        assert!(Msg::SeqCheckNeedParts.tr(Lang::Pt).contains("mesa"));
+        assert!(Msg::DeviceLivePolling.tr(Lang::Pt).contains("Atualizar"));
+        assert!(Msg::DeviceLiveEvents.tr(Lang::It).contains("ticket"));
     }
 }

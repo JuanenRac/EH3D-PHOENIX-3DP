@@ -29,6 +29,8 @@ pub struct AppConfig {
     pub calibration: CalibrationSettings,
     /// The largest offset of a head of a toolchanger that is accepted, in millimetres (the offsets themselves are the owner's).
     pub toolset_max_offset_mm: f64,
+    /// The settings file of the check of the print order (the head and the gantry against the parts already finished); empty: the careful defaults.
+    pub collision_settings: String,
     pub lang: Option<Lang>,
     /// The id of the printer profile to start with (empty: none).
     pub default_printer: String,
@@ -195,6 +197,7 @@ impl Default for AppConfig {
             bambu: DirectConfig::default(),
             calibration: CalibrationSettings::default(),
             toolset_max_offset_mm: DEFAULT_MAX_OFFSET_MM,
+            collision_settings: String::new(),
             lang: None,
             default_printer: String::new(),
             scheme: SchemeId::default(),
@@ -323,6 +326,14 @@ impl AppConfig {
                 "toolset_max_offset_mm" => {
                     c.toolset_max_offset_mm =
                         kv::float_in(&e.key, &e.value, 0.0, 500.0).map_err(|x| at(x.to_string()))?
+                }
+                "collision_settings" => {
+                    if e.value.chars().count() > 512 || e.value.chars().any(char::is_control) {
+                        return Err(at(
+                            "collision_settings: a path of up to 512 characters".to_string()
+                        ));
+                    }
+                    c.collision_settings = e.value.clone();
                 }
                 "theme" => {
                     c.theme = Theme::from_name(&e.value)
@@ -489,8 +500,8 @@ impl AppConfig {
         s.push_str(&self.bambu.to_text());
         s.push_str(&self.calibration.to_text());
         s.push_str(&format!(
-            "toolset_max_offset_mm = {}\n",
-            self.toolset_max_offset_mm
+            "toolset_max_offset_mm = {}\ncollision_settings = {}\n",
+            self.toolset_max_offset_mm, self.collision_settings
         ));
         for o in &self.limit_overrides {
             s.push_str(&format!(
@@ -654,6 +665,13 @@ mod tests {
         assert_eq!(t.toolset_max_offset_mm, 25.0);
         assert_eq!(AppConfig::from_text(&t.to_text(true)).unwrap(), t);
         assert!(AppConfig::from_text("toolset_max_offset_mm = 501\n").is_err());
+        assert_eq!(d.collision_settings, "");
+        let k = AppConfig::from_text("collision_settings = C:/printers/collide.cfg\n").unwrap();
+        assert_eq!(k.collision_settings, "C:/printers/collide.cfg");
+        assert_eq!(AppConfig::from_text(&k.to_text(true)).unwrap(), k);
+        assert!(
+            AppConfig::from_text(&format!("collision_settings = {}\n", "a".repeat(513))).is_err()
+        );
         for text in [
             "calibration_nozzle_c = 100\n",
             "calibration_fan_pct = 101\n",

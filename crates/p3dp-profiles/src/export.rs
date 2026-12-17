@@ -259,11 +259,151 @@ pub fn export_process(
     }
 }
 
+/// The name of a process and the way to read its values by our keys.
+pub type ProcessValues<'a> = (&'a str, &'a dyn Fn(&str) -> Option<String>);
+
+/// The settings that a project of another slicer keeps inside its package, in the file that program reads: for the Prusa family the `; key = value` lines of `Slic3r_PE.config`, for
+/// the Bambu and Orca family the JSON object of `project_settings.config`. They are the settings of the printer, of the filament (when one is given) and of the process (when its
+/// values are given), joined; the names of the profiles are written under the keys the readers look for. Not opened in those programs.
+pub fn export_project_settings(
+    printer: &PrinterProfile,
+    filament: Option<&FilamentProfile>,
+    process: Option<ProcessValues<'_>>,
+    target: Target,
+) -> Result<String, ProfileError> {
+    let title = printer.title();
+    let mut parts = vec![export(printer, target)?];
+    if let Some(f) = filament {
+        parts.push(export_filament(f, target));
+    }
+    if let Some((name, value_of)) = process {
+        parts.push(export_process(name, value_of, target));
+    }
+    let process_name = process.map_or("", |(n, _)| n);
+    match target {
+        Target::PrusaIni => {
+            let mut out = String::from(
+                "; project settings written by PHOENIX-3DP; not tried in the program that reads them\n",
+            );
+            for part in &parts {
+                for line in part
+                    .lines()
+                    .filter(|l| !l.starts_with('#') && l.contains(" = "))
+                {
+                    out.push_str(&format!("; {line}\n"));
+                }
+            }
+            out.push_str(&format!("; printer_model = {}\n", printer.id));
+            out.push_str(&format!(
+                "; printer_settings_id = {}\n",
+                title.replace(['\r', '\n'], " ")
+            ));
+            if !process_name.is_empty() {
+                out.push_str(&format!(
+                    "; print_settings_id = {}\n",
+                    process_name.replace(['\r', '\n'], " ")
+                ));
+            }
+            if let Some(f) = filament {
+                out.push_str(&format!(
+                    "; filament_settings_id = \"{}\"\n",
+                    f.name.replace(['\r', '\n', '"'], " ")
+                ));
+            }
+            Ok(out)
+        }
+        Target::OrcaJson => {
+            let head = ["type", "name", "from", "instantiation", "version"];
+            let mut pairs: Vec<(String, Value)> = Vec::new();
+            for part in &parts {
+                if let Ok(Value::Obj(members)) = p3dp_core::json::parse(part) {
+                    for (k, v) in members {
+                        if !head.contains(&k.as_str()) && !pairs.iter().any(|(have, _)| *have == k)
+                        {
+                            pairs.push((k, v));
+                        }
+                    }
+                }
+            }
+            let text = |t: &str| Value::Str(t.to_string());
+            pairs.push(("printer_model".to_string(), text(&printer.id)));
+            pairs.push(("printer_settings_id".to_string(), text(&title)));
+            if !process_name.is_empty() {
+                pairs.push(("print_settings_id".to_string(), text(process_name)));
+            }
+            if let Some(f) = filament {
+                pairs.push((
+                    "filament_settings_id".to_string(),
+                    Value::Arr(vec![text(&f.name)]),
+                ));
+            }
+            let mut out = Value::Obj(pairs).to_json();
+            out.push('\n');
+            Ok(out)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::catalog::Catalog;
     use p3dp_core::json;
+
+    #[test]
+    fn the_settings_of_a_project_join_the_printer_the_filament_and_the_process() {
+        let c = crate::filament::FilamentCatalog::builtin().unwrap();
+        let f = c.find("generic-petg").unwrap();
+        let p = fdm();
+        let value_of = |k: &str| match k {
+            "layer_height_mm" => Some("0.16".to_string()),
+            "perimeters" => Some("3".to_string()),
+            _ => None,
+        };
+        let ini = export_project_settings(&p, Some(f), Some(("mine", &value_of)), Target::PrusaIni)
+            .unwrap();
+        for line in ini.lines() {
+            assert!(line.starts_with("; "), "{line}");
+        }
+        for want in [
+            "; bed_shape = ",
+            "; filament_type = PETG",
+            "; layer_height = 0.16",
+            "; perimeters = 3",
+            "; print_settings_id = mine",
+        ] {
+            assert!(ini.contains(want), "{want} in {ini}");
+        }
+        assert!(ini.contains(&format!("; printer_model = {}\n", p.id)));
+        let v = json::parse(
+            &export_project_settings(&p, Some(f), Some(("mine", &value_of)), Target::OrcaJson)
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(v.get("type").is_none() && v.get("name").is_none());
+        assert_eq!(v.get("layer_height").and_then(Value::as_str), Some("0.16"));
+        assert_eq!(v.get("wall_loops").and_then(Value::as_str), Some("3"));
+        assert_eq!(
+            v.get("printer_model").and_then(Value::as_str),
+            Some(p.id.as_str())
+        );
+        assert_eq!(
+            v.get("filament_settings_id")
+                .and_then(Value::as_array)
+                .and_then(|a| a[0].as_str()),
+            Some(f.name.as_str())
+        );
+        // the printer alone is enough, and a resin printer is refused
+        assert!(export_project_settings(&p, None, None, Target::OrcaJson).is_ok());
+        let cat = Catalog::builtin().unwrap();
+        if let Some(r) = cat
+            .profiles
+            .iter()
+            .find(|p| p.technology == Technology::Msla)
+        {
+            assert!(export_project_settings(r, None, None, Target::PrusaIni).is_err());
+        }
+    }
 
     fn fdm() -> PrinterProfile {
         let c = Catalog::builtin().unwrap();
