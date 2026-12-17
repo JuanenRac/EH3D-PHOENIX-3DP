@@ -2045,6 +2045,7 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
             title: &title,
             material: &material,
             density_g_cm3: density,
+            tools: &[],
         };
         let written = package::file_for(target, &plan, &gcode, &facts, state.lang)
             .and_then(|(bytes, told)| package::write_whole(target, &bytes).map(|()| told));

@@ -729,6 +729,28 @@ impl Plan {
             .sum()
     }
 
+    /// The plastic each tool lays down, as `(tool, cubic millimetres)` in the order the tools first print. The lines of a layer go to the tool that is on it; a plan with one
+    /// material gives one entry for tool 0.
+    pub fn tool_volumes_mm3(&self) -> Vec<(u8, f64)> {
+        let mut now = self.first_tool.unwrap_or(0);
+        let mut out: Vec<(u8, f64)> = vec![(now, 0.0)];
+        for l in &self.layers {
+            if let Some(e) = self.tool_changes.iter().find(|e| e.layer == l.index) {
+                now = e.tool;
+            }
+            let v: f64 = l
+                .paths
+                .iter()
+                .map(|p| p.length_mm() * self.line_area_mm2(l.height_mm, p.kind, p.width_mm))
+                .sum();
+            match out.iter_mut().find(|(t, _)| *t == now) {
+                Some(entry) => entry.1 += v,
+                None => out.push((now, v)),
+            }
+        }
+        out
+    }
+
     /// The section of the plastic of a line of this kind and width on a layer of this height, in square millimetres: the shape of the line, the extrusion multiplier and, for a
     /// bridge, its own flow.
     pub fn line_area_mm2(&self, layer_height: f64, kind: Kind, width: f64) -> f64 {

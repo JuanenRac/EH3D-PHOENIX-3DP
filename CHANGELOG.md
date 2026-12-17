@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Several filaments on the plate of a `.gcode.3mf` package**: a print with several materials lists one filament per tool that lays down plastic, with its family, its colour, its length and its weight (the weight of the plate is their sum), instead of one filament for the whole print. `Plan::tool_volumes_mm3` gives the plastic of each tool. A print with one material is written as before. Library only until the command line and the window slice with several materials. 2 new tests. No package has been given to a printer.
+
 ## [0.1.7] - Tree supports in the slicer, head offsets in the G-code and filament and process settings for other slicers
 
 ### Added

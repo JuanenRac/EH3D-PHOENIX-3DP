@@ -283,6 +283,7 @@ impl PreviewState {
             title,
             material: &self.material,
             density_g_cm3: self.density_g_cm3,
+            tools: &[],
         };
         package::file_for(path, plan, gcode, &facts, lang)
     }

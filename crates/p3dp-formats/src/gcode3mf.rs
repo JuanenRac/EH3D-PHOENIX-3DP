@@ -30,6 +30,19 @@ const MODEL: &str = "3D/3dmodel.model";
 /// The end of the name of such a file.
 pub const SUFFIX: &str = ".gcode.3mf";
 
+/// One filament of a plate: the tool (slot) it is on, its family, its colour and what the print uses of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlateFilament<'a> {
+    /// The number of the tool (`T0` is 0); the package counts filaments from 1.
+    pub slot: u8,
+    /// The family of the plastic in capitals (`PETG`).
+    pub kind: &'a str,
+    /// The colour, `0xRRGGBB`.
+    pub colour_rgb: u32,
+    pub used_m: f64,
+    pub used_g: f64,
+}
+
 /// What goes into a package.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plate<'a> {
@@ -43,6 +56,8 @@ pub struct Plate<'a> {
     pub filament_m: f64,
     /// The family of the plastic in capitals (`PLA`), empty when no filament was chosen.
     pub filament_type: &'a str,
+    /// The filaments of a print with several materials, one per tool that prints something. Empty: one filament made from `filament_type`, `filament_m` and `weight_g`.
+    pub filaments: &'a [PlateFilament<'a>],
     /// PNG files; an empty slice leaves the picture out.
     pub picture: &'a [u8],
     pub picture_small: &'a [u8],
@@ -109,9 +124,23 @@ pub fn write(plate: &Plate) -> Result<Vec<u8>, FormatError> {
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n <plate>\n  <metadata key=\"index\" value=\"1\"/>\n  <metadata key=\"printer_model_id\" value=\"{printer}\"/>\n  <metadata key=\"nozzle_diameter\" value=\"{nozzle}\"/>\n  <metadata key=\"prediction\" value=\"{}\"/>\n  <metadata key=\"weight\" value=\"{weight:.2}\"/>\n",
         plate.predicted_seconds
     );
-    info.push_str(&format!(
-        "  <filament id=\"1\" type=\"{material}\" used_m=\"{metres:.2}\" used_g=\"{weight:.2}\"/>\n </plate>\n</config>\n"
-    ));
+    if plate.filaments.is_empty() {
+        info.push_str(&format!(
+            "  <filament id=\"1\" type=\"{material}\" used_m=\"{metres:.2}\" used_g=\"{weight:.2}\"/>\n"
+        ));
+    } else {
+        for f in plate.filaments {
+            let used_m = finite(f.used_m, "length of a filament")?;
+            let used_g = finite(f.used_g, "weight of a filament")?;
+            info.push_str(&format!(
+                "  <filament id=\"{}\" type=\"{}\" color=\"#{:06X}\" used_m=\"{used_m:.2}\" used_g=\"{used_g:.2}\"/>\n",
+                u32::from(f.slot) + 1,
+                xml::escape(f.kind),
+                f.colour_rgb & 0xff_ffff
+            ));
+        }
+    }
+    info.push_str(" </plate>\n</config>\n");
     let mut settings = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n <plate>\n  <metadata key=\"plater_id\" value=\"1\"/>\n  <metadata key=\"gcode_file\" value=\"{GCODE}\"/>\n"
     );
@@ -249,6 +278,7 @@ mod tests {
             weight_g: 3.456,
             filament_m: 1.159,
             filament_type: "PLA",
+            filaments: &[],
             picture,
             picture_small: picture,
         }
@@ -358,6 +388,41 @@ mod tests {
         assert_eq!(get(pack(&[("other.gcode", b"G28\n")])), None);
         assert!(read_gcode(&pack(&[(GCODE, &[0xFF, 0xFE])]), &limits).is_err());
         assert!(read_gcode(b"not a package", &limits).is_err());
+    }
+
+    #[test]
+    fn a_plate_with_several_filaments_lists_each_one_with_its_colour() {
+        let list = [
+            PlateFilament {
+                slot: 0,
+                kind: "PLA",
+                colour_rgb: 0x20_2020,
+                used_m: 1.5,
+                used_g: 4.5,
+            },
+            PlateFilament {
+                slot: 2,
+                kind: "PE<TG>",
+                colour_rgb: 0xf0_a000,
+                used_m: 0.25,
+                used_g: 0.8,
+            },
+        ];
+        let mut p = plate(&[]);
+        p.filaments = &list;
+        let bytes = write(&p).unwrap();
+        let a = Archive::open(&bytes, &Limits::default()).unwrap();
+        let info = a.read(a.find(SLICE_INFO).unwrap()).unwrap();
+        let info = String::from_utf8(info).unwrap();
+        assert_eq!(info.matches("<filament ").count(), 2);
+        assert!(info.contains(
+            "<filament id=\"1\" type=\"PLA\" color=\"#202020\" used_m=\"1.50\" used_g=\"4.50\"/>"
+        ));
+        assert!(info.contains("id=\"3\" type=\"PE&lt;TG&gt;\" color=\"#F0A000\""));
+        let mut bad = list.clone();
+        bad[1].used_g = f64::NAN;
+        p.filaments = &bad;
+        assert!(write(&p).is_err());
     }
 
     #[test]
