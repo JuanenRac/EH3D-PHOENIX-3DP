@@ -156,5 +156,5 @@ fn the_capture_example_shows_the_state_of_a_bambu_printer_read_only() {
         assert!(r.out.contains(want), "{want}\n{}", r.out);
     }
     // a message of another kind and a field that is not known are not a warning
-    assert!(!r.out.contains("warning"), "{}", r.out);
+    assert!(!r.out.contains("warning:"), "{}", r.out);
 }

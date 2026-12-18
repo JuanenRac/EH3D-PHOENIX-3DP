@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **The errors of a Bambu printer in plain words (`src/hms_plain.rs`, `src/bambu_view.rs`; accessibility of the direct link; not tried on a real printer, and the translations have not been reviewed by a native speaker):** each health code (HMS) in the panel of errors now carries a sentence in the eight languages that names the part of the printer the code points at (the motion control, the main board, the filament changer, the print head, the camera system, or "a part of the printer" for any other) and how serious it is, and sends the person to the screen of the printer for the exact message. It never names a cause, a code whose severity is not known gets no sentence, and the line still starts with the code and its severity as before. Tests: the four severities, the unknown part and severity, the eight languages and the languages written without spaces. The eight README files and the status page carry the new file in their tree and picture, and the real number of tests (1668).
+
 ## [0.1.8] - Slicing with several materials, collisions by shape, projects for other slicers and the Device tab pushed to over a WebSocket and a ticket
 
 ### Changed

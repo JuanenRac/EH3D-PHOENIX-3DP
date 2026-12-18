@@ -256,6 +256,19 @@
           }
         },
         {
+          "name": "hms_plain.rs",
+          "desc": {
+            "en": "the health codes of a Bambu Lab printer in plain words",
+            "es": "los códigos de salud de una Bambu Lab en palabras claras",
+            "de": "die Gesundheitscodes eines Bambu-Lab-Druckers in einfachen Worten",
+            "fr": "les codes de santé d'une Bambu Lab en mots simples",
+            "it": "i codici di salute di una Bambu Lab in parole semplici",
+            "ja": "Bambu Lab のヘルスコードを平易な言葉で",
+            "zh": "用通俗语言解释 Bambu Lab 的健康代码",
+            "pt": "os códigos de saúde de uma Bambu Lab em palavras simples"
+          }
+        },
+        {
           "name": "bambu_files.rs",
           "desc": {
             "en": "the upload and the camera of the direct link for the window, each in its own thread",
