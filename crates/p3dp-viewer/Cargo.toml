@@ -22,3 +22,6 @@ p3dp-slicer = { path = "../p3dp-slicer" }
 
 # only with the gui feature
 wgpu = { version = "26", optional = true }
+
+[lints]
+workspace = true

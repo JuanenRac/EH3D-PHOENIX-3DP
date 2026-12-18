@@ -16,3 +16,6 @@ p3dp-core = { path = "../p3dp-core" }
 p3dp-formats = { path = "../p3dp-formats" }
 p3dp-profiles = { path = "../p3dp-profiles" }
 p3dp-gcode = { path = "../p3dp-gcode" }
+
+[lints]
+workspace = true

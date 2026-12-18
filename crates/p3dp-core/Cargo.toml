@@ -10,3 +10,6 @@ description = "Units in nanometres, the mesh and its checks, the limits that can
 [lib]
 name = "p3dp_core"
 path = "src/lib.rs"
+
+[lints]
+workspace = true
