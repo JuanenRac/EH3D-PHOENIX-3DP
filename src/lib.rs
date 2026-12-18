@@ -22,6 +22,7 @@ pub mod eh3dcli;
 pub mod eh3dfile;
 pub mod glyphs;
 pub mod held;
+pub mod hms_plain;
 pub mod i18n;
 pub mod import;
 pub mod keys;

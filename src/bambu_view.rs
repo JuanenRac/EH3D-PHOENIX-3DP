@@ -669,10 +669,13 @@ fn error_lines(s: &BambuState, lang: Lang) -> Vec<Line> {
     }
     for h in &s.hms {
         let sev = h.severity();
-        v.push(Line::new(
-            format!("{} ({})", h.code_text(), severity_word(sev, lang)),
-            severity_tone(sev),
-        ));
+        let mut text = format!("{} ({})", h.code_text(), severity_word(sev, lang));
+        // in plain words, for a person who needs it clear; a code of an unknown severity is only named
+        if let Some(plain) = crate::hms_plain::plain(h, lang) {
+            text.push_str(": ");
+            text.push_str(&plain);
+        }
+        v.push(Line::new(text, severity_tone(sev)));
     }
     if v.is_empty() {
         v.push(Line::new(W::NoErrors.tr(lang).to_string(), Tone::Good));
@@ -1008,7 +1011,13 @@ mod tests {
         assert_eq!(ams[4], "  Slot 3: empty");
         let errors = lines(Panel::Errors, &s, None, Lang::En);
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].text, "HMS_0C00_0300_0003_0001 (common)");
+        assert!(
+            errors[0].text.starts_with(
+                "HMS_0C00_0300_0003_0001 (common): The camera system gives a warning."
+            ),
+            "{}",
+            errors[0].text
+        );
         assert_eq!(errors[0].tone, Tone::Warn);
     }
 
@@ -1065,7 +1074,13 @@ mod tests {
         let e = lines(Panel::Errors, &s, None, Lang::En);
         assert_eq!(e[0].text, "Error of the print: 0300400C");
         assert_eq!(e[0].tone, Tone::Bad);
-        assert_eq!(e[1].text, "HMS_0000_0001_0001_0002 (fatal)");
+        assert!(
+            e[1].text.starts_with(
+                "HMS_0000_0001_0001_0002 (fatal): A part of the printer reports a very serious problem."
+            ),
+            "{}",
+            e[1].text
+        );
         assert_eq!(e[1].tone, Tone::Bad);
         assert_eq!(e[2].text, "HMS_0000_0002_0000_0000 (unknown)");
         assert_eq!(e[2].tone, Tone::Dim);

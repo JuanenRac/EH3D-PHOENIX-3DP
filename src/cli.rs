@@ -5437,7 +5437,8 @@ mod tests {
         ] {
             assert!(r.out.contains(want), "{want}\n{}", r.out);
         }
-        assert!(!r.out.contains("warning"), "{}", r.out);
+        // a note of the program starts with `warning:`; the plain words of a code of the printer say "a warning" too
+        assert!(!r.out.contains("warning:"), "{}", r.out);
         // the same print in the other languages
         for (lang, want) in [
             ("es", "  Capa 100 de 200"),
