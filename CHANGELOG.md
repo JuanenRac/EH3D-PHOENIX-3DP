@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.1.9] - Reading the files of a Bambu printer, the settings of each layer of a ctb v3, slicing painted models by layer and check-sequence reading its settings file
+
 ### Added
 
 - **The files of a Bambu Lab printer can be listed and read, read-only** (`phoenix-3dp bambu-direct files` and `bambu-direct fetch NAME FILE`, `p3dp_link::bambu_ftps::list` and `download`): the same FTP over TLS as the upload, to the pinned certificate only, to see the names and sizes of the `.3mf` and `.gcode` files on the storage and to bring one into a file of this computer that did not exist. It is off (`bambu_allow_files_read = off`; the switch of the upload does not open it) and asks for `--yes` each time; a name that is not plain is refused before anything is opened, a file over `bambu_max_upload_mb` is cut and refused, and the client has no command that writes, deletes or renames. Tried only against printers made in memory and a simulator on a socket of this computer; the words are in the eight languages and have not been reviewed by a native speaker.
