@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- The README now starts with the name and e-mail of the author.
+
 ## [0.1.9] - Reading the files of a Bambu printer, the settings of each layer of a ctb v3, slicing painted models by layer and check-sequence reading its settings file
 
 ### Added
