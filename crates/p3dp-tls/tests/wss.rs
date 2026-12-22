@@ -33,7 +33,6 @@ struct Seen {
     upgrades: u32,
     path: String,
     api_key: String,
-    texts: Vec<String>,
 }
 
 struct Server {
