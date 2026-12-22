@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **The driver of a resin printer as an interface, with a simulator in memory** (`p3dp_link::resin_link`: the trait `ResinPrinter`, `SimResinPrinter`, `safe_resin_name`): a resin printer takes files of layers and not G-code, so it has its own small interface (state with the layer and the time, upload, list, start, pause, resume and cancel) and no command that lights the screen, moves the plate or heats the vat. File names must be plain and end in a type of layers the readers know; starting a job is off until it is switched on, a job cannot start while another is under way, and the file of a running job cannot be replaced. 8 new tests. It speaks no protocol of a maker and nothing has been tried on a printer.
+
 ### Changed
 
 - The README now starts with the name and e-mail of the author.

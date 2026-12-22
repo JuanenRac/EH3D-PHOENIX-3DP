@@ -26,6 +26,7 @@ pub mod mqtt;
 pub mod octoprint;
 pub mod pin;
 pub mod prusalink;
+pub mod resin_link;
 pub mod retry;
 pub mod sim;
 pub mod sim_other;
