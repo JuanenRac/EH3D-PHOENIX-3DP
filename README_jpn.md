@@ -325,6 +325,7 @@ EH3D-PHOENIX-3DP/
 │   ├── REQUIREMENTS.md                          要件の一覧：それぞれの状態、証拠、テスト
 │   ├── SCOPE.md                                 目的、行わないこと、決して判断しないこと
 │   ├── STATUS.md                                存在するもの、足りないもの、未決のこと
+│   ├── THREAT_MODEL.md                          脅威モデル：守るものと信頼しないもの
 │   ├── ARCHITECTURE.md                          プログラムのクレートごとの説明
 │   ├── ROADMAP.md                               基盤から完成までの 9 段階
 │   ├── NOT_YET.md                               未実装の内容と各部分に必要なもの
@@ -383,6 +384,7 @@ README とテキストは、英語、スペイン語、フランス語、イタ�
 * [スコープ](docs/SCOPE.md)： このプログラムの目的、行わないこと、決して判断しないこと。
 * [要件](docs/REQUIREMENTS.md)： 機能の一覧、それぞれの状態、それを示すテスト。
 * [状況](docs/STATUS.md)： 存在するもの、足りないもの、まだ未決のこと。
+* [脅威モデル](docs/THREAT_MODEL.md)： プログラムが守るもの、信頼しないもの、未解決の点。
 * [まだ対象外](docs/NOT_YET.md)： このバージョンに含めなかった良いアイデア。
 * [リポジトリ変更の規則](AGENTS.md)： リポジトリを変更する人のための規則。
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): プログラムのアーキテクチャ（クレートごと）
