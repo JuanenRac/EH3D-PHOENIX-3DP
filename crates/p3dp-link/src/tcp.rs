@@ -17,7 +17,7 @@ use crate::retry::{Retrying, ThreadSleeper};
 use crate::transport::{HttpRequest, HttpResponse, HttpTransport};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The limits of a connection. Every value is checked; a value outside its range is an error, never lowered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +26,8 @@ pub struct TcpLimits {
     pub connect_timeout_ms: u64,
     /// How long one read or one write may wait, 100 to 600000 ms.
     pub io_timeout_ms: u64,
+    /// How long a whole answer may take once the request has left, 100 to 3600000 ms. The limit of one read starts again with every byte; this one does not.
+    pub total_timeout_ms: u64,
     /// The most bytes of a body that are read, 1 KiB to 256 MiB.
     pub max_body_bytes: u64,
     /// The most bytes of the head of an answer (the status line and the headers), 512 to 65536.
@@ -37,6 +39,7 @@ impl Default for TcpLimits {
         TcpLimits {
             connect_timeout_ms: 5_000,
             io_timeout_ms: 15_000,
+            total_timeout_ms: 120_000,
             max_body_bytes: 8 << 20,
             max_head_bytes: 16 << 10,
         }
@@ -54,6 +57,9 @@ impl TcpLimits {
         }
         if !(100..=600_000).contains(&self.io_timeout_ms) {
             return Err(bad("io_timeout_ms", 100, 600_000));
+        }
+        if !(100..=3_600_000).contains(&self.total_timeout_ms) {
+            return Err(bad("total_timeout_ms", 100, 3_600_000));
         }
         if !((1 << 10)..=(256 << 20)).contains(&self.max_body_bytes) {
             return Err(bad("max_body_bytes", 1 << 10, 256 << 20));
@@ -332,15 +338,42 @@ impl HttpTransport for TcpTransport {
             .and_then(|()| stream.set_write_timeout(Some(io)))
             .map_err(|e| io_error(&e))?;
         let _ = stream.set_nodelay(true);
-        stream.write_all(&bytes).map_err(|e| io_error(&e))?;
+        // an upload gets the time of an answer plus the time its bytes need at 16 KiB a second
+        let total = Duration::from_millis(self.limits.total_timeout_ms);
+        let sending = total + Duration::from_secs(bytes.len() as u64 / (16 << 10));
+        write_within(&mut stream, &bytes, sending)?;
         read_answer(&mut stream, &self.limits)
     }
 }
+
+/// Writes all the bytes, or gives up once `limit` has passed: a peer that takes them a few at a time cannot hold the call.
+fn write_within<W: Write>(stream: &mut W, bytes: &[u8], limit: Duration) -> Result<(), LinkError> {
+    let started = Instant::now();
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        if started.elapsed() > limit {
+            return Err(LinkError::Timeout);
+        }
+        match stream.write(&rest[..rest.len().min(64 << 10)]) {
+            Ok(0) => return Err(LinkError::Timeout),
+            Ok(n) => rest = &rest[n..],
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => return Err(io_error(&e)),
+        }
+    }
+    Ok(())
+}
+
+/// How many `100 Continue` answers may come before the real one.
+const MAX_CONTINUES: u32 = 3;
 
 /// Reads an answer from a stream within the limits.
 fn read_answer<R: Read>(stream: &mut R, limits: &TcpLimits) -> Result<HttpResponse, LinkError> {
     let mut raw: Vec<u8> = Vec::new();
     let mut buf = [0u8; 8192];
+    let started = Instant::now();
+    let total = Duration::from_millis(limits.total_timeout_ms);
+    let mut continues = 0;
     // the head
     let (head, mut body) = loop {
         if let Some(i) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -349,6 +382,12 @@ fn read_answer<R: Read>(stream: &mut R, limits: &TcpLimits) -> Result<HttpRespon
             let body = raw[i + 4..].to_vec();
             if head.status == 100 {
                 // the server said "go on" to a request that did not ask for it: the real answer follows
+                continues += 1;
+                if continues > MAX_CONTINUES {
+                    return Err(LinkError::BadReply(
+                        "the server keeps saying 100 Continue".to_string(),
+                    ));
+                }
                 raw = body;
                 continue;
             }
@@ -358,6 +397,9 @@ fn read_answer<R: Read>(stream: &mut R, limits: &TcpLimits) -> Result<HttpRespon
             return Err(LinkError::BadReply(
                 "the head of the answer is larger than the limit".to_string(),
             ));
+        }
+        if started.elapsed() > total {
+            return Err(LinkError::Timeout);
         }
         let n = stream.read(&mut buf).map_err(|e| io_error(&e))?;
         if n == 0 {
@@ -410,6 +452,9 @@ fn read_answer<R: Read>(stream: &mut R, limits: &TcpLimits) -> Result<HttpRespon
                 .saturating_add(limits.max_head_bytes as u64)
         {
             return Err(too_large());
+        }
+        if started.elapsed() > total {
+            return Err(LinkError::Timeout);
         }
         let n = match stream.read(&mut buf) {
             Ok(n) => n,
@@ -622,6 +667,39 @@ mod tests {
         let mut s: &[u8] = &head_bomb;
         assert!(matches!(
             read_answer(&mut s, &small),
+            Err(LinkError::BadReply(_))
+        ));
+    }
+
+    #[test]
+    fn a_server_that_never_ends_is_cut_by_the_total_time_and_by_the_count_of_continues() {
+        /// One byte of an endless body a little after the other.
+        struct Drip(&'static [u8]);
+        impl Read for Drip {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                if let Some((first, rest)) = self.0.split_first() {
+                    out[0] = *first;
+                    self.0 = rest;
+                } else {
+                    std::thread::sleep(Duration::from_millis(10));
+                    out[0] = b'x';
+                }
+                Ok(1)
+            }
+        }
+        let short = TcpLimits {
+            total_timeout_ms: 200,
+            ..TcpLimits::default()
+        };
+        let started = Instant::now();
+        let mut s = Drip(b"HTTP/1.1 200 OK\r\n\r\n");
+        assert_eq!(read_answer(&mut s, &short), Err(LinkError::Timeout));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let mut many = "HTTP/1.1 100 Continue\r\n\r\n".repeat(4);
+        many.push_str("HTTP/1.1 204 No Content\r\n\r\n");
+        let mut s: &[u8] = many.as_bytes();
+        assert!(matches!(
+            read_answer(&mut s, &TcpLimits::default()),
             Err(LinkError::BadReply(_))
         ));
     }

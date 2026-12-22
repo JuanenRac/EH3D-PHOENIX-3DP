@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A printer that never stops answering can no longer hold the link (tested with made-up streams, nothing was tried on a printer):** each read had a time limit but the whole answer had none, and `100 Continue` could be repeated for ever. A whole answer now has 120 seconds by default (`total_timeout_ms` of the limits of the connection), at most 3 `100 Continue` are taken, and sending a request has a limit too.
+
 - **A package (3MF and the other ZIP files) with a name used twice or too much inside is refused (new setting `limit_max_total_inflated_mib`; tested with made-up packages):** two entries of one name (case and leading slash apart) let two readers see different files, and only each entry had a limit, so thousands of entries could inflate far past it together. The total is 1024 MiB by default (1 to 16384).
 
 ### Added

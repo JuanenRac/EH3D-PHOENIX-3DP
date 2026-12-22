@@ -152,6 +152,7 @@ fn fast() -> TcpLimits {
     TcpLimits {
         connect_timeout_ms: 1_000,
         io_timeout_ms: 1_500,
+        total_timeout_ms: 10_000,
         max_body_bytes: 64 << 10,
         max_head_bytes: 4096,
     }
@@ -338,6 +339,7 @@ fn tls_is_refused_with_the_reason_and_bad_addresses_never_connect() {
         "h:1",
         TcpLimits {
             io_timeout_ms: 1,
+            total_timeout_ms: 10_000,
             ..TcpLimits::default()
         }
     )
@@ -404,6 +406,7 @@ fn limits() -> TcpLimits {
     TcpLimits {
         connect_timeout_ms: 1_000,
         io_timeout_ms: 3_000,
+        total_timeout_ms: 10_000,
         max_body_bytes: 1 << 20,
         max_head_bytes: 8192,
     }
