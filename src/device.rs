@@ -25,6 +25,8 @@ pub struct DevicePanel {
     pub machines: Vec<PrinterInfo>,
     pub selected: Option<String>,
     pub queue: Vec<JobInfo>,
+    /// The jobs of every machine (the queue above is the one of the machine chosen): what the view of all the printers reads the progress from.
+    pub all_jobs: Vec<JobInfo>,
     pub heaters: Vec<HeaterInfo>,
     pub layer: Option<LayerInfo>,
     /// The job a person was asked about, waiting for the answer.
@@ -195,12 +197,24 @@ impl DevicePanel {
     /// Takes an event of the server's stream: the jobs it carries replace or join the queue, and a change it does not carry only says that the machines have to be asked for again.
     pub fn apply_event(&mut self, event: ServerEvent) {
         match event {
-            ServerEvent::Hello(jobs) => self.queue = jobs,
-            ServerEvent::Job(job) => match self.queue.iter_mut().find(|j| j.id == job.id) {
-                Some(slot) => *slot = job,
-                None => self.queue.push(job),
-            },
-            ServerEvent::JobRemoved(id) => self.queue.retain(|j| j.id != id),
+            ServerEvent::Hello(jobs) => {
+                self.all_jobs = jobs.clone();
+                self.queue = jobs;
+            }
+            ServerEvent::Job(job) => {
+                match self.all_jobs.iter_mut().find(|j| j.id == job.id) {
+                    Some(slot) => *slot = job.clone(),
+                    None => self.all_jobs.push(job.clone()),
+                }
+                match self.queue.iter_mut().find(|j| j.id == job.id) {
+                    Some(slot) => *slot = job,
+                    None => self.queue.push(job),
+                }
+            }
+            ServerEvent::JobRemoved(id) => {
+                self.all_jobs.retain(|j| j.id != id);
+                self.queue.retain(|j| j.id != id);
+            }
             ServerEvent::Machine(_) | ServerEvent::Printer { .. } | ServerEvent::Resync { .. } => {
                 self.refresh_needed = true
             }
@@ -226,6 +240,11 @@ impl DevicePanel {
         *self = DevicePanel::with_policy(self.policy);
     }
 
+    /// The single view of all the printers the server lists.
+    pub fn fleet(&self) -> Vec<crate::fleet_view::FleetRow> {
+        crate::fleet_view::rows(&self.machines, &self.all_jobs)
+    }
+
     /// The machine chosen, as the server lists it.
     pub fn machine(&self) -> Option<&PrinterInfo> {
         let id = self.selected.as_deref()?;
@@ -244,6 +263,8 @@ impl DevicePanel {
             Ok(list) => self.machines = list,
             Err(e) => return self.fail(e),
         }
+        // the progress of every machine, for the view of all the printers: a view only, so a failure here leaves it without progress and is not an error of the tab
+        self.all_jobs = c.queue(None).unwrap_or_default();
         let keep = self
             .selected
             .as_ref()
@@ -579,6 +600,38 @@ mod tests {
             "a machine of another plugin is not listed"
         );
         assert_eq!(d.selected.as_deref(), Some("mk4-1"));
+    }
+
+    #[test]
+    fn the_view_of_all_the_printers_follows_the_machines_and_their_jobs() {
+        use crate::fleet_view::FleetStatus;
+        let (mut c, _sim) = client(TOKEN);
+        let mut d = DevicePanel::new();
+        d.refresh(Some(&mut c));
+        let fleet = d.fleet();
+        // one row for each machine the server lists, none of them printing yet; the machine that is not reachable says so
+        assert_eq!(fleet.len(), d.machines.len());
+        assert!(fleet
+            .iter()
+            .all(|r| !matches!(r.status, FleetStatus::Printing(_))));
+        assert_eq!(
+            fleet.iter().find(|r| r.id == "mk4-1").unwrap().status,
+            FleetStatus::Offline
+        );
+        // a job that is started shows on its machine after the next reading
+        let b = d.enqueue(Some(&mut c), "benchy", SAFE, &limits()).unwrap();
+        assert!(d.ask_start(&b.id));
+        d.confirm_start(Some(&mut c)).unwrap();
+        d.refresh(Some(&mut c));
+        // the job of this machine is among the jobs of the view and no longer waits
+        let seen = d.all_jobs.iter().find(|j| j.id == b.id).unwrap();
+        assert_ne!(seen.state, "queued");
+        assert_eq!(d.fleet().len(), d.machines.len());
+        // the events of the server keep the jobs of every machine
+        d.apply_event(ServerEvent::JobRemoved(b.id.clone()));
+        assert!(d.all_jobs.iter().all(|j| j.id != b.id));
+        d.clear();
+        assert!(d.all_jobs.is_empty() && d.fleet().is_empty());
     }
 
     #[test]

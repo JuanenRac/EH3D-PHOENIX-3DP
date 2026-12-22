@@ -422,10 +422,17 @@ pub enum Msg {
     DeviceLivePolling,
     SeqCheckTitle,
     SeqCheckNeedParts,
+    FleetTitle,
+    FleetSummary,
+    FleetBusy,
+    FleetIdle,
+    FleetOffline,
+    FleetLatched,
+    FleetPrinting,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 343] = [
+    pub const ALL: [Msg; 350] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -769,6 +776,13 @@ impl Msg {
         Msg::DeviceLivePolling,
         Msg::SeqCheckTitle,
         Msg::SeqCheckNeedParts,
+        Msg::FleetTitle,
+        Msg::FleetSummary,
+        Msg::FleetBusy,
+        Msg::FleetIdle,
+        Msg::FleetOffline,
+        Msg::FleetLatched,
+        Msg::FleetPrinting,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -886,6 +900,13 @@ impl Msg {
             Msg::Refresh => ["Refresh", "Actualizar", "Aktualisieren", "Actualiser", "Aggiorna", "更新", "刷新", "Atualizar"],
             Msg::NoServerSet => ["No server is set: the queue and the machines are not available", "No hay servidor configurado: la cola y las máquinas no están disponibles", "Kein Server eingestellt: Warteschlange und Maschinen sind nicht verfügbar", "Aucun serveur configuré : la file et les machines ne sont pas disponibles", "Nessun server impostato: coda e macchine non sono disponibili", "サーバー未設定：キューとマシンは利用できません", "未设置服务器：队列和设备不可用", "Sem servidor definido: a fila e as máquinas não estão disponíveis"],
             Msg::MachinesTitle => ["Machines on the server", "Máquinas del servidor", "Maschinen am Server", "Machines du serveur", "Macchine sul server", "サーバー上のマシン", "服务器上的设备", "Máquinas no servidor"],
+            Msg::FleetTitle => ["All printers", "Todas las impresoras", "Alle Drucker", "Toutes les imprimantes", "Tutte le stampanti", "すべてのプリンター", "所有打印机", "Todas as impressoras"],
+            Msg::FleetSummary => ["{} printers: {} printing, {} idle, {} offline, {} stopped", "{} impresoras: {} imprimiendo, {} libres, {} sin conexión, {} detenidas", "{} Drucker: {} drucken, {} frei, {} nicht erreichbar, {} gestoppt", "{} imprimantes : {} impriment, {} libres, {} hors ligne, {} arrêtées", "{} stampanti: {} stampano, {} libere, {} non raggiungibili, {} ferme", "{}台: 印刷中{}、待機{}、オフライン{}、停止{}", "共 {} 台：{} 台打印中，{} 台空闲，{} 台离线，{} 台已停止", "{} impressoras: {} a imprimir, {} livres, {} sem ligação, {} paradas"],
+            Msg::FleetBusy => ["Busy", "Ocupada", "Beschäftigt", "Occupée", "Occupata", "使用中", "忙碌", "Ocupada"],
+            Msg::FleetIdle => ["Idle", "Libre", "Bereit", "Disponible", "Libera", "待機中", "空闲", "Livre"],
+            Msg::FleetOffline => ["Offline", "Sin conexión", "Nicht erreichbar", "Hors ligne", "Non raggiungibile", "オフライン", "离线", "Sem ligação"],
+            Msg::FleetLatched => ["Stopped (latched)", "Detenida (bloqueada)", "Gestoppt (gesperrt)", "Arrêtée (verrouillée)", "Ferma (bloccata)", "停止中（ロック）", "已停止（锁定）", "Parada (bloqueada)"],
+            Msg::FleetPrinting => ["Printing {}%", "Imprimiendo {}%", "Druckt {}%", "Impression {}%", "In stampa {}%", "印刷中 {}%", "打印中 {}%", "A imprimir {}%"],
             Msg::ProjectObjects => ["Objects: {}", "Objetos: {}", "Objekte: {}", "Objets : {}", "Oggetti: {}", "オブジェクト: {}", "对象: {}", "Objetos: {}"],
             Msg::ProjectPlates => ["Plates: {}", "Placas: {}", "Platten: {}", "Plateaux : {}", "Piatti: {}", "プレート: {}", "构建板: {}", "Placas: {}"],
             Msg::ProjectMadeBy => ["Made by: {}", "Creado con: {}", "Erstellt mit: {}", "Créé avec : {}", "Creato con: {}", "作成元: {}", "创建自: {}", "Criado com: {}"],
@@ -1346,7 +1367,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 343);
+        assert_eq!(Msg::ALL.len(), 350);
     }
 
     #[test]

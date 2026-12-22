@@ -20,6 +20,7 @@ pub mod device;
 pub mod device_live;
 pub mod eh3dcli;
 pub mod eh3dfile;
+pub mod fleet_view;
 pub mod glyphs;
 pub mod held;
 pub mod hms_plain;

@@ -17,6 +17,7 @@ use crate::config::AppConfig;
 use crate::demo;
 use crate::device::{self, DevicePanel, Done};
 use crate::device_live::{DeviceLive, EventsSource, LiveKind};
+use crate::fleet_view::{self, FleetStatus};
 use crate::held::{self, Recipe};
 use crate::i18n::{fill, state_text, Lang, Msg};
 use crate::keys::{Action, Chord, Scheme, SchemeId};
@@ -2733,16 +2734,38 @@ impl App {
             ui.label(egui::RichText::new(text).color(col(self.look.good)));
         }
         ui.label(egui::RichText::new(Msg::MachinesTitle.tr(lang)).strong());
-        let machines: Vec<(String, String)> = self
-            .device
-            .machines
-            .iter()
-            .map(|m| (m.id.clone(), m.name.clone()))
-            .collect();
-        for (id, name) in &machines {
-            let on = self.device.selected.as_deref() == Some(id.as_str());
-            if ui.selectable_label(on, name).clicked() && self.device.select(id) {
-                self.refresh_device();
+        // the single view of all the printers: what each one is doing at a glance, and a click chooses it
+        let fleet = self.device.fleet();
+        ui.label(
+            egui::RichText::new(fleet_view::summary(&fleet, lang))
+                .small()
+                .color(col(self.look.dim)),
+        )
+        .on_hover_text(Msg::FleetTitle.tr(lang));
+        for row in &fleet {
+            let on = self.device.selected.as_deref() == Some(row.id.as_str());
+            let tone = match row.status {
+                FleetStatus::Offline => self.look.dim,
+                FleetStatus::Latched => self.look.danger,
+                FleetStatus::Idle => self.look.good,
+                FleetStatus::Busy | FleetStatus::Printing(_) => self.look.accent,
+            };
+            ui.horizontal(|ui| {
+                if ui.selectable_label(on, &row.name).clicked() && self.device.select(&row.id) {
+                    self.refresh_device();
+                }
+                ui.label(
+                    egui::RichText::new(fleet_view::status_text(row.status, lang))
+                        .small()
+                        .color(col(tone)),
+                );
+            });
+            if let (Some(f), Some(job)) = (fleet_view::fraction(row.status), &row.job) {
+                ui.add(
+                    egui::ProgressBar::new(f)
+                        .desired_width(device::bar_width(ui.available_width()))
+                        .text(job.as_str()),
+                );
             }
         }
         if let Some(m) = self.device.machine() {
