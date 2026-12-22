@@ -6,6 +6,8 @@
     "build.bat",
     "build.rs",
     "build.sh",
+    "build-test.bat",
+    "build-test.sh",
     "run.bat",
     "run.sh",
     "test.bat",
