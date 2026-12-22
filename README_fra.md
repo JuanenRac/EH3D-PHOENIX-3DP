@@ -325,6 +325,7 @@ EH3D-PHOENIX-3DP/
 │   ├── REQUIREMENTS.md                          le registre des exigences : état, preuve et test de chacune
 │   ├── SCOPE.md                                 à quoi il sert, ce qu'il ne fera pas et ce qu'il ne décide jamais
 │   ├── STATUS.md                                ce qui existe, ce qui manque et ce qui reste ouvert
+│   ├── THREAT_MODEL.md                          le modèle de menaces : ce qui est protégé, ce dont on se méfie
 │   ├── ARCHITECTURE.md                          le programme crate par crate
 │   ├── ROADMAP.md                               les neuf étapes de la base à un programme complet
 │   ├── NOT_YET.md                               ce qui n'est pas encore fait et ce dont chaque partie a besoin
@@ -383,6 +384,7 @@ Le README et les textes existent en anglais, espagnol, français, italien, allem
 * [Périmètre](docs/SCOPE.md): à quoi sert le programme, ce qu'il ne fera pas et ce qu'il ne décide jamais.
 * [Exigences](docs/REQUIREMENTS.md): le registre des capacités, l'état de chacune et le test qui la montre.
 * [État](docs/STATUS.md): ce qui existe, ce qui manque et ce qui reste ouvert.
+* [Modèle de menaces](docs/THREAT_MODEL.md) : ce que le programme protège, ce dont il se méfie et ce qui reste ouvert.
 * [Pas encore](docs/NOT_YET.md): de bonnes idées laissées de côté dans cette version.
 * [Règles pour modifier le dépôt](AGENTS.md): les règles pour qui modifie le dépôt.
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): Architecture du programme, crate par crate
