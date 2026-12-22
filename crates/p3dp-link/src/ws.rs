@@ -106,6 +106,31 @@ pub fn accept_of(key: &str) -> String {
     ))
 }
 
+/// What the live drivers need of a WebSocket: send a text, read the next text and say goodbye. The small client below (`ws://`) and the secure one of `p3dp-tls` (`wss://`, with a
+/// pinned certificate) both are one, so the drivers do not know which of them they follow.
+pub trait TextSocket {
+    /// Sends one text message.
+    fn send_text(&mut self, text: &str) -> Result<(), LinkError>;
+    /// The next text message, or `None` when the server closes.
+    fn read_text(&mut self) -> Result<Option<String>, LinkError>;
+    /// Says goodbye; nothing is sent or read after it.
+    fn close(&mut self) -> Result<(), LinkError>;
+}
+
+impl<S: Read + Write> TextSocket for WebSocket<S> {
+    fn send_text(&mut self, text: &str) -> Result<(), LinkError> {
+        WebSocket::send_text(self, text)
+    }
+
+    fn read_text(&mut self) -> Result<Option<String>, LinkError> {
+        WebSocket::read_text(self)
+    }
+
+    fn close(&mut self) -> Result<(), LinkError> {
+        WebSocket::close(self)
+    }
+}
+
 /// An open WebSocket.
 #[derive(Debug)]
 pub struct WebSocket<S> {

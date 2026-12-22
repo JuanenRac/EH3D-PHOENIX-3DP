@@ -46,6 +46,7 @@ pub mod shot;
 pub mod slice_job;
 pub mod studio;
 pub mod view;
+pub mod wss_link;
 
 // what the window shows and asks about an `.eh3d` project, and its words, are shared by the programs (crate `eh3d-project` of EH3D-COMMON)
 pub use eh3d_project::suitetext;

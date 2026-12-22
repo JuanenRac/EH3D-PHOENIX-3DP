@@ -10,9 +10,8 @@
 use crate::error::LinkError;
 use crate::moonraker::state_from_status;
 use crate::types::PrinterState;
-use crate::ws::{moonraker_status, moonraker_subscribe, WebSocket};
+use crate::ws::{moonraker_status, moonraker_subscribe, TextSocket};
 use p3dp_core::json::{self, Value};
-use std::io::{Read, Write};
 
 /// The number of the request of the subscription.
 pub const SUBSCRIBE_ID: u32 = 1;
@@ -102,8 +101,8 @@ pub fn subscribed_status(message: &str, id: u32) -> Option<Value> {
 }
 
 /// Subscribes and follows Moonraker until `max_updates` states were read or the server closes. The first state is the one of the answer to the subscription.
-pub fn follow_moonraker<S: Read + Write>(
-    ws: &mut WebSocket<S>,
+pub fn follow_moonraker<W: TextSocket + ?Sized>(
+    ws: &mut W,
     max_updates: usize,
 ) -> Result<Vec<PrinterState>, LinkError> {
     ws.send_text(&moonraker_subscribe(SUBSCRIBE_ID))?;
@@ -133,6 +132,7 @@ mod tests {
     use crate::sim::{SimCore, SimState};
     use crate::sim_ws::{SimWsServer, WsKind};
     use crate::types::JobState;
+    use crate::ws::WebSocket;
     use p3dp_core::machine::Zone;
 
     fn j(text: &str) -> Value {

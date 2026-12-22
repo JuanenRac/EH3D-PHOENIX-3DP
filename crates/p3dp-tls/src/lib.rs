@@ -12,6 +12,8 @@
 //! It has been tried only against a simulated printer on a socket of the same computer, never against a real printer.
 #![forbid(unsafe_code)]
 
+pub mod wss;
+
 use p3dp_link::tls::{TlsChannel, TlsConnector};
 use p3dp_link::LinkError;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};

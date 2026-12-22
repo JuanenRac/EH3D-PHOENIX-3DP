@@ -68,6 +68,10 @@ fn the_settings_example_is_valid_and_says_what_the_defaults_are() {
         c.calibration, d.calibration,
         "the example says what the defaults of the calibrations are"
     );
+    assert_eq!(
+        c.wss, d.wss,
+        "the example says what the defaults of the secure WebSocket are"
+    );
     assert_eq!(c.toolset_max_offset_mm, d.toolset_max_offset_mm);
     assert_eq!(c.collision_settings, d.collision_settings);
     let r = run(

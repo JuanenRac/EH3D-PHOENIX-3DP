@@ -114,6 +114,8 @@ rcgen = "=0.13.2"
 # the test of the pictures of the camera makes a small JPEG (MIT/Apache-2.0 and IJG)
 jpeg-encoder = "0.6"
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+# the server of the tests of the secure WebSocket speaks the WebSocket with the same library as the client (MIT OR Apache-2.0)
+tungstenite = { version = "=0.24.0", default-features = false, features = ["handshake"] }
 
 # the icon and the version information of the Windows executable (build.rs; nothing on other systems)
 [target.'cfg(windows)'.build-dependencies]

@@ -7,15 +7,14 @@
 //! with `h`, sends its messages as `a["<json>"]` and closes with `c[code,"reason"]`; the client sends its messages as a JSON array of strings. OctoPrint asks a session that is not a
 //! guest to say who it is with `{"auth":"user:session"}`, and then pushes `connected`, `history` and, every moment, `current` with the state, the temperatures and the progress.
 //!
-//! Only the raw WebSocket transport of SockJS is read, over a [`WebSocket`]. It has only been run against a server in memory (`sim_ws`), never against a printer.
+//! Only the raw WebSocket transport of SockJS is read, over a [`TextSocket`] (the small client of `ws`, or the secure one of `p3dp-tls`). It has only been run against a server in memory (`sim_ws`), never against a printer.
 
 use crate::error::LinkError;
 use crate::state_map::{self, OctoFlags};
 use crate::types::{Family, JobInfo, PrinterState, Temperature};
-use crate::ws::WebSocket;
+use crate::ws::TextSocket;
 use p3dp_core::json::{self, Value};
 use p3dp_core::machine::Zone;
-use std::io::{Read, Write};
 
 /// What a text frame of the server is.
 #[derive(Debug, Clone, PartialEq)]
@@ -173,8 +172,8 @@ pub fn state_from_current(current: &Value, before: Option<&PrinterState>) -> Opt
 }
 
 /// Opens the session, says who it is and follows the pushes of OctoPrint until `max_updates` states were read or the server closes. A guest session (no user) sends no auth.
-pub fn follow<S: Read + Write>(
-    ws: &mut WebSocket<S>,
+pub fn follow<W: TextSocket + ?Sized>(
+    ws: &mut W,
     login: Option<(&str, &str)>,
     max_updates: usize,
 ) -> Result<Vec<PrinterState>, LinkError> {
@@ -221,6 +220,7 @@ pub fn follow<S: Read + Write>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ws::WebSocket;
 
     #[test]
     fn the_five_frames_are_told_and_the_rest_refused() {

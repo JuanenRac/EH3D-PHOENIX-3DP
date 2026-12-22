@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The TLS connector of the direct link to a printer in LAN mode: rustls over a socket of the standard library, behind the traits of p3dp-link, where the certificate is judged by its pinned fingerprint"
+description = "The TLS connector of the direct link to a printer in LAN mode and the secure WebSocket of Moonraker and OctoPrint: rustls over a socket of the standard library, behind the traits of p3dp-link, where the certificate is judged by its pinned fingerprint"
 
 [lib]
 name = "p3dp_tls"
@@ -15,6 +15,8 @@ path = "src/lib.rs"
 p3dp-link = { path = "../p3dp-link" }
 # TLS to the printer: the same fixed version and backend as the client of the server of the suite and EH3D-SERVER (Apache-2.0/MIT/ISC), no system library
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+# the WebSocket over that TLS (wss) of Moonraker and OctoPrint: the library does the handshake and the frames over the pinned channel; it brings no TLS of its own here (MIT OR Apache-2.0)
+tungstenite = { version = "=0.24.0", default-features = false, features = ["handshake"] }
 
 [dev-dependencies]
 p3dp-core = { path = "../p3dp-core" }

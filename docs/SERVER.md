@@ -95,6 +95,20 @@ The switch is read from the light list of values that any login may read (`GET /
 | `bambu_max_upload_mb` | 100 | the largest file that is uploaded, in megabytes (1 to 2048); a larger file is refused, never cut |
 | `bambu_camera_port` | 6000 | the port of the camera |
 
+## The settings of the secure WebSocket (Moonraker and OctoPrint)
+
+The live state of a Moonraker or OctoPrint printer can also be followed over `wss://` (`p3dp-tls`, the `tungstenite` library over the same pinned TLS channel as the direct link to a Bambu Lab printer). The certificate of such a printer is its own, so it is known only by its fingerprint: the SHA-256 written in `wss_fingerprint` is compared with the certificate that is shown before the handshake of the WebSocket and the API key are sent, and another certificate gets nothing. With no fingerprint nothing is connected, and no setting takes any certificate. The API key is not a setting. The plain `ws://` link is unchanged.
+
+| Key | Default | What it is |
+|---|---|---|
+| `wss_link` | off | whether the program may open the secure WebSocket at all |
+| `wss_family` | moonraker | `moonraker` or `octoprint` |
+| `wss_host` | empty | the name or address of the printer or of its proxy |
+| `wss_port` | 443 | the port (1 to 65535) |
+| `wss_path` | empty | empty: `/websocket` (Moonraker) or `/sockjs/websocket` (OctoPrint); or a path that starts with `/` |
+| `wss_fingerprint` | empty | the SHA-256 of the certificate; required |
+| `wss_timeout_s` | 10 | how long to wait for the connection and for the next message (2 to 60) |
+
 ### Upload, start of a project and camera of the direct link
 
 * **Upload** (`phoenix-3dp bambu-direct upload FILE --yes`): a `.3mf` or a `.gcode` with a plain name goes by FTP over TLS (implicit, port 990) to the storage of the printer. It needs `bambu_allow_upload = on` (off by default) and `--yes` each time, is refused while a job is under way or the state is unknown, is refused when it is over `bambu_max_upload_mb` (before the file is read) or when a `.3mf` is not a zip, and stops after `bambu_upload_timeout_s`. Both connections (the control one and the one of the data) are opened only to the pinned certificate, and the address in the answer to PASV must be the one of the printer; a certificate that is only remembered at a first use is never taken for an upload. A file that was cut by an error stays cut on the printer, and a file with the same name is written over. Failures carry a code: `bambu-upload-bad-code`, `-timeout`, `-no-connection`, `-refused` (with the code of the FTP), `-bad-reply`, `-wrong-certificate`, `-invalid`.

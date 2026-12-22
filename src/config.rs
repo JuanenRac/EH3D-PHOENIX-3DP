@@ -10,6 +10,7 @@ use crate::bambu_direct::{DirectConfig, KEY_PREFIX as BAMBU_KEY_PREFIX};
 use crate::i18n::Lang;
 use crate::keys::{Action, Scheme, SchemeId};
 use crate::look::Theme;
+use crate::wss_link::{WssConfig, KEY_PREFIX as WSS_KEY_PREFIX};
 use eh3d_attachpanel::PanelLimits;
 use p3dp_core::kv;
 use p3dp_core::Limits;
@@ -25,6 +26,8 @@ pub struct AppConfig {
     pub server: Settings,
     /// The direct link to a Bambu Lab printer (the keys `bambu_*`). Off by default.
     pub bambu: DirectConfig,
+    /// The secure WebSocket to a Moonraker or OctoPrint printer, pinned by the fingerprint of its certificate (the keys `wss_*`). Off by default.
+    pub wss: WssConfig,
     /// The settings of the guided calibrations (the keys `calibration_*`): conservative figures for a 0.4 mm nozzle and PLA.
     pub calibration: CalibrationSettings,
     /// The largest offset of a head of a toolchanger that is accepted, in millimetres (the offsets themselves are the owner's).
@@ -195,6 +198,7 @@ impl Default for AppConfig {
             limits: Limits::default(),
             server: Settings::default(),
             bambu: DirectConfig::default(),
+            wss: WssConfig::default(),
             calibration: CalibrationSettings::default(),
             toolset_max_offset_mm: DEFAULT_MAX_OFFSET_MM,
             collision_settings: String::new(),
@@ -248,6 +252,9 @@ impl AppConfig {
                 continue;
             }
             if e.key.starts_with(BAMBU_KEY_PREFIX) && c.bambu.set(&e.key, &e.value).map_err(at)? {
+                continue;
+            }
+            if e.key.starts_with(WSS_KEY_PREFIX) && c.wss.set(&e.key, &e.value).map_err(at)? {
                 continue;
             }
             if e.key.starts_with(CALIBRATION_KEY_PREFIX)
@@ -498,6 +505,7 @@ impl AppConfig {
             self.peek_wall_alpha,
         ));
         s.push_str(&self.bambu.to_text());
+        s.push_str(&self.wss.to_text());
         s.push_str(&self.calibration.to_text());
         s.push_str(&format!(
             "toolset_max_offset_mm = {}\ncollision_settings = {}\n",
