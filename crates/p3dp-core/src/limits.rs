@@ -23,6 +23,8 @@ pub struct Limits {
     pub max_zip_entries: usize,
     /// The most bytes that one entry of a ZIP package may inflate to.
     pub max_inflated_bytes: u64,
+    /// The most bytes that all the entries of a ZIP package may inflate to together.
+    pub max_total_inflated_bytes: u64,
     /// The largest ratio between the inflated and the packed size of an entry (a bomb is far above it).
     pub max_inflate_ratio: u64,
     /// The longest one reading may take, in milliseconds: past it the reading stops with an error instead of holding the program.
@@ -38,6 +40,7 @@ impl Default for Limits {
             max_extent_mm: 2_000.0,
             max_zip_entries: 4_096,
             max_inflated_bytes: 512 << 20,
+            max_total_inflated_bytes: 1 << 30,
             max_inflate_ratio: 1_000,
             max_read_ms: 10_000,
         }
@@ -75,13 +78,14 @@ impl Clock {
 
 impl Limits {
     /// The keys of the settings file, in the order they are written.
-    pub const KEYS: [&'static str; 8] = [
+    pub const KEYS: [&'static str; 9] = [
         "limit_max_file_mib",
         "limit_max_triangles",
         "limit_max_vertices",
         "limit_max_extent_mm",
         "limit_max_zip_entries",
         "limit_max_inflated_mib",
+        "limit_max_total_inflated_mib",
         "limit_max_inflate_ratio",
         "limit_max_read_ms",
     ];
@@ -105,6 +109,9 @@ impl Limits {
             "limit_max_inflated_mib" => {
                 self.max_inflated_bytes = (kv::int_in(key, value, 1, 8192)? as u64) << 20
             }
+            "limit_max_total_inflated_mib" => {
+                self.max_total_inflated_bytes = (kv::int_in(key, value, 1, 16_384)? as u64) << 20
+            }
             "limit_max_inflate_ratio" => {
                 self.max_inflate_ratio = kv::int_in(key, value, 2, 100_000)? as u64
             }
@@ -127,13 +134,14 @@ impl Limits {
     /// The settings as text, in the same form `from_text` reads.
     pub fn to_text(&self) -> String {
         format!(
-            "limit_max_file_mib = {}\nlimit_max_triangles = {}\nlimit_max_vertices = {}\nlimit_max_extent_mm = {}\nlimit_max_zip_entries = {}\nlimit_max_inflated_mib = {}\nlimit_max_inflate_ratio = {}\nlimit_max_read_ms = {}\n",
+            "limit_max_file_mib = {}\nlimit_max_triangles = {}\nlimit_max_vertices = {}\nlimit_max_extent_mm = {}\nlimit_max_zip_entries = {}\nlimit_max_inflated_mib = {}\nlimit_max_total_inflated_mib = {}\nlimit_max_inflate_ratio = {}\nlimit_max_read_ms = {}\n",
             self.max_file_bytes >> 20,
             self.max_triangles,
             self.max_vertices,
             self.max_extent_mm,
             self.max_zip_entries,
             self.max_inflated_bytes >> 20,
+            self.max_total_inflated_bytes >> 20,
             self.max_inflate_ratio,
             self.max_read_ms
         )

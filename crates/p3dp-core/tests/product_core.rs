@@ -270,6 +270,7 @@ fn limits_every_key_has_an_exact_maximum_and_one_more_is_refused() {
         ("limit_max_extent_mm", "100000", "100000.5"),
         ("limit_max_zip_entries", "100000", "100001"),
         ("limit_max_inflated_mib", "8192", "8193"),
+        ("limit_max_total_inflated_mib", "16384", "16385"),
         ("limit_max_inflate_ratio", "100000", "100001"),
         ("limit_max_read_ms", "600000", "600001"),
     ];
@@ -291,6 +292,7 @@ fn limits_every_key_has_an_exact_minimum_and_one_less_is_refused() {
         ("limit_max_extent_mm", "1", "0.5"),
         ("limit_max_zip_entries", "1", "0"),
         ("limit_max_inflated_mib", "1", "0"),
+        ("limit_max_total_inflated_mib", "1", "0"),
         ("limit_max_inflate_ratio", "2", "1"),
         ("limit_max_read_ms", "100", "99"),
     ];

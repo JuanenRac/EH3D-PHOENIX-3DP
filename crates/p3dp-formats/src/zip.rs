@@ -52,6 +52,11 @@ fn bad(reason: &str) -> FormatError {
     FormatError::malformed("zip", reason)
 }
 
+/// The name of an entry as it is looked up: the case and a leading slash do not tell two entries apart.
+fn key_of(name: &str) -> String {
+    name.trim_start_matches('/').to_ascii_lowercase()
+}
+
 impl<'a> Archive<'a> {
     /// Opens a package: finds the directory and checks every entry against the limits (their number, their inflated size, their ratio). Encryption and ZIP64 are refused.
     pub fn open(data: &'a [u8], limits: &Limits) -> Result<Archive<'a>, FormatError> {
@@ -91,6 +96,8 @@ impl<'a> Archive<'a> {
             return Err(bad("the directory is outside the file"));
         }
         let mut entries = Vec::with_capacity(count);
+        let mut names = std::collections::HashSet::with_capacity(count);
+        let mut total = 0u64;
         let mut p = cd_off;
         for _ in 0..count {
             if u32_at(data, p) != Some(CENTRAL) {
@@ -132,6 +139,17 @@ impl<'a> Archive<'a> {
                     "the entry {name} inflates {size} from {packed} bytes: too much to be a model"
                 )));
             }
+            // two entries of one name are read differently by different readers: what was checked would not be what is used
+            if !names.insert(key_of(&name)) {
+                return Err(bad(&format!("the name {name} is used twice")));
+            }
+            total = total.saturating_add(size);
+            if total > limits.max_total_inflated_bytes {
+                return Err(bad(&format!(
+                    "the entries inflate to more than {} bytes together",
+                    limits.max_total_inflated_bytes
+                )));
+            }
             entries.push(Entry {
                 name,
                 method,
@@ -151,10 +169,8 @@ impl<'a> Archive<'a> {
 
     /// The entry with a name (the comparison ignores the case, and a leading slash).
     pub fn find(&self, name: &str) -> Option<&Entry> {
-        let want = name.trim_start_matches('/').to_ascii_lowercase();
-        self.entries
-            .iter()
-            .find(|e| e.name.trim_start_matches('/').to_ascii_lowercase() == want)
+        let want = key_of(name);
+        self.entries.iter().find(|e| key_of(&e.name) == want)
     }
 
     /// Reads one entry: inflates it, checks its size and its CRC.
@@ -247,7 +263,7 @@ impl Writer {
                 format!("the name {name:?} is not a safe entry name"),
             ));
         }
-        if self.names.iter().any(|n| n == name) {
+        if self.names.iter().any(|n| key_of(n) == key_of(name)) {
             return Err(FormatError::malformed(
                 "zip",
                 format!("the name {name} is used twice"),
@@ -403,6 +419,31 @@ mod tests {
         };
         // the sample is small enough to stay under the allowance of 64 KiB, so the ratio is not what stops it
         assert!(Archive::open(z, &ratio).is_ok());
+    }
+
+    #[test]
+    fn a_name_used_twice_and_a_total_over_the_limit_are_refused() {
+        // two entries, then the second name is made equal to the first one but for its case
+        let mut w = Writer::new();
+        w.add("a.txt", b"one").unwrap();
+        w.add("b.txt", b"two").unwrap();
+        assert!(w.add("A.TXT", b"x").is_err());
+        let mut z = w.finish();
+        for i in 0..z.len() - 5 {
+            if &z[i..i + 5] == b"b.txt" {
+                z[i] = b'A';
+            }
+        }
+        let e = Archive::open(&z, &Limits::default()).unwrap_err();
+        assert!(e.to_string().contains("used twice"), "{e}");
+        // each entry is under the limit of one, the two together are over the total
+        let total = Limits {
+            max_total_inflated_bytes: 6,
+            ..Limits::default()
+        };
+        let z = sample();
+        assert!(Archive::open(&z, &total).is_err());
+        assert!(Archive::open(&z, &Limits::default()).is_ok());
     }
 
     #[test]

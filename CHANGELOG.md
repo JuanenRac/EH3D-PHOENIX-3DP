@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A package (3MF and the other ZIP files) with a name used twice or too much inside is refused (new setting `limit_max_total_inflated_mib`; tested with made-up packages):** two entries of one name (case and leading slash apart) let two readers see different files, and only each entry had a limit, so thousands of entries could inflate far past it together. The total is 1024 MiB by default (1 to 16384).
+
 ### Added
 
 - **A threat model** (`docs/THREAT_MODEL.md`, linked from the README files in the eight languages and listed in the Repository Structure): what the program protects (the limits of temperature of the model, the secrets, the identity of what it talks to), what it does not trust, the entry points (models and packages with their limits, the slicer, the G-code written and checked, the drivers and their plain transport, the pinned direct link to a Bambu Lab printer, the link to the server and the queue, the output files), the controls that stand and what stays open, among it that no real printer has been tried, that the plain HTTP transport has no TLS and that the temporary file of the command line has a predictable name.
