@@ -137,7 +137,7 @@ fn clean(s: &str) -> String {
 }
 
 /// The text of an entry, refused before it is inflated when it is too large.
-fn text_of(archive: &Archive, name: &str) -> Result<Option<String>, FormatError> {
+pub(crate) fn text_of(archive: &Archive, name: &str) -> Result<Option<String>, FormatError> {
     let Some(entry) = archive.find(name) else {
         return Ok(None);
     };

@@ -12,6 +12,14 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- **3MF objects made of other objects (components) are read**, each placed with its own transform and that of its item, with at most 16 levels and 100000 instances; an object that contains itself is refused. It was refused before. Tested with made-up packages.
+
+- **The production extension of 3MF is read:** objects kept in other model files of the package, as the projects of several slicers are written, are read with the vertices and triangles of all the files under the same limits; files with other units or missing from the package are refused. Tested with made-up packages, not with files of other programs.
+
+- **Items of a 3MF marked as not to be printed are left out** (`printable="0"`), and a package where nothing is left to print is refused.
+
+- **The regions of a project of another slicer are not printed:** modifiers, support blockers and enforcers (parts of an object or runs of triangles of its mesh) are left out instead of being printed as solid shapes, and a project with a negative part is refused, because this program cannot cut it out.
+
 - **A threat model** (`docs/THREAT_MODEL.md`, linked from the README files in the eight languages and listed in the Repository Structure): what the program protects (the limits of temperature of the model, the secrets, the identity of what it talks to), what it does not trust, the entry points (models and packages with their limits, the slicer, the G-code written and checked, the drivers and their plain transport, the pinned direct link to a Bambu Lab printer, the link to the server and the queue, the output files), the controls that stand and what stays open, among it that no real printer has been tried, that the plain HTTP transport has no TLS and that the temporary file of the command line has a predictable name.
 
 - **One view of all the printers in the Device tab** (`fleet_view`, `DevicePanel::fleet`): under the list of machines of the server there is now a line that counts them (printing, idle, offline, stopped) and, for each machine, whether it is reachable, stopped by a latch, free, busy or printing, with the progress bar and the name of its job; a click chooses the machine as before. The progress of every machine is read from the jobs of all the machines (`DevicePanel::all_jobs`), which the stream of events of the server keeps up to date; a failure of that reading leaves the view without progress and is not an error of the tab. 7 new texts in the 8 languages and 5 new tests. Tried only against the server in memory.
@@ -33,6 +41,10 @@ All notable changes to this project are documented here.
 - **The shared checkers carry the e-mail of the author in their header** (`tools/status_lights.py` and `tools/universal_readme_check.py`), as the other tools do; the body of both is unchanged.
 
 - The README now starts with the name and e-mail of the author.
+
+### Fixed
+
+- **A mirrored object of a 3MF keeps its faces outwards:** a transform that mirrors turned the surface inside out and the slicer refused the model.
 
 ## [0.1.9] - Reading the files of a Bambu printer, the settings of each layer of a ctb v3, slicing painted models by layer and check-sequence reading its settings file
 

@@ -230,13 +230,11 @@ fn documents() -> Vec<Vec<u8>> {
         whole.replace("inch", "furlong"),
         // what it says is wrong early and its form is wrong later: the form is told
         whole.replace("inch", "furlong") + "<a k=1>",
-        whole.replace("<build>", "<build><components/>"),
         whole.replace("x=\"1\"", "x=\"one\""),
         whole.replace("x=\"1\"", "x=\"inf\""),
         whole.replace("v3=\"2\"", "v3=\"9\""),
         whole.replace("v3=\"2\"", ""),
         whole.replace("objectid=\"a&amp;1\"", "objectid=\"7\""),
-        whole.replace("objectid=\"a&amp;1\"", "objectid=\"a&amp;1\" p:path=\"/o\""),
         "<model><vertex x=\"0\" y=\"0\" z=\"0\"/></model>".to_string(),
         "<model><resources><object id=\"1\"/></resources></model>".to_string(),
         "<metadata name=\"Title\">no end".to_string(),

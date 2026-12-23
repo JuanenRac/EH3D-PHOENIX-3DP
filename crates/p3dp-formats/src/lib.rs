@@ -20,6 +20,7 @@ pub mod gcode_meta;
 pub mod inflate;
 pub mod md5;
 pub mod obj;
+mod parts;
 pub mod picture;
 pub mod png_write;
 pub mod project3mf;
