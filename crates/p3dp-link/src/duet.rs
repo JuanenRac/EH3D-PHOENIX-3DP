@@ -16,6 +16,7 @@ use crate::types::{Caps, Command, Family, JobInfo, PrinterState, Temperature};
 use p3dp_core::json::{self, Value};
 use p3dp_core::machine::Zone;
 use p3dp_core::{Secret, TempLimits};
+use p3dp_formats::crc32::crc32;
 
 /// What the driver can do over the `rr_` interface.
 pub const CAPS: u32 = Caps::PAUSE
@@ -296,7 +297,11 @@ impl<T: HttpTransport> PrinterDriver for DuetDriver<T> {
 
     fn upload(&mut self, name: &str, data: &[u8], start: bool) -> Result<(), LinkError> {
         let path = self.file_in_directory(name)?;
-        let url = format!("/rr_upload?name={}", percent_encode(&path));
+        let url = format!(
+            "/rr_upload?name={}&crc32={:08x}",
+            percent_encode(&path),
+            crc32(data)
+        );
         let r = self.call(Method::Post, &url, data.to_vec())?;
         let v = json::parse(&r.text()).map_err(|e| LinkError::BadReply(e.to_string()))?;
         if v.get("err").and_then(Value::as_f64) != Some(0.0) {
@@ -309,6 +314,16 @@ impl<T: HttpTransport> PrinterDriver for DuetDriver<T> {
             self.gcode(&format!("M32 \"{path}\""))?;
         }
         Ok(())
+    }
+
+    /// A board has few sessions: the one that was opened is given back with `rr_disconnect`.
+    fn close(&mut self) {
+        if self.connected {
+            let _ = self
+                .transport
+                .send(&HttpRequest::new(Method::Get, "/rr_disconnect"));
+            self.connected = false;
+        }
     }
 
     fn list_files(&mut self) -> Result<Vec<String>, LinkError> {

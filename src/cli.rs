@@ -112,6 +112,11 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set \"key=value;key=value\"] [--gap MM] [--find-gap]
   phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
   phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
+  phoenix-3dp my-printers list|status --config FILE [--lang CODE]
+  phoenix-3dp my-printers set-key|forget-key PRINTER --config FILE [--lang CODE]
+  phoenix-3dp my-printers pause|resume|cancel|stop PRINTER --config FILE [--yes]
+  phoenix-3dp my-printers start PRINTER FILE --config FILE [--yes]
+  phoenix-3dp my-printers upload PRINTER FILE.gcode [--start] --config FILE [--yes]
   phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--paint FILE [--plate N]] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
   phoenix-3dp project list FILE.eh3d [--json]
   phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--name NAME] [--id ID]
@@ -145,6 +150,7 @@ branch 3dp only; their exit code is 1 when there is something to read and 2 when
 level of a first layer, the acceleration or the speed of the part fan), for the dialect, the temperature limits and the volume of the printer; without --out it only lists the steps. The figures it starts from are the `calibration_*` keys of the settings file, careful ones for a 0.4 mm nozzle and PLA; a step past a limit of the printer is refused, never cut down, and nothing has been printed on a real printer. It also says what to look at in the piece; --pick STEP, with the same
 --start, --end and --steps as the piece that was printed, gives the setting of the step you chose, and --save writes it into a settings file for `slice`, keeping its other lines.
 `link-state` reads a printer in memory with the driver of Moonraker, OctoPrint, PrusaLink or Duet, by asking and, with --live, pushed over the WebSocket of Moonraker or the SockJS socket of OctoPrint; `server-events` follows the stream of events of the
+`my-printers` reads your own Moonraker, OctoPrint, PrusaLink and Duet printers over the local network and shows them in one list; the settings file names each one (`myprinter_1_name`, `myprinter_1_family`, `myprinter_1_address`, and `myprinter_1_profile` to send orders). It is off until `myprinters_network = on`. Orders (pause, resume, cancel, stop, start, upload) are off until `myprinters_orders = on` and each one needs `--yes`. A key or a password is never written in a file: `set-key` keeps it in the keychain of the system, or `EH3D_PRINTER_KEY_1` gives it. Plain HTTP only. Tried only against servers made for tests, never against a real printer.
 EH3D server over a WebSocket and keeps the queue of the Device tab from it; both read only what is in memory, nothing is asked of a network or a printer.
 `export-project` writes a model with the settings of its job (printer, filament, process) as a 3MF project of another slicer, the settings in the file that program keeps them in; it has not been opened there.
 `export-profile` writes a printer of the catalog as the settings file of another slicer (the shape and the height of the bed, the nozzle and the flavour of the G-code); --kind filament writes a filament of the catalog and --kind process the slicing settings of a file over the defaults. None has been opened in that program.
@@ -302,6 +308,7 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
             crate::bambu_directcli::run(rest, env_lang, crate::bambu_directcli::Deps::system())
         }
         "wss" => crate::wss_cli::run(rest, env_lang),
+        "my-printers" => crate::mine_cli::run(rest, env_lang, crate::mine_cli::Deps::system()),
         "fit" => fit_job(rest, env_lang),
         "slice" => slice(rest, env_lang),
         "check-sequence" => check_sequence(rest, env_lang),

@@ -106,6 +106,7 @@ fn the_readmes_show_only_commands_the_program_has() {
         "bambu-state",
         "bambu-direct",
         "wss",
+        "my-printers",
         "project",
         "version",
         "gui",

@@ -8,6 +8,7 @@
 //! anything to a printer: it only reads what the server said about the machines and its jobs.
 
 use crate::i18n::{fill, Lang, Msg};
+use crate::mine_words::W;
 use p3dp_server_bridge::{JobInfo, PrinterInfo};
 
 /// What a machine is doing.
@@ -17,6 +18,8 @@ pub enum FleetStatus {
     Offline,
     /// Latched by an emergency stop or a fault until an administrator releases it.
     Latched,
+    /// The printer itself says it is in an error or an emergency stop, or its answer could not be used.
+    Attention,
     Idle,
     /// The server says it is busy and no job of the queue is running on it.
     Busy,
@@ -34,6 +37,8 @@ pub struct FleetRow {
     pub status: FleetStatus,
     /// The name of the job that is running or paused on it.
     pub job: Option<String>,
+    /// Why nothing is known of it (a refused key, an answer that could not be read).
+    pub note: Option<String>,
 }
 
 /// How many printers are in each situation.
@@ -72,6 +77,7 @@ pub fn rows(machines: &[PrinterInfo], jobs: &[JobInfo]) -> Vec<FleetRow> {
                 connection: m.connection.clone(),
                 status,
                 job: running.map(|j| j.name.clone()),
+                note: None,
             }
         })
         .collect()
@@ -86,7 +92,7 @@ pub fn counts(rows: &[FleetRow]) -> FleetCounts {
     for r in rows {
         match r.status {
             FleetStatus::Offline => c.offline += 1,
-            FleetStatus::Latched => c.latched += 1,
+            FleetStatus::Latched | FleetStatus::Attention => c.latched += 1,
             FleetStatus::Idle => c.idle += 1,
             FleetStatus::Busy | FleetStatus::Printing(_) => c.printing += 1,
         }
@@ -99,6 +105,7 @@ pub fn status_text(status: FleetStatus, lang: Lang) -> String {
     match status {
         FleetStatus::Offline => Msg::FleetOffline.tr(lang).to_string(),
         FleetStatus::Latched => Msg::FleetLatched.tr(lang).to_string(),
+        FleetStatus::Attention => W::Attention.tr(lang).to_string(),
         FleetStatus::Idle => Msg::FleetIdle.tr(lang).to_string(),
         FleetStatus::Busy => Msg::FleetBusy.tr(lang).to_string(),
         FleetStatus::Printing(p) => fill(Msg::FleetPrinting.tr(lang), &[&p.to_string()]),
@@ -120,6 +127,10 @@ pub fn line(row: &FleetRow, lang: Lang) -> String {
         s.push_str(" (");
         s.push_str(job);
         s.push(')');
+    }
+    if let Some(note) = &row.note {
+        s.push_str(" - ");
+        s.push_str(note);
     }
     s
 }

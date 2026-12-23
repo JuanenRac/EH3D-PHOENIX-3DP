@@ -336,6 +336,58 @@
           }
         },
         {
+          "name": "my_printers.rs",
+          "desc": {
+            "en": "your own printers: their settings, keys, one view and confirmed orders",
+            "es": "sus impresoras: ajustes, claves, vista única y órdenes confirmadas",
+            "de": "eigene Drucker: Einstellungen, Schlüssel, eine Ansicht und bestätigte Befehle",
+            "fr": "vos imprimantes : réglages, clés, vue unique et ordres confirmés",
+            "it": "le sue stampanti: impostazioni, chiavi, vista unica e ordini confermati",
+            "ja": "自分のプリンター: 設定、キー、一覧表示、確認付きの命令",
+            "zh": "自己的打印机：设置、密钥、统一视图和需确认的指令",
+            "pt": "as suas impressoras: definições, chaves, vista única e ordens confirmadas"
+          }
+        },
+        {
+          "name": "mine_cli.rs",
+          "desc": {
+            "en": "the command my-printers",
+            "es": "la orden my-printers",
+            "de": "der Befehl my-printers",
+            "fr": "la commande my-printers",
+            "it": "il comando my-printers",
+            "ja": "my-printers コマンド",
+            "zh": "my-printers 命令",
+            "pt": "o comando my-printers"
+          }
+        },
+        {
+          "name": "mine_words.rs",
+          "desc": {
+            "en": "the words of your own printers in eight languages",
+            "es": "los textos de sus impresoras en ocho idiomas",
+            "de": "die Texte zu den eigenen Druckern in acht Sprachen",
+            "fr": "les textes de vos imprimantes en huit langues",
+            "it": "i testi delle sue stampanti in otto lingue",
+            "ja": "自分のプリンターの文言（8 言語）",
+            "zh": "自有打印机的八种语言文本",
+            "pt": "os textos das suas impressoras em oito idiomas"
+          }
+        },
+        {
+          "name": "gui/fleet.rs",
+          "desc": {
+            "en": "the single view of all the printers in the window",
+            "es": "la vista única de todas las impresoras en la ventana",
+            "de": "die gemeinsame Ansicht aller Drucker im Fenster",
+            "fr": "la vue unique de toutes les imprimantes dans la fenêtre",
+            "it": "la vista unica di tutte le stampanti nella finestra",
+            "ja": "ウィンドウの全プリンター一覧",
+            "zh": "窗口中的全部打印机统一视图",
+            "pt": "a vista única de todas as impressoras na janela"
+          }
+        },
+        {
           "name": "ribbon.rs",
           "desc": {
             "en": "what the ribbon of the window holds",
@@ -691,6 +743,19 @@
             "ja": "このコンピューター上の TLS サーバーで安全な接続を試験",
             "zh": "在本机 TLS 服务器上测试安全连接",
             "pt": "a ligação segura contra um servidor TLS neste computador"
+          }
+        },
+        {
+          "name": "my_printers.rs",
+          "desc": {
+            "en": "your own printers against servers made for the test on this computer",
+            "es": "sus impresoras contra servidores de prueba en este equipo",
+            "de": "eigene Drucker gegen Testserver auf diesem Rechner",
+            "fr": "vos imprimantes face à des serveurs de test sur cet ordinateur",
+            "it": "le sue stampanti contro server di prova su questo computer",
+            "ja": "このコンピューター上のテストサーバーを使った自分のプリンターのテスト",
+            "zh": "用本机测试服务器测试自有打印机",
+            "pt": "as suas impressoras contra servidores de teste neste computador"
           }
         },
         {

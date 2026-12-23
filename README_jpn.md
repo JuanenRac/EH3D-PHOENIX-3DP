@@ -19,12 +19,12 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.2.0-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
-  <img src="https://img.shields.io/badge/Tests-1733-4CAF50.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1750-4CAF50.svg" alt="Tests">
 </p>
 
 ---
 
-**正直さの確認 - 現在実際に動くもの：** 8 つのライブラリと、コマンドライン プログラム（`phoenix-3dp`）からなる Rust ワークスペースで、コンピューター上で動くテストが 1733 本あります。STL・OBJ・3MF のモデルを読み込んで検査し、公開情報から作った 120 件のプリンター プロファイル（実機で試したものはありません）を持ち、Marlin・Klipper・RepRapFirmware・Bambu の方言の G コードを、値を切り詰めずに拒否する温度上限付きで書き出し、Moonraker と OctoPrint のプリンターおよび EH3D サーバーを操作しますが、相手はシミュレーター（メモリ上と、このコンピューターのソケット）だけです。閉じたモデルを平らな層に切り、外周・直線インフィル・ソリッド スキンを作る最初の最小限のスライサーがあります（グリッドとジャイロイドのインフィル、ブリッジ、簡易サポート、シーム、可変幅、移動時の持ち上げ、スカート・ブリム・ラフト、花瓶モード、短い層の減速、移動量に応じたリトラクト、加速度を考慮した時間の見積もりがあり、高さで分ける複数素材（パージタワー付き）、上面のアイロニング、プレッシャーアドバンス、形に沿って高さが変わるレイヤー、象の足を抑えるために内側へ寄せた最初のレイヤー、流量の上限はありますが、色の塗り分けはまだありません）。ウィンドウ（スイートのドッキング枠、5 つのワークスペース、`--features gui` でビルド）は、人が画面で確認したことがなく、実際のプリンターでは何も動かしていません。
+**正直さの確認 - 現在実際に動くもの：** 8 つのライブラリと、コマンドライン プログラム（`phoenix-3dp`）からなる Rust ワークスペースで、コンピューター上で動くテストが 1750 本あります。STL・OBJ・3MF のモデルを読み込んで検査し、公開情報から作った 120 件のプリンター プロファイル（実機で試したものはありません）を持ち、Marlin・Klipper・RepRapFirmware・Bambu の方言の G コードを、値を切り詰めずに拒否する温度上限付きで書き出し、Moonraker と OctoPrint のプリンターおよび EH3D サーバーを操作しますが、相手はシミュレーター（メモリ上と、このコンピューターのソケット）だけです。閉じたモデルを平らな層に切り、外周・直線インフィル・ソリッド スキンを作る最初の最小限のスライサーがあります（グリッドとジャイロイドのインフィル、ブリッジ、簡易サポート、シーム、可変幅、移動時の持ち上げ、スカート・ブリム・ラフト、花瓶モード、短い層の減速、移動量に応じたリトラクト、加速度を考慮した時間の見積もりがあり、高さで分ける複数素材（パージタワー付き）、上面のアイロニング、プレッシャーアドバンス、形に沿って高さが変わるレイヤー、象の足を抑えるために内側へ寄せた最初のレイヤー、流量の上限はありますが、色の塗り分けはまだありません）。ウィンドウ（スイートのドッキング枠、5 つのワークスペース、`--features gui` でビルド）は、人が画面で確認したことがなく、実際のプリンターでは何も動かしていません。
 
 ---
 
@@ -39,7 +39,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | バージョン | `0.2.0` |
 | 成熟度 | 機能する |
-| テスト | 1733 |
+| テスト | 1750 |
 | 技術スタック | Rust |
 | 実機での動作 | 未試験：ここにあるものはプリンターでは一度も動かしておらず、Bambu Lab A1 や P1S でも試していません。 |
 
@@ -61,7 +61,7 @@ GPL-3.0-or-later - see LICENSE
 | サーバー接続 | 🟠 | 接続の設定と、スイート共通のクライアント（ログイン、更新、再試行、8 言語のエラー）の上に載せたサーバーのプリンター プラグイン用クライアント。メモリ上のサーバーに対して試しました。実際のサーバーに対しては試していません。 |
 | スライサー | 🟡 | 閉じたメッシュの平らな層、外周、直線・グリッド・ジャイロイドのインフィル、ソリッド スキン、ブリッジ、簡易サポート、シーム、可変幅、方言ごとの G コード、データとしての層ごとのプレビューと、加速度を考慮した時間の見積もり。固定シードの形状に対する性質テストで確認済み（積層される樹脂量は部品の体積に等しく、ベッドの外に出ず、どの温度も上限を超えません）。実際のプリンターで印刷したことはありません。 |
 | コマンドライン | 🟡 | `phoenix-3dp`（`printers`、`info`、`check-profile`、`convert`、`filaments`、`resins`、`slice`、`project`、`version`）はライブラリの関数を実行して結果を表示します。エラーはすべてメッセージと 0 以外の終了コードで返ります。 |
-| テスト | 🟡 | 1733 本のテストが通ります（`cargo test --workspace`）。通常のケース、境界ケース、壊れた入力を含み、乱数を使う箇所は固定シードです。 |
+| テスト | 🟡 | 1750 本のテストが通ります（`cargo test --workspace`）。通常のケース、境界ケース、壊れた入力を含み、乱数を使う箇所は固定シードです。 |
 | セキュリティ | 🟡 | 安全な Rust のみ（`forbid(unsafe_code)`）。上限は拒否であり切り詰めではありません。トークンは決して表示されず、渡されたファイルでパニックしません。独立したレビューは受けていません。 |
 | ウィンドウ | 🟠 | `--features gui` でスイートのドッキング枠として書かれており、5 つのワークスペース（準備・確認・実行・設定・コンパクト）のパネルは取り外し、戻し、移動、タブ化、フロート、折りたたみができ、メニューバーもあります：フィルター付きのプリンターとフィラメントの一覧、スライダー付きの層ごとのプラン、確認が必要な開始を備えたサーバーのキュー、非常停止、変更できるショートカット、画像モード（`--shot`）、部品を陰影付きの立体で表示するベッドの 3D ビュー、自動の向き決めと整列を備えた部品パネル、見積もり付きのバックグラウンドスライス、編集できる温度上限、ダークとライトの外観。配置は設定ファイルに保存されます。ロジックは画面なしでテスト済みで、README にはプログラム自身が仮想画面で撮影したウィンドウの写真と、モデルから作ったワークスペースの図があります。実際の画面でウィンドウを使った人はいません。メニューバーの下に 4 つのビューを持つリボンがあり、停止が常に先頭です。 |
 | 実機 | 🔴 | 未試験：ここにあるものはプリンターでは一度も動かしておらず、Bambu Lab A1 や P1S でも試していません。 |
@@ -161,6 +161,7 @@ EH3D-PHOENIX-3DP は EH3D Fabrication Suite の PHOENIX ファミリーに属す
 * **サーバーなしの Bambu Lab プリンター：** `bambu_direct = on` とアドレス、シリアル番号を設定すると、LAN モードのプリンターと直接通信します。証明書はフィンガープリントで固定し（設定すれば初回接続時に記憶）、アクセスコードはシステムのキーチェーンに保存します。停止・一時停止・ライトは常に使えます。加熱・移動・押し出し・ジョブ開始は個別にオンにするまで無効で、各命令は確認を求め、ジョブ実行中は拒否します。シミュレーターのみで試験し、実機では試していません。ウィンドウとコマンドラインからはファイルの送信とカメラの撮影もできます。送信はオンにするまで無効で、毎回確認します。`.3mf` を送信すると、ウィンドウは G-code のあるプレートを提示します。
 * **作業ごとのリボン：** 4 つのビュー（準備、プレビュー、プリンター、プロジェクト）。すべてのボタンに文字と独自のアイコンがあり、使えるときだけ表示します。未実装の機能は別の一覧に無効状態で示し、停止ボタンは常に先頭にあります。
 * **複数の材料、形状による衝突、他のプログラム：** `slice --tools` はツールごとにカタログのフィラメントを 1 つ使い、パージタワーと、ツールチェンジャーの場合はヘッドのオフセットを加えてスライスします（同じ 4 行がウィンドウの「材料」パネルにあります）。パッケージにはツールごとに 1 本のフィラメントが並びます。`check-sequence` はヘッドとガントリーを、すでに完成したパーツの高さと突き合わせます。`export-project` はモデルとジョブの設定を Prusa 系または Orca 系のプロジェクトとして書き出します。いずれもプリンターで試しておらず、それらのプログラムで開いてもいません。
+* **自分のプリンターを一つの画面に:** 設定ファイルに Moonraker、OctoPrint、PrusaLink（Digest または API キー）、Duet のプリンターを登録すると、`my-printers status` またはウィンドウのデバイスタブがサーバーのマシンと一緒に表示します。`myprinters_network = on` にするまでオフです。コマンドラインの命令（一時停止、再開、キャンセル、停止、開始、検査済み G-code の送信）は `myprinters_orders = on` にするまでオフで、毎回 `--yes` が必要です。キーはシステムのキーチェーンか `EH3D_PRINTER_KEY_N` に置き、ファイルには書きません。テスト用サーバーでのみ試験し、実機では試していません。
 
 ## 🔒 セキュリティと安全
 
@@ -175,6 +176,7 @@ EH3D-PHOENIX-3DP は EH3D Fabrication Suite の PHOENIX ファミリーに属す
 | ジョブを勝手に開始するキュー | 要求は `auto_start: false` で確認を求めます。サーバーが自動で開始してよいかはサーバーの方針です |
 | 不安定なネットワーク | 二重に実行されない場所でのみ再試行します。接続できなかった場合はどの要求も、タイムアウトは再送してよい要求だけ、POST は決して再試行しません |
 | 安全でないメモリ使用 | `forbid(unsafe_code)` による安全な Rust のみ |
+| 自分のプリンターへの意図しない命令、キーがファイルに残ること、別のアドレスへ送られること | 読み取りも命令も既定ではオフ。命令ごとに `--yes` と受け付けられる状態が必要。送るファイルはプロファイルの上限で検査。命令そのものが温度を設定したり軸を動かしたりすることはない。キーはファイルに書かず、種類とアドレスごとにキーチェーンに保存。接続は暗号化されない HTTP で、同じネットワークの誰でも読み書きできる |
 | 意図しない命令の送信や、プリンターのアドレスで別の相手が応答すること | 直接接続はオフ。証明書を固定し、別の証明書には 1 バイトも送らない。加熱・移動・押し出し・開始はオフで、1 件ずつ確認し、プリンターの状態と照合する。アクセスコードはキーチェーンに残る |
 
 **守られていないもの：** きれいに書かれたプログラムが、安全に実行できるプログラムとは限りません。上限はメーカーが公表している値で、実機では確認していません。ドライバーが接したのはシミュレーターだけで、独立したレビューも受けていません。脆弱性は非公開で報告してください（[SECURITY.md](SECURITY.md) を参照）。
@@ -198,6 +200,11 @@ phoenix-3dp export-profile ID|FILE --target prusa-ini|orca-json [--kind printer|
 phoenix-3dp export-project MODEL --target prusa-ini|orca-json --printer ID --out FILE.3mf [--filament ID] [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--name NAME] [--force]
 phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
 phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
+phoenix-3dp my-printers list|status --config FILE [--lang CODE]
+phoenix-3dp my-printers set-key|forget-key PRINTER --config FILE [--lang CODE]
+phoenix-3dp my-printers pause|resume|cancel|stop PRINTER --config FILE [--yes]
+phoenix-3dp my-printers start PRINTER FILE --config FILE [--yes]
+phoenix-3dp my-printers upload PRINTER FILE.gcode [--start] --config FILE [--yes]
 phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set "key=value;key=value"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set "key=value;key=value"] [--gap MM] [--find-gap]
 phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
 phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
@@ -227,7 +234,7 @@ phoenix-3dp gui [SETTINGS] [--open MODEL] [--printer ID] [--shot FILE.png [--win
 
 ## ⚙️ 設定
 
-設定は `キー = 値` の行からなる 1 つのファイル（`--config FILE`）です。読み込みの上限（`limit_*`）、サーバーへの接続（`server_address`、`server_token`、`server_machine`、`server_timeout_s`、`server_retries`、`server_mdns`、`server_max_answer_mib`）、`direct_mode`（スタンドアロン、既定ではオフ）、`lang`、`default_printer`、価格(`price_filament_per_kg`, `price_resin_per_litre`, `resin_waste_percent`)、レポート(`report_slowest_layers`, `report_short_layer_s`)、キュー(`queue_refuse_duplicates`, `queue_max_waiting`)、通常の G コードをどこまで調べるか(`limit_gcode_head_kib`, `limit_gcode_tail_kib`, `limit_gcode_thumbnails`)と、`mesh` が判定するベッド マップの上限（`mesh_max_range_mm`、`mesh_max_step_mm`、プリンター別の `mesh_limits_<プリンター ID> = RANGE,STEP`、および `mesh_strict`：オフなら上限超過は警告、オンなら失敗）です。プリンター プロファイルも同じ形式の別ファイルです（`examples/my-printer.cfg`）。未知のキーや範囲外の値は、その行を示すエラーになります。既定値はすべて控えめです。`examples/phoenix-3dp.cfg` を参照してください。ウィンドウは自身の選択を同じファイルに保存します：`theme`（`dark` または `light`）、`grid_mm`、`arrange_gap_mm`、`arrange_on_add`、`ui_hints`、`peek_wall_alpha`（内部を見るときのプレビューの壁の不透明度）、`dock.` で始まる行に保存されるパネルの配置、そして温度上限を変更したプリンターごとの `printer_limits_<id>`。 プロジェクトの添付ファイルの上限は `attachments.max_mb`（添付または取り出せる最大ファイル、1024）と、`viewer.max_attachment_mb`、`viewer.max_pdf_mb`、`viewer.max_image_mb`、`viewer.max_text_mb`、`viewer.max_office_mb`、`viewer.max_preview_mb`（プログラム内で表示する範囲）で、それぞれ 1 から 4096 の整数です。 この端末のキー（`server_station_key`、書き込み専用、サーバーの項目）はログインと一緒に送られ、サーバーは作業場からのログインとして扱います。`https://` のアドレスには、指紋で固定したサーバー証明書でのみ接続します（`server_tls_pin`。`server_tls_pinning = off` は任意の証明書を受け入れます。試験台専用）。 サーバーのトークンは設定ファイルではなくシステムのキーチェーン（Windows 資格情報マネージャー、macOS のキーチェーン、Secret Service）に保存されます。ファイルにあるトークンは初回にそこへ移されます。キーチェーンがない場合はファイルに残り、所有者だけが読めるようにして警告を出します（`server_token_keychain = off` でファイルに残します）。 Bambu Lab プリンターへの直接接続には専用のキーがあり、初期状態はすべてオフか控えめな値です：`bambu_direct`, `bambu_host`, `bambu_serial`, `bambu_port`, `bambu_fingerprint`, `bambu_remember_certificate`, `bambu_timeout_s`, `bambu_refresh_s`, `bambu_allow_heat`, `bambu_allow_motion`, `bambu_allow_extrusion`, `bambu_allow_start`, `bambu_max_move_mm`, `bambu_max_extrude_mm`, `bambu_max_nozzle_c`, `bambu_max_bed_c`, `bambu_min_extrude_c`, `bambu_allow_upload`, `bambu_ftps_port`, `bambu_upload_timeout_s`, `bambu_max_upload_mb`, `bambu_camera_port`。アクセスコードを書くキーはありません。 MoonrakerまたはOctoPrintプリンターへのセキュアWebSocket（`wss://`）には `wss_link`、`wss_family`、`wss_host`、`wss_port`、`wss_path`、`wss_fingerprint`、`wss_timeout_s` があります。初期状態はオフで、フィンガープリントが書かれた証明書にだけ接続し、書かれていなければ接続しません。コマンド `wss` とデバイスタブの「安全な接続」欄がこれを使います。初回の証明書は表示されるだけで、そのフィンガープリントを入力し直す（または比較したとチェックする）と記憶されます。別の証明書で上書きすることはなく、API キーは変数 `EH3D_WSS_API_KEY` から読むか、その実行中だけ入力し、保存しません。ガイド付きキャリブレーションには専用のキーがあり、0.4 mm ノズルと PLA 向けの控えめな値です：`calibration_nozzle_mm`, `calibration_layer_mm`, `calibration_filament_mm`, `calibration_nozzle_c`, `calibration_bed_c`, `calibration_speed_mm_s`, `calibration_fan_pct`, `calibration_max_flow_mm3_s`, `calibration_max_retract_mm`, `calibration_max_accel_mm_s2`, `calibration_tower_mm`。`toolset_max_offset_mm` はツールチェンジャーのヘッドのオフセットとして受け付ける最大値です（40）。 `collision_settings` は、パーツの印刷順序の確認に使う設定ファイル（ヘッドとガントリーの寸法。空の場合はメーカー由来ではない慎重な既定値）を指定します。
+設定は `キー = 値` の行からなる 1 つのファイル（`--config FILE`）です。読み込みの上限（`limit_*`）、サーバーへの接続（`server_address`、`server_token`、`server_machine`、`server_timeout_s`、`server_retries`、`server_mdns`、`server_max_answer_mib`）、`direct_mode`（スタンドアロン、既定ではオフ）、`lang`、`default_printer`、価格(`price_filament_per_kg`, `price_resin_per_litre`, `resin_waste_percent`)、レポート(`report_slowest_layers`, `report_short_layer_s`)、キュー(`queue_refuse_duplicates`, `queue_max_waiting`)、通常の G コードをどこまで調べるか(`limit_gcode_head_kib`, `limit_gcode_tail_kib`, `limit_gcode_thumbnails`)と、`mesh` が判定するベッド マップの上限（`mesh_max_range_mm`、`mesh_max_step_mm`、プリンター別の `mesh_limits_<プリンター ID> = RANGE,STEP`、および `mesh_strict`：オフなら上限超過は警告、オンなら失敗）です。プリンター プロファイルも同じ形式の別ファイルです（`examples/my-printer.cfg`）。未知のキーや範囲外の値は、その行を示すエラーになります。既定値はすべて控えめです。`examples/phoenix-3dp.cfg` を参照してください。ウィンドウは自身の選択を同じファイルに保存します：`theme`（`dark` または `light`）、`grid_mm`、`arrange_gap_mm`、`arrange_on_add`、`ui_hints`、`peek_wall_alpha`（内部を見るときのプレビューの壁の不透明度）、`dock.` で始まる行に保存されるパネルの配置、そして温度上限を変更したプリンターごとの `printer_limits_<id>`。 プロジェクトの添付ファイルの上限は `attachments.max_mb`（添付または取り出せる最大ファイル、1024）と、`viewer.max_attachment_mb`、`viewer.max_pdf_mb`、`viewer.max_image_mb`、`viewer.max_text_mb`、`viewer.max_office_mb`、`viewer.max_preview_mb`（プログラム内で表示する範囲）で、それぞれ 1 から 4096 の整数です。 この端末のキー（`server_station_key`、書き込み専用、サーバーの項目）はログインと一緒に送られ、サーバーは作業場からのログインとして扱います。`https://` のアドレスには、指紋で固定したサーバー証明書でのみ接続します（`server_tls_pin`。`server_tls_pinning = off` は任意の証明書を受け入れます。試験台専用）。 サーバーのトークンは設定ファイルではなくシステムのキーチェーン（Windows 資格情報マネージャー、macOS のキーチェーン、Secret Service）に保存されます。ファイルにあるトークンは初回にそこへ移されます。キーチェーンがない場合はファイルに残り、所有者だけが読めるようにして警告を出します（`server_token_keychain = off` でファイルに残します）。 Bambu Lab プリンターへの直接接続には専用のキーがあり、初期状態はすべてオフか控えめな値です：`bambu_direct`, `bambu_host`, `bambu_serial`, `bambu_port`, `bambu_fingerprint`, `bambu_remember_certificate`, `bambu_timeout_s`, `bambu_refresh_s`, `bambu_allow_heat`, `bambu_allow_motion`, `bambu_allow_extrusion`, `bambu_allow_start`, `bambu_max_move_mm`, `bambu_max_extrude_mm`, `bambu_max_nozzle_c`, `bambu_max_bed_c`, `bambu_min_extrude_c`, `bambu_allow_upload`, `bambu_ftps_port`, `bambu_upload_timeout_s`, `bambu_max_upload_mb`, `bambu_camera_port`。アクセスコードを書くキーはありません。 MoonrakerまたはOctoPrintプリンターへのセキュアWebSocket（`wss://`）には `wss_link`、`wss_family`、`wss_host`、`wss_port`、`wss_path`、`wss_fingerprint`、`wss_timeout_s` があります。初期状態はオフで、フィンガープリントが書かれた証明書にだけ接続し、書かれていなければ接続しません。コマンド `wss` とデバイスタブの「安全な接続」欄がこれを使います。初回の証明書は表示されるだけで、そのフィンガープリントを入力し直す（または比較したとチェックする）と記憶されます。別の証明書で上書きすることはなく、API キーは変数 `EH3D_WSS_API_KEY` から読むか、その実行中だけ入力し、保存しません。ガイド付きキャリブレーションには専用のキーがあり、0.4 mm ノズルと PLA 向けの控えめな値です：`calibration_nozzle_mm`, `calibration_layer_mm`, `calibration_filament_mm`, `calibration_nozzle_c`, `calibration_bed_c`, `calibration_speed_mm_s`, `calibration_fan_pct`, `calibration_max_flow_mm3_s`, `calibration_max_retract_mm`, `calibration_max_accel_mm_s2`, `calibration_tower_mm`。`toolset_max_offset_mm` はツールチェンジャーのヘッドのオフセットとして受け付ける最大値です（40）。 `collision_settings` は、パーツの印刷順序の確認に使う設定ファイル（ヘッドとガントリーの寸法。空の場合はメーカー由来ではない慎重な既定値）を指定します。 自分で読み取るプリンターには専用のキーがあります: `myprinters_network` と `myprinters_orders`（どちらもオフ）、および 1〜32 の各プリンター N について `myprinter_N_name`、`myprinter_N_family`（`moonraker`、`octoprint`、`prusalink`、`duet`）、`myprinter_N_address`、`myprinter_N_profile`（ファイル送信に必要）、PrusaLink では `myprinter_N_auth`（`digest` または `key`）と `myprinter_N_user`。
 
 ## 🚀 クイックスタート
 
@@ -245,7 +252,7 @@ cargo run --release --features gui -- gui   # the window
 
 ## 🧪 テスト
 
-スイートには 1733 本のテストがあります（`cargo test --workspace`。CI では Windows と Linux で実行）。乱数を使う箇所は固定シードです。通常のケース、境界ケース、壊れた入力を確認し、切れたファイル、ゴミ、悪意あるヘッダーでパニックせず、カタログのどのプリンターの温度も上限を超えないことを検証します。CI では `cargo fmt --all --check`、警告をエラーとする `cargo clippy`、`python -I tools/ci_validate.py` も実行します。
+スイートには 1750 本のテストがあります（`cargo test --workspace`。CI では Windows と Linux で実行）。乱数を使う箇所は固定シードです。通常のケース、境界ケース、壊れた入力を確認し、切れたファイル、ゴミ、悪意あるヘッダーでパニックせず、カタログのどのプリンターの温度も上限を超えないことを検証します。CI では `cargo fmt --all --check`、警告をエラーとする `cargo clippy`、`python -I tools/ci_validate.py` も実行します。
 
 ## 🏗️ ビルドとリリース
 
@@ -287,6 +294,10 @@ EH3D-PHOENIX-3DP/
 │   ├── wss_cli.rs                               wss コマンド
 │   ├── wss_view.rs                              安全な接続に関するウィンドウの動作
 │   ├── wss_words.rs                             安全な接続の文言（8 言語）
+│   ├── my_printers.rs                           自分のプリンター: 設定、キー、一覧表示、確認付きの命令
+│   ├── mine_cli.rs                              my-printers コマンド
+│   ├── mine_words.rs                            自分のプリンターの文言（8 言語）
+│   ├── gui/fleet.rs                             ウィンドウの全プリンター一覧
 │   ├── ribbon.rs                                リボンの内容
 │   ├── glyphs.rs                                ボタンのアイコン
 │   ├── config.rs                                設定ファイル：上限、サーバー接続、言語、既定のプリンター、価格、レポート、キュー
@@ -315,6 +326,7 @@ EH3D-PHOENIX-3DP/
 │   ├── bambu_direct.rs                          TLS の模擬プリンターに対する直接接続
 │   ├── bambu_upload.rs                          TLS の模擬プリンターに対するアップロード、プロジェクト開始、カメラ
 │   ├── wss_link.rs                              このコンピューター上の TLS サーバーで安全な接続を試験
+│   ├── my_printers.rs                           このコンピューター上のテストサーバーを使った自分のプリンターのテスト
 │   ├── eh3dfile.rs                              スイートプロジェクトのテスト
 │   ├── examples.rs                              examples/ のファイルがコマンドで動くことのテスト
 │   ├── fuzz.rs                                  固定シードのファズ テスト：切れた、壊れた、悪意あるファイル

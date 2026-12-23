@@ -93,6 +93,8 @@ impl HttpRequest {
 pub struct HttpResponse {
     pub status: u16,
     pub body: Vec<u8>,
+    /// The `WWW-Authenticate` header of a `Digest` challenge, when the answer had one.
+    pub challenge: Option<String>,
 }
 
 impl HttpResponse {
@@ -100,6 +102,7 @@ impl HttpResponse {
         HttpResponse {
             status,
             body: body.as_bytes().to_vec(),
+            challenge: None,
         }
     }
 

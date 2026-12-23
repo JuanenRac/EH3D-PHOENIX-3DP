@@ -464,6 +464,7 @@ impl SimOctoPrint {
         let ok = || HttpResponse {
             status: 204,
             body: Vec::new(),
+            challenge: None,
         };
         let done = |r: Result<(), String>| match r {
             Ok(()) => ok(),
