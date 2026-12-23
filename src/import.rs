@@ -45,6 +45,20 @@ const PATTERNS: &[(&str, &str)] = &[
     ("gyroid", "gyroid"),
 ];
 
+/// The words the files use for ironing the top surface; this program irons every top surface or none.
+const IRONING: &[(&str, &str)] = &[
+    ("1", "on"),
+    ("true", "on"),
+    ("on", "on"),
+    ("top", "on"),
+    ("topmost", "on"),
+    ("solid", "on"),
+    ("0", "off"),
+    ("false", "off"),
+    ("off", "off"),
+    ("no ironing", "off"),
+];
+
 /// The keys of the files of other programs that mean what a setting of this one means: `(key of the file, key of the slicer, how to read it)`.
 const MAP: &[(&str, &str, Kind)] = &[
     ("layer_height", "layer_height_mm", Kind::Plain),
@@ -179,6 +193,37 @@ const MAP: &[(&str, &str, Kind)] = &[
     ),
     ("pressure_advance", "pressure_advance", Kind::Plain),
     ("seam_position", "seam", Kind::Word(SEAMS)),
+    ("spiral_vase", "vase_mode", Kind::Word(SWITCHES)),
+    ("spiral_mode", "vase_mode", Kind::Word(SWITCHES)),
+    ("magic_spiralize", "vase_mode", Kind::Word(SWITCHES)),
+    ("ironing", "ironing", Kind::Word(IRONING)),
+    ("ironing_type", "ironing", Kind::Word(IRONING)),
+    ("ironing_enabled", "ironing", Kind::Word(IRONING)),
+    ("ironing_flow", "ironing_flow_percent", Kind::Percent),
+    ("ironing_speed", "ironing_speed_mm_s", Kind::Plain),
+    ("speed_ironing", "ironing_speed_mm_s", Kind::Plain),
+    ("solid_infill_speed", "solid_infill_speed_mm_s", Kind::Plain),
+    (
+        "internal_solid_infill_speed",
+        "solid_infill_speed_mm_s",
+        Kind::Plain,
+    ),
+    ("bridge_speed", "bridge_speed_mm_s", Kind::Plain),
+    ("bridge_flow_ratio", "bridge_flow_ratio", Kind::Plain),
+    ("bridge_flow", "bridge_flow_ratio", Kind::Plain),
+    ("support_material_speed", "support_speed_mm_s", Kind::Plain),
+    ("support_speed", "support_speed_mm_s", Kind::Plain),
+    ("speed_support", "support_speed_mm_s", Kind::Plain),
+    ("slow_down_layer_time", "min_layer_time_s", Kind::Plain),
+    ("slowdown_below_layer_time", "min_layer_time_s", Kind::Plain),
+    ("cool_min_layer_time", "min_layer_time_s", Kind::Plain),
+    ("slow_down_min_speed", "min_speed_mm_s", Kind::Plain),
+    ("min_print_speed", "min_speed_mm_s", Kind::Plain),
+    ("cool_min_speed", "min_speed_mm_s", Kind::Plain),
+    ("default_acceleration", "accel_mm_s2", Kind::Plain),
+    ("acceleration_print", "accel_mm_s2", Kind::Plain),
+    ("skirt_distance", "skirt_distance_mm", Kind::Plain),
+    ("skirt_gap", "skirt_distance_mm", Kind::Plain),
     ("fill_pattern", "infill_pattern", Kind::Word(PATTERNS)),
     (
         "sparse_infill_pattern",
@@ -275,6 +320,125 @@ fn switched_off(pairs: &[Pair]) -> bool {
     })
 }
 
+/// The keys that do not name a setting of their own and are worked out together: whether there are supports and where, their style, and what holds the first layer.
+const DERIVED: [&str; 10] = [
+    "enable_support",
+    "support_material",
+    "support_enable",
+    "support_on_build_plate_only",
+    "support_material_buildplate_only",
+    "support_type",
+    "adhesion_type",
+    "brim_type",
+    "skirts",
+    "raft_layers",
+];
+
+fn first_of<'a>(pairs: &'a [Pair], keys: &[&str]) -> Option<&'a str> {
+    pairs
+        .iter()
+        .filter(|p| p.note.is_none() && keys.contains(&p.key.as_str()))
+        .find_map(|p| p.values.first())
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty() && *v != "nil")
+}
+
+fn switch(text: Option<&str>) -> Option<bool> {
+    let t = text?;
+    SWITCHES
+        .iter()
+        .find(|(w, _)| w.eq_ignore_ascii_case(t))
+        .map(|(_, v)| *v == "on")
+}
+
+/// What the derived keys come to: `(setting, value)`, at most one for each setting.
+fn derived(pairs: &[Pair]) -> Vec<(&'static str, &'static str)> {
+    let mut out = Vec::new();
+    let kind = first_of(pairs, &["support_type"]).map(str::to_ascii_lowercase);
+    let enabled = switch(first_of(
+        pairs,
+        &["enable_support", "support_material", "support_enable"],
+    ));
+    let plate_only = switch(first_of(
+        pairs,
+        &[
+            "support_on_build_plate_only",
+            "support_material_buildplate_only",
+        ],
+    ));
+    let place = match kind.as_deref() {
+        Some("buildplate") => Some(true),
+        Some("everywhere") => Some(false),
+        _ => plate_only,
+    };
+    match enabled {
+        Some(false) => out.push(("supports", "off")),
+        Some(true) if place == Some(true) => out.push(("supports", "buildplate")),
+        Some(true) => out.push(("supports", "everywhere")),
+        None => {}
+    }
+    match kind.as_deref() {
+        Some(k) if k.starts_with("tree") => out.push(("support_style", "tree")),
+        Some(k) if k.starts_with("normal") => out.push(("support_style", "grid")),
+        _ => {}
+    }
+    let number = |keys: &[&str]| first_of(pairs, keys).and_then(|v| v.parse::<f64>().ok());
+    let adhesion = match first_of(pairs, &["adhesion_type"]).map(str::to_ascii_lowercase) {
+        Some(a) => ["none", "skirt", "brim", "raft"]
+            .into_iter()
+            .find(|w| *w == a),
+        None => {
+            let raft = number(&["raft_layers"]).map(|n| n > 0.0);
+            let no_brim = first_of(pairs, &["brim_type"]).is_some_and(|v| v == "no_brim");
+            let brim = match number(&["brim_width"]) {
+                Some(w) => Some(w > 0.0 && !no_brim),
+                None => no_brim.then_some(false),
+            };
+            let skirt = number(&["skirts", "skirt_loops"]).map(|n| n > 0.0);
+            if raft == Some(true) {
+                Some("raft")
+            } else if brim == Some(true) {
+                Some("brim")
+            } else if skirt == Some(true) {
+                Some("skirt")
+            } else if skirt == Some(false) {
+                Some("none")
+            } else {
+                None
+            }
+        }
+    };
+    if let Some(a) = adhesion {
+        out.push(("adhesion", a));
+    }
+    out
+}
+
+/// The setting a derived key is shown under.
+fn derived_of(key: &str) -> &'static str {
+    match key {
+        "enable_support"
+        | "support_material"
+        | "support_enable"
+        | "support_on_build_plate_only"
+        | "support_material_buildplate_only" => "supports",
+        "support_type" => "support_style",
+        _ => "adhesion",
+    }
+}
+
+/// The count of a key that is also a setting when it is above zero (`0` only means there is none).
+fn counted(key: &str, value: Option<&str>) -> Option<&'static str> {
+    let above = value
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .is_some_and(|n| n > 0.0);
+    match key {
+        "skirts" | "skirt_loops" if above => Some("skirt_loops"),
+        "raft_layers" if above => Some("raft_layers"),
+        _ => None,
+    }
+}
+
 fn apply(
     pair: &Pair,
     to: &'static str,
@@ -365,9 +529,34 @@ pub fn import(
     let mut config = SliceConfig::default();
     let mut applied = Vec::new();
     let mut lines = Vec::with_capacity(file.pairs.len());
+    let worked_out = derived(&file.pairs);
+    for (to, value) in &worked_out {
+        if config.set(to, value).is_ok() {
+            applied.push((*to, (*value).to_string(), String::new()));
+        }
+    }
     for pair in &file.pairs {
+        let count = counted(&pair.key, pair.values.first().map(String::as_str));
         let fate = match pair.note {
             Some(note @ (PairNote::Structured | PairNote::Repeated)) => Fate::NotRead(note),
+            _ if count.is_some() => apply(
+                pair,
+                count.unwrap_or_default(),
+                Kind::Plain,
+                &mut config,
+                &mut applied,
+            ),
+            _ if DERIVED.contains(&pair.key.as_str()) || pair.key == "skirt_loops" => {
+                let to = derived_of(&pair.key);
+                match worked_out.iter().find(|(k, _)| *k == to) {
+                    Some((to, value)) => Fate::Applied {
+                        to,
+                        value: (*value).to_string(),
+                        of: None,
+                    },
+                    None => Fate::NotUsed,
+                }
+            }
             _ => match MAP.iter().find(|(from, _, _)| *from == pair.key) {
                 None => Fate::NotUsed,
                 Some((_, "pressure_advance", _)) if off => Fate::NotApplied(Why::SwitchedOff),
@@ -730,6 +919,34 @@ mod tests {
             fate(&odd, "infill_overlap"),
             Fate::NotApplied(Why::Refused(_))
         ));
+    }
+
+    #[test]
+    fn supports_and_what_holds_the_first_layer_are_worked_out_from_their_keys() {
+        let r = run(br#"{"enable_support":"1","support_on_build_plate_only":"1","support_type":"tree(auto)","brim_type":"no_brim","brim_width":"5","skirt_loops":"2","raft_layers":"0","spiral_mode":"0","ironing_type":"top","ironing_flow":"15%","slow_down_layer_time":"8","default_acceleration":"3000"}"#);
+        for (key, wanted) in [
+            ("supports", "buildplate"),
+            ("support_style", "tree"),
+            ("adhesion", "skirt"),
+            ("skirt_loops", "2"),
+            ("vase_mode", "off"),
+            ("ironing", "on"),
+            ("ironing_flow_percent", "15"),
+            ("min_layer_time_s", "8"),
+            ("accel_mm_s2", "3000"),
+        ] {
+            assert_eq!(value(&r, key), Some(wanted), "{key}: {:?}", r.applied);
+        }
+        assert_eq!(value(&r, "raft_layers"), None);
+        let r = run(br#"{"support_material":"1","raft_layers":"3","skirts":"0"}"#);
+        assert_eq!(value(&r, "supports"), Some("everywhere"));
+        assert_eq!(value(&r, "adhesion"), Some("raft"));
+        assert_eq!(value(&r, "raft_layers"), Some("3"));
+        let r = run(br#"{"support_enable":"False","adhesion_type":"brim"}"#);
+        assert_eq!(value(&r, "supports"), Some("off"));
+        assert_eq!(value(&r, "adhesion"), Some("brim"));
+        let r = run(br#"{"skirts":"0"}"#);
+        assert_eq!(value(&r, "adhesion"), Some("none"));
     }
 
     #[test]

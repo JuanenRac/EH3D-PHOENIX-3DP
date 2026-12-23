@@ -12,6 +12,14 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- **`import` brings the supports of a profile of another slicer:** whether there are supports, whether only from the bed, and tree or plain ones (`supports`, `support_style`).
+
+- **`import` brings what holds the first layer:** raft, brim or skirt, with their layers, loops and distance, worked out from the keys of the file (`adhesion`).
+
+- **`import` brings the vase mode and the ironing** (with its flow and speed) from the keys other slicers write.
+
+- **`import` brings more speeds and cooling:** solid infill, bridges and their flow, supports, the least time of a layer and the least speed, and the acceleration.
+
 - **3MF objects made of other objects (components) are read**, each placed with its own transform and that of its item, with at most 16 levels and 100000 instances; an object that contains itself is refused. It was refused before. Tested with made-up packages.
 
 - **The production extension of 3MF is read:** objects kept in other model files of the package, as the projects of several slicers are written, are read with the vertices and triangles of all the files under the same limits; files with other units or missing from the package are refused. Tested with made-up packages, not with files of other programs.
