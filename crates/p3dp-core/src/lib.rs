@@ -16,6 +16,7 @@ pub mod mesh;
 pub mod plates;
 pub mod rng;
 pub mod secret;
+pub mod suggest;
 pub mod units;
 
 pub use error::CoreError;

@@ -61,6 +61,35 @@ impl SequenceOutcome {
     }
 }
 
+/// What `--find-gap` found, in the eight languages: the least extra room that clears every part, or that none that fits the bed does.
+pub fn gap_line(lang: Lang, gap_mm: Option<f64>) -> String {
+    const FOUND: [&str; 8] = [
+        "with --gap {} nothing would be hit",
+        "con --gap {} no habría ningún choque",
+        "mit --gap {} würde nichts angestoßen",
+        "avec --gap {} rien ne serait heurté",
+        "con --gap {} non ci sarebbero urti",
+        "--gap {} を指定すると何にも当たりません",
+        "使用 --gap {} 就不会发生碰撞",
+        "com --gap {} não haveria nenhuma colisão",
+    ];
+    const NONE: [&str; 8] = [
+        "no extra room that still fits the bed avoids the collisions",
+        "ninguna separación que quepa en la cama evita los choques",
+        "kein zusätzlicher Abstand, der noch auf das Bett passt, verhindert die Kollisionen",
+        "aucun espace supplémentaire tenant sur le plateau n'évite les collisions",
+        "nessuno spazio aggiuntivo che stia sul piano evita gli urti",
+        "ベッドに収まる間隔では衝突を避けられません",
+        "在热床容纳范围内增加间距也无法避免碰撞",
+        "nenhum espaço adicional que caiba na mesa evita as colisões",
+    ];
+    let at = Lang::ALL.iter().position(|l| *l == lang).unwrap_or(0);
+    match gap_mm {
+        Some(g) => fill(FOUND[at], &[&format!("{g:.0}")]),
+        None => NONE[at].to_string(),
+    }
+}
+
 /// The figures of the head and the gantry: the careful defaults when no file is named, else the file (a mistake in it names the file).
 pub fn collision_config(settings_file: &str) -> Result<CollisionConfig, String> {
     let path = settings_file.trim();

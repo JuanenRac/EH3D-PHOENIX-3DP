@@ -8,6 +8,7 @@
 
 use crate::app_state::{profile_report, AppState};
 use crate::bambu_view;
+use crate::calibration_guide::Say;
 use crate::config::AppConfig;
 use crate::eh3dcli;
 use crate::held;
@@ -94,7 +95,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp check-profile --file PROFILE [--gcode FILE]
   phoenix-3dp check-profile ID|--file PROFILE --set \"key=value;key=value\" [--save FILE] [--force]
   phoenix-3dp mesh FILE [--max-range MM] [--max-step MM] [--printer ID] [--strict] [--config FILE]
-  phoenix-3dp calibrate temperature-tower|pressure-advance|retraction|max-flow|flow|first-layer --printer ID [--start N] [--end N] [--steps N] [--layers N] [--out FILE.gcode] [--force] [--config FILE]
+  phoenix-3dp calibrate temperature-tower|pressure-advance|retraction|max-flow|flow|first-layer|acceleration|fan --printer ID [--start N] [--end N] [--steps N] [--layers N] [--out FILE.gcode] [--force] [--pick STEP [--save SETTINGS]] [--config FILE]
   phoenix-3dp export-profile ID|FILE --target prusa-ini|orca-json [--kind printer|filament|process] [--out FILE] [--force]
   phoenix-3dp export-project MODEL --target prusa-ini|orca-json --printer ID --out FILE.3mf [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--name NAME] [--force]
   phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
@@ -103,23 +104,31 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp wss fingerprint|forget --config FILE [--lang CODE]
   phoenix-3dp wss remember FINGERPRINT --config FILE [--lang CODE]
   phoenix-3dp wss follow [--updates N] --config FILE [--lang CODE]
-  phoenix-3dp convert IN OUT [--printer ID] [--force]
+  phoenix-3dp convert IN OUT [--printer ID] [--plate N] [--force]
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
-  phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE]
-  phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"] [--paint FILE]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
-  phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set \"key=value;key=value\"]
+  phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--gap MM] [--start-gcode FILE] [--end-gcode FILE]
+  phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--gap MM] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"] [--paint FILE]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
+  phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set \"key=value;key=value\"] [--gap MM] [--find-gap]
   phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
   phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
-  phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
+  phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--paint FILE [--plate N]] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
   phoenix-3dp project list FILE.eh3d [--json]
   phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--name NAME] [--id ID]
   phoenix-3dp project layers FILE.eh3d [--layer N] [--printer ID]
   phoenix-3dp project import FILE.eh3d MODEL|FILE.gcode [--printer ID] [--name NAME] [--id ID]
   phoenix-3dp project open FILE.eh3d [--into DIR] [--printer ID] | take FILE.eh3d BRANCH NAME [--printer ID] | extract FILE.eh3d BRANCH DIR
+  phoenix-3dp settings [--search TEXT] [--settings FILE]
+  phoenix-3dp help [COMMAND]
   phoenix-3dp version
 
 Every command also takes --config FILE (the settings) and --lang CODE (en, es, de, fr, it, ja, zh, pt).
+`help COMMAND`, or `--help` after a command, shows the help of that command alone; a name, an option or a setting that is not known is told with the closest one there is.
+`settings` lists every setting of the slicer with the value the program starts from, or with those of --settings over them and the default beside the ones that differ;
+--search keeps the names that have a text.
+A 3MF may be made of objects with components and keep them in several files of the package; the items marked as not printable and the regions of a project (modifiers,
+support blockers and enforcers) are left out, and a project with a negative part is refused. `convert --plate N` takes one plate of a project; `project --paint FILE`
+writes the filament slot of every triangle (of its whole-triangle paint, its part or its object) as the file that `slice --paint` reads, and lists the filaments of the slots.
 The models are STL, OBJ and 3MF; OUT is chosen by its extension (.stl, .obj, .3mf).
 `machines` and `machine` show the catalog of printers of the suite: what each maker publishes, with its pages, the filaments and processes to start from and, with --process,
 a settings file for `slice`. `import` brings the settings of a 3MF project or of a JSON or INI profile of yours, tells every key it applied, did not apply, did not use
@@ -132,8 +141,9 @@ branch 3dp only; their exit code is 1 when there is something to read and 2 when
 `mesh` reads the map of the bed that Klipper saves or Marlin prints and tells its range, mean, deviation and largest step; going past a limit is a warning (exit code 0), and a failure
 (exit code 1) with --strict or `mesh_strict = on`. The limits are `mesh_max_range_mm` (1) and `mesh_max_step_mm` (0.3) of the settings file, `mesh_limits_<printer id> = RANGE,STEP` for one printer
 (--printer, or `default_printer`), and --max-range and --max-step win over all of them.
-`calibrate` writes the G-code of a small test piece in which one setting changes from step to step (the temperature of the nozzle, the pressure advance, the retraction, the speed that grows the flow, the factor of the flow, or the
-level of a first layer), for the dialect, the temperature limits and the volume of the printer; without --out it only lists the steps. The figures it starts from are the `calibration_*` keys of the settings file, careful ones for a 0.4 mm nozzle and PLA; a step past a limit of the printer is refused, never cut down, and nothing has been printed on a real printer.
+`calibrate` writes the G-code of a small test piece in which one setting changes from step to step (the temperature of the nozzle, the pressure advance, the retraction, the speed that grows the flow, the factor of the flow, the
+level of a first layer, the acceleration or the speed of the part fan), for the dialect, the temperature limits and the volume of the printer; without --out it only lists the steps. The figures it starts from are the `calibration_*` keys of the settings file, careful ones for a 0.4 mm nozzle and PLA; a step past a limit of the printer is refused, never cut down, and nothing has been printed on a real printer. It also says what to look at in the piece; --pick STEP, with the same
+--start, --end and --steps as the piece that was printed, gives the setting of the step you chose, and --save writes it into a settings file for `slice`, keeping its other lines.
 `link-state` reads a printer in memory with the driver of Moonraker, OctoPrint, PrusaLink or Duet, by asking and, with --live, pushed over the WebSocket of Moonraker or the SockJS socket of OctoPrint; `server-events` follows the stream of events of the
 EH3D server over a WebSocket and keeps the queue of the Device tab from it; both read only what is in memory, nothing is asked of a network or a printer.
 `export-project` writes a model with the settings of its job (printer, filament, process) as a 3MF project of another slicer, the settings in the file that program keeps them in; it has not been opened there.
@@ -146,7 +156,8 @@ without slicing, whether the job fits and keeps to the machine. --turn turns the
 catalog per tool (the first is T0) with its colour, --changes says from which layer, or from which height, another tool prints, --multi-settings and --multi-set give the purge tower and the purge, and --head-offsets
 the place of each head of a toolchanger from the first, --paint FILE (runs of triangles as COUNT:TOOL, for one part, instead of --changes) gives each layer the tool that has most of its painted surface (the colour changes between layers, never inside one); a printer without a system for several materials is refused, and so is a tower that does not fit; the package then lists one filament per tool. `check-sequence` prints the copies one after another, the lowest first, and puts the head (a profile of steps over the tip) and the gantry at every point
 of every layer against the heights of the parts already finished, with their brim and supports; the head and gantry figures are those of --collision-settings (or, with no flag, of the file the key `collision_settings` of --config names; `head_sections`, `gantry_z_mm`, `gantry_half_y_mm`, `cell_mm`, `margin_mm`, `max_conflicts`),
-careful guesses until the owner sets them for the printer, and the exit code is 1 when the head would hit a part (the moves between lines are not looked at). A name that ends in .gcode.3mf writes the package
+careful guesses until the owner sets them for the printer, and the exit code is 1 when the head would hit a part (the moves between the lines of a layer are looked at too). --gap MM leaves more room between the copies (for `slice`
+and `fit` too) and --find-gap tells the least extra room at which nothing would be hit. A name that ends in .gcode.3mf writes the package
 of a printer of the Bambu family (G-code, checksum, picture and figures; its layout is not published in full by the maker and no printer has been given one); `project` checks such
 a package and takes its G-code or its picture out. With --report it also tells the material, its cost, the time and the layers. `resins` lists the resins and, with --part-ml, what a part of that
 volume takes. `check-profile --set` edits a copy of a profile (a limit past the figure of the maker is allowed and told) and --save writes it as a profile file. `project` reads the
@@ -219,7 +230,12 @@ fn parse(args: &[String], with_value: &[&str], switches: &[&str]) -> Result<Pars
                     return Err(format!("--{name} is given twice"));
                 }
             } else {
-                return Err(format!("--{name} is not an option of this command"));
+                let known = with_value.iter().chain(switches).copied();
+                let hint = match p3dp_core::suggest::closest(name, known) {
+                    Some(w) => format!(" (did you mean --{w}?)"),
+                    None => String::new(),
+                };
+                return Err(format!("--{name} is not an option of this command{hint}"));
             }
         } else {
             positional.push(a.clone());
@@ -259,9 +275,15 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
     let Some((cmd, rest)) = args.split_first() else {
         return Outcome::usage("no command given");
     };
+    if rest.iter().any(|a| a == "--help" || a == "-h") {
+        if let Some(text) = crate::clihelp::command_help(USAGE, cmd) {
+            return Outcome::ok(text);
+        }
+    }
     match cmd.as_str() {
-        "help" | "--help" | "-h" => Outcome::ok(format!("{USAGE}\n")),
+        "help" | "--help" | "-h" => help(rest),
         "version" | "--version" | "-V" => Outcome::ok(format!("phoenix-3dp {}\n", crate::VERSION)),
+        "settings" => list_settings(rest),
         "printers" => printers(rest, env_lang),
         "machines" => machines(rest, env_lang),
         "machine" => machine(rest, env_lang),
@@ -293,8 +315,75 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
             suite_project(rest)
         }
         "project" => project(rest, env_lang),
-        other => Outcome::usage(&format!("{other:?} is not a command")),
+        other => {
+            let names = crate::clihelp::commands(USAGE);
+            let extra = ["help", "version", "settings"];
+            let hint = p3dp_core::suggest::hint(other, names.into_iter().chain(extra));
+            Outcome::usage(&format!("{other:?} is not a command{hint}"))
+        }
     }
+}
+
+/// `help [COMMAND]`: the help of the program or of one command.
+fn help(args: &[String]) -> Outcome {
+    match args {
+        [] => Outcome::ok(format!("{USAGE}\n")),
+        [name] => match crate::clihelp::command_help(USAGE, name) {
+            Some(text) => Outcome::ok(text),
+            None => Outcome::usage(&format!(
+                "{name:?} is not a command{}",
+                p3dp_core::suggest::hint(name, crate::clihelp::commands(USAGE))
+            )),
+        },
+        _ => Outcome::usage("help takes one command"),
+    }
+}
+
+/// `settings [--search TEXT]`: every setting of the slicer with the value the program starts from, or the values of a file over them.
+fn list_settings(args: &[String]) -> Outcome {
+    let p = match parse(args, &["search", "settings", "lang", "config"], &[]) {
+        Ok(p) => p,
+        Err(e) => return Outcome::usage(&e),
+    };
+    if !p.positional.is_empty() {
+        return Outcome::usage("settings takes no file: use --settings FILE");
+    }
+    let start = SliceConfig::default();
+    let config = match p.flags.get("settings") {
+        None => start.clone(),
+        Some(path) => match read_text(path)
+            .and_then(|t| SliceConfig::from_text(&t).map_err(|e| format!("{path}: {e}")))
+        {
+            Ok(c) => c,
+            Err(e) => return Outcome::fail(e),
+        },
+    };
+    let search = p
+        .flags
+        .get("search")
+        .map(|s| s.to_lowercase())
+        .unwrap_or_default();
+    let mut out = String::new();
+    for key in p3dp_slicer::config::KEYS {
+        if !key.contains(&search) {
+            continue;
+        }
+        let (Some(now), Some(first)) = (config.value_of(key), start.value_of(key)) else {
+            continue;
+        };
+        out.push_str(&format!("{key} = {now}"));
+        if now != first {
+            out.push_str(&format!("   # default {first}"));
+        }
+        out.push('\n');
+    }
+    if out.is_empty() {
+        return Outcome::fail(format!(
+            "no setting has {search:?} in its name{}",
+            p3dp_core::suggest::hint(&search, p3dp_slicer::config::KEYS)
+        ));
+    }
+    Outcome::ok(out)
 }
 
 /// The number of a flag that is a number, if the flag is given.
@@ -328,7 +417,7 @@ fn calibrate(args: &[String], env_lang: Option<&str>) -> Outcome {
     let p = match parse(
         args,
         &[
-            "printer", "config", "lang", "out", "start", "end", "steps", "layers",
+            "printer", "config", "lang", "out", "start", "end", "steps", "layers", "pick", "save",
         ],
         &["force"],
     ) {
@@ -337,7 +426,7 @@ fn calibrate(args: &[String], env_lang: Option<&str>) -> Outcome {
     };
     let [name] = p.positional.as_slice() else {
         return Outcome::usage(
-            "calibrate takes one kind: temperature-tower, pressure-advance, retraction, max-flow, flow or first-layer",
+            "calibrate takes one kind: temperature-tower, pressure-advance, retraction, max-flow, flow, first-layer, acceleration or fan",
         );
     };
     let Some(kind) = CalibrationKind::from_name(name) else {
@@ -391,6 +480,36 @@ fn calibrate(args: &[String], env_lang: Option<&str>) -> Outcome {
         Ok(c) => c,
         Err(e) => return Outcome::fail(format!("{id}: {e}")),
     };
+    if kind == CalibrationKind::Acceleration {
+        let known = match motion_limits(&profile.id) {
+            Ok(m) => m.max_acceleration_mm_s2,
+            Err(e) => return Outcome::fail(format!("{id}: {e}")),
+        };
+        if let Some(max) = known {
+            if let Some(v) = check_accelerations(&made.gcode, max).first() {
+                return Outcome::fail(format!(
+                    "{id}: {:?} is past the highest acceleration the maker states, {max} mm/s2: give a lower --end",
+                    v.command
+                ));
+            }
+        }
+    }
+    let picked = match count_flag(&p, "pick") {
+        Ok(None) if p.flags.contains_key("save") => {
+            return Outcome::usage("--save belongs to --pick")
+        }
+        Ok(None) => None,
+        Ok(Some(n)) => match (n as usize).checked_sub(1).and_then(|i| made.values.get(i)) {
+            Some(value) => Some((n, *value)),
+            None => {
+                return Outcome::usage(&format!(
+                    "--pick takes a step from 1 to {}",
+                    made.values.len()
+                ))
+            }
+        },
+        Err(e) => return Outcome::usage(&e),
+    };
     let mut out = format!(
         "{} for {}: {} steps, {} layers\n",
         kind.name(),
@@ -405,6 +524,28 @@ fn calibrate(args: &[String], env_lang: Option<&str>) -> Outcome {
             p3dp_gcode::writer::num(*v),
             kind.unit()
         ));
+    }
+    let lang = state.lang;
+    out.push_str(&format!(
+        "{} {}\n",
+        Say::Head.tr(lang),
+        Say::Look(kind).tr(lang)
+    ));
+    if let Some((step, value)) = picked {
+        let Some(key) = kind.setting() else {
+            return Outcome::fail(Say::NoSetting.tr(lang).to_string());
+        };
+        let value = p3dp_gcode::writer::num(value);
+        out.push_str(&format!(
+            "{} {key} = {value}\n",
+            fill(Say::Picked.tr(lang), &[&step.to_string()])
+        ));
+        if let Some(target) = p.flags.get("save") {
+            if let Err(e) = save_setting(target, key, &value) {
+                return Outcome::fail(e);
+            }
+            out.push_str(&format!("written to {target}\n"));
+        }
     }
     out.push_str(&format!(
         "{} lines of G-code; nothing has been printed on a real printer\n",
@@ -425,6 +566,74 @@ fn calibrate(args: &[String], env_lang: Option<&str>) -> Outcome {
         out.push_str(&format!("written to {target}\n"));
     }
     Outcome::ok(out)
+}
+
+/// Writes `key = value` into a settings file of the slicer: the line of that key is replaced, the others are kept, and a file that is not there is made. A file that is not a
+/// settings file of the slicer is left as it is.
+fn save_setting(path: &str, key: &str, value: &str) -> Result<(), String> {
+    let old = if std::path::Path::new(path).exists() {
+        read_text(path)?
+    } else {
+        String::new()
+    };
+    let mut text = String::new();
+    let mut written = false;
+    for line in old.lines() {
+        let this = line.split_once('=').map(|(k, _)| k.trim());
+        if this == Some(key) && !line.trim_start().starts_with('#') {
+            if !written {
+                text.push_str(&format!("{key} = {value}\n"));
+                written = true;
+            }
+            continue;
+        }
+        text.push_str(line);
+        text.push('\n');
+    }
+    if !written {
+        text.push_str(&format!("{key} = {value}\n"));
+    }
+    SliceConfig::from_text(&text).map_err(|e| format!("{path}: {e}"))?;
+    write_new(path, &text, true)
+}
+
+/// `convert IN.3mf OUT --plate N`: the objects of one plate of a project, as a model.
+fn convert_plate(
+    input: &str,
+    output: &str,
+    format: Format,
+    plate: u32,
+    state: &AppState,
+) -> Outcome {
+    let limits = &state.config.limits;
+    let detail = read_limited(input, limits.max_file_bytes).and_then(|bytes| {
+        p3dp_formats::threemf::read_detail(&bytes, limits, Some(plate))
+            .map_err(|e| format!("{input}: {e}"))
+    });
+    let detail = match detail {
+        Ok(d) => d,
+        Err(e) => return Outcome::fail(e),
+    };
+    if let Some(e) = detail.mesh.validate(limits).errors().next() {
+        return Outcome::fail(format!("{input}: {e}"));
+    }
+    let bytes = match write_mesh(&detail.mesh, format, "plate") {
+        Ok(b) => b,
+        Err(e) => return Outcome::fail(e.to_string()),
+    };
+    let tmp = format!("{output}.tmp-{}", std::process::id());
+    if let Err(e) = std::fs::write(&tmp, &bytes) {
+        return Outcome::fail(format!("{tmp}: {e}"));
+    }
+    if let Err(e) = std::fs::rename(&tmp, output) {
+        let _ = std::fs::remove_file(&tmp);
+        return Outcome::fail(format!("{output}: {e}"));
+    }
+    Outcome::ok(format!(
+        "{output}: plate {plate}, {} triangles, {} bytes\n",
+        detail.mesh.triangles.len(),
+        bytes.len()
+    ))
 }
 
 /// `export-profile ID|FILE --target prusa-ini|orca-json [--kind printer|filament|process]`: a printer or a filament of the catalog, or a file of slicing settings, as the
@@ -1435,7 +1644,7 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
 }
 
 fn convert(args: &[String], env_lang: Option<&str>) -> Outcome {
-    let p = match parse(args, &["printer", "config", "lang"], &["force"]) {
+    let p = match parse(args, &["printer", "config", "lang", "plate"], &["force"]) {
         Ok(p) => p,
         Err(e) => return Outcome::usage(&e),
     };
@@ -1465,6 +1674,16 @@ fn convert(args: &[String], env_lang: Option<&str>) -> Outcome {
         return Outcome::fail(format!(
             "{output}: the file exists (use --force to replace it)"
         ));
+    }
+    let plate = match count_flag(&p, "plate") {
+        Ok(n) => n,
+        Err(e) => return Outcome::usage(&e),
+    };
+    if let Some(plate) = plate {
+        if Format::from_path(input) != Some(Format::ThreeMf) {
+            return Outcome::usage("--plate takes a 3MF project as input");
+        }
+        return convert_plate(input, output, format, plate, &state);
     }
     if !state.load_model_file(input) {
         return Outcome::fail(state.status.text(state.lang));
@@ -1639,6 +1858,8 @@ struct Bed {
     turn_deg: f64,
     scale_percent: f64,
     copies: usize,
+    /// Room added between the copies, in millimetres.
+    gap_mm: f64,
 }
 
 impl Bed {
@@ -1646,6 +1867,7 @@ impl Bed {
         turn_deg: 0.0,
         scale_percent: 100.0,
         copies: 1,
+        gap_mm: 0.0,
     };
 
     fn of(p: &Parsed) -> Result<Bed, String> {
@@ -1671,6 +1893,7 @@ impl Bed {
             turn_deg: number("turn", -360.0, 360.0, 0.0)?,
             scale_percent: number("scale", SCALE_MIN * 100.0, SCALE_MAX * 100.0, 100.0)?,
             copies,
+            gap_mm: number("gap", 0.0, 1000.0, 0.0)?,
         })
     }
 
@@ -1716,7 +1939,7 @@ impl Bed {
         plate.duplicate(id, self.copies - 1);
         // what the settings lay round a part, and the clearance of the bed
         let round = machine_check::fit([0.0; 3], volume_mm, config, None).needs_mm[0] / 2.0;
-        let gap = 2.0 * (round - config.bed_margin_mm).max(0.0) + COPY_GAP_MM;
+        let gap = 2.0 * (round - config.bed_margin_mm).max(0.0) + COPY_GAP_MM + self.gap_mm;
         let arranged = plate.arrange(bed, gap, round);
         if !arranged.left_out.is_empty() {
             return Err(fill(
@@ -1842,6 +2065,7 @@ fn fit_job(args: &[String], env_lang: Option<&str>) -> Outcome {
             "turn",
             "scale",
             "copies",
+            "gap",
             "start-gcode",
             "end-gcode",
         ],
@@ -2032,6 +2256,7 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
             "turn",
             "scale",
             "copies",
+            "gap",
             "save-settings",
             "tools",
             "changes",
@@ -2518,10 +2743,11 @@ fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
             "turn",
             "scale",
             "copies",
+            "gap",
             "collision-settings",
             "collision-set",
         ],
-        &["hardened"],
+        &["hardened", "find-gap"],
     ) {
         Ok(p) => p,
         Err(e) => return Outcome::usage(&e),
@@ -2580,7 +2806,7 @@ fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
         Ok(m) => m,
         Err(e) => return Outcome::fail(e.to_string()),
     };
-    let mut config = match job_config(&p, &profile, state.lang) {
+    let config = match job_config(&p, &profile, state.lang) {
         Ok(j) => j.config,
         Err(e) => return e,
     };
@@ -2590,32 +2816,42 @@ fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
     let Some(mesh) = state.model.as_ref() else {
         return Outcome::fail("no model".to_string());
     };
-    let plate = match bed.plate(mesh, machine.volume_mm, &config, state.lang) {
-        Ok(pl) => pl,
+    let lang = state.lang;
+    // the check of the copies laid with a given room between them
+    let check = |bed: Bed| -> Result<(Vec<usize>, Vec<p3dp_slicer::collide::Collision>), String> {
+        let plate = bed.plate(mesh, machine.volume_mm, &config, lang)?;
+        // every part is sliced where it stands on the bed
+        let mut placed = config.clone();
+        placed.placement = Placement::Origin;
+        let mut plans = Vec::new();
+        for (i, o) in plate.objects.iter().enumerate() {
+            let plan = o
+                .world_mesh()
+                .map_err(|e| e.to_string())
+                .and_then(|m| p3dp_slicer::plan(&m, &machine, &placed).map_err(|e| e.to_string()))
+                .map_err(|e| format!("{model}: part {}: {e}", i + 1))?;
+            plans.push((i + 1, plan));
+        }
+        let parts: Vec<Part> = plans
+            .iter()
+            .map(|(id, plan)| Part { id: *id, plan })
+            .collect();
+        check_sequence_shapes(&parts, &collide).map_err(|e| format!("{model}: {e}"))
+    };
+    let (order, hits) = match check(bed) {
+        Ok(r) => r,
         Err(e) => return Outcome::fail(e),
     };
-    // every part is sliced where it stands on the bed
-    config.placement = Placement::Origin;
-    let mut plans = Vec::new();
-    for (i, o) in plate.objects.iter().enumerate() {
-        let sliced = o
-            .world_mesh()
-            .map_err(|e| e.to_string())
-            .and_then(|m| p3dp_slicer::plan(&m, &machine, &config).map_err(|e| e.to_string()));
-        match sliced {
-            Ok(plan) => plans.push((i + 1, plan)),
-            Err(e) => return Outcome::fail(format!("{model}: part {}: {e}", i + 1)),
-        }
-    }
-    let parts: Vec<Part> = plans
-        .iter()
-        .map(|(id, plan)| Part { id: *id, plan })
-        .collect();
-    let (order, hits) = match check_sequence_shapes(&parts, &collide) {
-        Ok(r) => r,
-        Err(e) => return Outcome::fail(format!("{model}: {e}")),
-    };
-    let lang = state.lang;
+    let gap = (!hits.is_empty() && p.flags.contains_key("find-gap")).then(|| {
+        clearing_gap(bed.gap_mm, |extra| {
+            check(Bed {
+                gap_mm: extra,
+                ..bed
+            })
+            .ok()
+            .map(|(_, h)| h.is_empty())
+        })
+    });
     let found = SequenceOutcome { order, hits };
     let mut out = String::new();
     for line in found.lines(lang) {
@@ -2623,6 +2859,10 @@ fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
         out.push('\n');
     }
     let hits = found.hits;
+    if let Some(gap) = gap {
+        out.push_str(&crate::sequence_check::gap_line(lang, gap));
+        out.push('\n');
+    }
     out.push_str(Msg::SimulatorOnly.tr(lang));
     out.push('\n');
     Outcome {
@@ -2630,6 +2870,36 @@ fn check_sequence(args: &[String], env_lang: Option<&str>) -> Outcome {
         out,
         err: String::new(),
     }
+}
+
+/// The least extra room between the copies, to the millimetre, at which nothing is hit; `None` when no room that still fits the bed clears it. `clears` says, for an extra
+/// room, whether nothing is hit, and nothing when the copies no longer fit.
+fn clearing_gap(start: f64, clears: impl Fn(f64) -> Option<bool>) -> Option<f64> {
+    let (mut fails, mut step) = (start, 8.0);
+    let mut works = loop {
+        let next = fails + step;
+        match clears(next) {
+            Some(true) => break next,
+            Some(false) => {
+                fails = next;
+                step *= 2.0;
+            }
+            // past what fits: look closer to the last one that did
+            None => step /= 2.0,
+        }
+        if step < 1.0 || fails > 1000.0 {
+            return None;
+        }
+    };
+    while works - fails > 1.0 {
+        let middle = ((works + fails) / 2.0).floor();
+        if clears(middle) == Some(true) {
+            works = middle;
+        } else {
+            fails = middle;
+        }
+    }
+    Some(works.ceil())
 }
 
 /// What the flags of `slice` ask for several materials; nothing when no tools are named. Tools and `--filament` are two ways to say the material, and both at once is a mistake.
@@ -3083,6 +3353,8 @@ fn project(args: &[String], env_lang: Option<&str>) -> Outcome {
             "light-power",
             "thumbnail",
             "extract-gcode",
+            "paint",
+            "plate",
         ],
         &["force"],
     ) {
@@ -3176,11 +3448,103 @@ fn project(args: &[String], env_lang: Option<&str>) -> Outcome {
     for (k, v) in &info.settings {
         out.push_str(&format!("{k} = {v}\n"));
     }
+    for line in filament_slots(&bytes, &state.config.limits) {
+        out.push_str(&line);
+    }
     if info.has_gcode {
         out.push_str("the package carries G-code\n");
     }
+    if let Some(target) = p.flags.get("paint") {
+        let plate = match count_flag(&p, "plate") {
+            Ok(n) => n,
+            Err(e) => return Outcome::usage(&e),
+        };
+        match paint_of(
+            &bytes,
+            &state.config.limits,
+            plate,
+            target,
+            p.flags.contains_key("force"),
+        ) {
+            Ok(text) => out.push_str(&text),
+            Err(e) => return Outcome::fail(format!("{file}: {e}")),
+        }
+    } else if p.flags.contains_key("plate") {
+        return Outcome::usage("--plate belongs to --paint");
+    }
     out.push_str("read only: nothing was changed and the model itself was not read\n");
     package_report(file, &bytes, out, &p, &state)
+}
+
+/// The filament of every slot of a project, from its settings: the type and the colour, as far as the project says them.
+fn filament_slots(bytes: &[u8], limits: &p3dp_core::Limits) -> Vec<String> {
+    let Ok(file) = p3dp_formats::settings_import::read_settings(bytes, limits) else {
+        return Vec::new();
+    };
+    let values = |key: &str| {
+        file.pairs
+            .iter()
+            .find(|p| p.key == key)
+            .map(|p| p.values.clone())
+            .unwrap_or_default()
+    };
+    let (types, colours) = (values("filament_type"), values("filament_colour"));
+    // one filament and no colour says nothing that the settings do not
+    if colours.is_empty() && types.len() < 2 {
+        return Vec::new();
+    }
+    (0..types.len().max(colours.len()).min(16))
+        .map(|i| {
+            let word = |v: &[String]| v.get(i).filter(|s| !s.is_empty()).cloned();
+            format!(
+                "slot {}: {}{}\n",
+                i + 1,
+                word(&types).unwrap_or_else(|| "?".to_string()),
+                word(&colours).map_or(String::new(), |c| format!(" {c}"))
+            )
+        })
+        .collect()
+}
+
+/// Writes the paint of a project as the file that `slice --paint` reads (runs of triangles as COUNT:TOOL), and tells which slot each tool stands for.
+fn paint_of(
+    bytes: &[u8],
+    limits: &p3dp_core::Limits,
+    plate: Option<u32>,
+    target: &str,
+    force: bool,
+) -> Result<String, String> {
+    let detail =
+        p3dp_formats::threemf::read_detail(bytes, limits, plate).map_err(|e| e.to_string())?;
+    let highest = detail.slots.iter().copied().max().unwrap_or(0).max(1);
+    if detail.slots.iter().all(|s| *s == 0) {
+        return Err("the project says no filament slot for any triangle".to_string());
+    }
+    let mut runs: Vec<(usize, u8)> = Vec::new();
+    for slot in &detail.slots {
+        let tool = slot.saturating_sub(1);
+        match runs.last_mut() {
+            Some((n, t)) if *t == tool => *n += 1,
+            _ => runs.push((1, tool)),
+        }
+    }
+    let mut text =
+        String::from("# the filament slots of a project: COUNT:TOOL, tool 0 is slot 1\n");
+    for (n, tool) in &runs {
+        text.push_str(&format!("{n}:{tool}\n"));
+    }
+    write_new(target, &text, force)?;
+    let mut out = format!(
+        "{} triangles: {} painted, {} painted only in part (they keep the slot of their object), {} parts left out\n",
+        detail.slots.len(),
+        detail.painted,
+        detail.painted_partly,
+        detail.left_out
+    );
+    out.push_str(&format!(
+        "written to {target}: slice the same model with --tools and {highest} filaments, in the order of the slots\n"
+    ));
+    Ok(out)
 }
 
 #[cfg(test)]

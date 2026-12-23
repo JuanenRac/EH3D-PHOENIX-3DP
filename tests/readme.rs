@@ -109,6 +109,8 @@ fn the_readmes_show_only_commands_the_program_has() {
         "project",
         "version",
         "gui",
+        "help",
+        "settings",
     ];
     for name in NAMES {
         let text = std::fs::read_to_string(root().join(name)).unwrap();

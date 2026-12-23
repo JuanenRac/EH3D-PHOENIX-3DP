@@ -176,7 +176,11 @@ impl AppState {
             self.printer_id = found;
             true
         } else {
-            self.status = Status::Problem(format!("{id}: no such printer"));
+            let ids = self.catalog.profiles.iter().map(|p| p.id.as_str());
+            self.status = Status::Problem(format!(
+                "{id}: no such printer{}",
+                p3dp_core::suggest::hint(id, ids)
+            ));
             false
         }
     }

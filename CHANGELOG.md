@@ -12,6 +12,28 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- **`help COMMAND` and `--help` after a command** show the help of that command alone.
+
+- **A command or an option that is not known is told with the closest one there is.**
+
+- **A setting of the slicer or a printer that is not known is told with the closest name.**
+
+- **`settings` lists every setting of the slicer** with its value and, over a file, the default beside what differs; `--search` filters by name.
+
+- **`convert --plate N` takes one plate of a 3MF project** as a model.
+
+- **`project` lists the filaments of the slots** of a project, with type and colour.
+
+- **`project --paint FILE` reads the colours of a project:** the whole-triangle paint of each triangle, or the slot of its part or object, is written as the paint file of `slice --paint`; triangles painted only in part are counted and keep the slot of their object. Nothing is painted inside a layer.
+
+- **Guided calibrations say what to look at** in each test piece, in the eight languages.
+
+- **`calibrate --pick STEP` gives the setting of the step you chose**, and `--save FILE` writes it into a settings file of `slice`, keeping its other lines.
+
+- **`--gap MM` leaves more room between copies** (`slice`, `fit`, `check-sequence`).
+
+- **`check-sequence --find-gap` tells the least extra room between the copies at which the head hits nothing**, in the eight languages.
+
 - **A calibration tower of accelerations** (`calibrate acceleration`, `M204`), to see where the walls begin to ring; a step past `calibration_max_accel_mm_s2` (6000) or past what the maker states is refused. Never printed.
 
 - **A calibration tower of the part fan** (`calibrate fan`), one fan speed for each step. Never printed.

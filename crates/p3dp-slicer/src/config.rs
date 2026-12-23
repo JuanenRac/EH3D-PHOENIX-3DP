@@ -671,7 +671,12 @@ impl SliceConfig {
             "pause_at_layers" => self.pause_at_layers = pauses(key, value)?,
             "progress_marks" => self.progress_marks = kv::on_off(key, value)?,
             "skirt_min_length_mm" => self.skirt_min_length_mm = f(0.0, 10_000.0)?,
-            other => return Err(invalid(format!("{other}: not a setting of the slicer"))),
+            other => {
+                return Err(invalid(format!(
+                    "{other}: not a setting of the slicer{}",
+                    p3dp_core::suggest::hint(other, KEYS)
+                )))
+            }
         }
         Ok(())
     }
