@@ -8,9 +8,11 @@
 //! as a rectangle that begins at some height over the tip), and the gantry is one more step that reaches across the whole width of the bed. While a part is printed, at every
 //! point of every layer, the head is put there: if a finished part reaches above where a step of the head begins, over any cell that step covers, that is a collision.
 //!
+//! The moves between two lines of a layer are looked at too, at the height of the layer (a lift of the nozzle would only make them safer).
+//!
 //! The parts are printed from the lowest to the tallest, so the tallest has nothing to hit afterwards. The figures of the head are the ones of the settings; the ones given by
-//! default are careful guesses and not from a maker: the owner sets them for the printer. The moves between paths are not checked (only the points where the plastic is laid), and
-//! nothing has been tried on a printer.
+//! default are careful guesses and not from a maker: the owner sets them for the printer. Nothing has been tried on a
+//! printer.
 
 use crate::error::SliceError;
 use crate::plan::Plan;
@@ -381,6 +383,8 @@ pub fn check_sequence(
             // the cells the lines of the layer cover, each once
             let mut cells: BTreeSet<(i64, i64)> = BTreeSet::new();
             let mut points: Vec<[f64; 2]> = Vec::new();
+            // where the nozzle is left by the line before
+            let mut last: Option<[f64; 2]> = None;
             for p in &layer.paths {
                 let closing = p.closed.then(|| p.points.first()).flatten();
                 let mut pts = p.points.iter().chain(closing);
@@ -396,6 +400,15 @@ pub fn check_sequence(
                         points.push(q);
                     }
                 };
+                if let Some(a) = last {
+                    let steps = ((from[0] - a[0]).hypot(from[1] - a[1]) / cfg.cell_mm)
+                        .ceil()
+                        .max(1.0) as usize;
+                    for i in 1..steps {
+                        let t = i as f64 / steps as f64;
+                        put([a[0] + (from[0] - a[0]) * t, a[1] + (from[1] - a[1]) * t]);
+                    }
+                }
                 put(*from);
                 for to in pts {
                     let len = (to[0] - from[0]).hypot(to[1] - from[1]);
@@ -409,6 +422,7 @@ pub fn check_sequence(
                     }
                     from = to;
                 }
+                last = Some(*from);
             }
             for q in &points {
                 for &f in finished {
@@ -540,6 +554,40 @@ mod tests {
         assert!((m.top() - 30.0).abs() < 0.3);
         assert!(m.highest_in(0.0, 40.0, 0.0, 40.0) < 1e-9);
         assert!(m.highest_in(0.0, 55.0, 0.0, 55.0) > 20.0);
+    }
+
+    #[test]
+    fn a_move_between_two_lines_that_crosses_a_finished_part_is_a_collision() {
+        let finished = slice_at(100.0, 100.0, 2.0);
+        let mut printing = slice_at(200.0, 200.0, 50.0);
+        let line = |x: f64| crate::plan::Path {
+            kind: printing.layers[0].paths[0].kind,
+            points: vec![[x, 110.0], [x + 1.0, 110.0]],
+            closed: false,
+            width_mm: 0.4,
+        };
+        let lines = vec![line(50.0), line(170.0)];
+        printing.layers[0].paths = lines;
+        let parts = [
+            Part {
+                id: 1,
+                plan: &finished,
+            },
+            Part {
+                id: 2,
+                plan: &printing,
+            },
+        ];
+        let cfg = CollisionConfig {
+            gantry_half_y_mm: 0.0,
+            ..CollisionConfig::default()
+        };
+        let (_, hits) = check_sequence(&parts, &cfg).unwrap();
+        let first = hits
+            .iter()
+            .find(|h| h.layer == 0)
+            .expect("a hit on the move");
+        assert!(first.at[0] > 60.0 && first.at[0] < 160.0, "{first:?}");
     }
 
     #[test]

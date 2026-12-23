@@ -5,7 +5,7 @@
 // =============================================================================
 //! Guided calibrations: small programs that print a test piece in which one setting changes from step to step, so a person can look at the piece and pick the step that
 //! is best. A temperature tower, a tower of pressure advance, a pair of posts for the retraction, a tower of speeds that grows the flow, a row of boxes with different flow
-//! factors and a first layer of squares for the level of the bed. Every program goes through the [`Writer`], so a temperature above the limit of the model, a point outside the
+//! factors, a first layer of squares for the level of the bed, a tower of accelerations for the ringing of the walls and a tower of fan speeds for the cooling. Every program goes through the [`Writer`], so a temperature above the limit of the model, a point outside the
 //! build volume or a feed that makes no sense is an error and nothing is written. The settings are conservative and live in the settings file (the keys `calibration_*`).
 //! Nothing here has been printed on a real printer.
 
@@ -50,16 +50,22 @@ pub enum Kind {
     Flow,
     /// A single layer of squares over the bed.
     FirstLayer,
+    /// A tower whose acceleration grows at each step, to see where the walls begin to ring.
+    Acceleration,
+    /// A tower whose part fan changes at each step.
+    Fan,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 8] = [
         Kind::TemperatureTower,
         Kind::PressureAdvance,
         Kind::Retraction,
         Kind::MaxFlow,
         Kind::Flow,
         Kind::FirstLayer,
+        Kind::Acceleration,
+        Kind::Fan,
     ];
 
     pub fn name(self) -> &'static str {
@@ -70,6 +76,8 @@ impl Kind {
             Kind::MaxFlow => "max-flow",
             Kind::Flow => "flow",
             Kind::FirstLayer => "first-layer",
+            Kind::Acceleration => "acceleration",
+            Kind::Fan => "fan",
         }
     }
 
@@ -87,6 +95,22 @@ impl Kind {
             Kind::MaxFlow => "mm3/s",
             Kind::Flow => "flow factor",
             Kind::FirstLayer => "squares on a side",
+            Kind::Acceleration => "mm/s2",
+            Kind::Fan => "per cent of fan",
+        }
+    }
+
+    /// The setting of the slicer that the chosen step is written to; the level of the bed has none.
+    pub fn setting(self) -> Option<&'static str> {
+        match self {
+            Kind::TemperatureTower => Some("nozzle_c"),
+            Kind::PressureAdvance => Some("pressure_advance"),
+            Kind::Retraction => Some("retract_mm"),
+            Kind::MaxFlow => Some("max_volumetric_flow_mm3_s"),
+            Kind::Flow => Some("extrusion_multiplier"),
+            Kind::FirstLayer => None,
+            Kind::Acceleration => Some("accel_mm_s2"),
+            Kind::Fan => Some("fan_percent"),
         }
     }
 }
@@ -110,6 +134,8 @@ pub struct CalibrationSettings {
     pub max_retract_mm: f64,
     /// The side of the tower, in mm.
     pub tower_mm: f64,
+    /// The highest acceleration a step of the tower of accelerations may ask for, in mm/s2.
+    pub max_accel_mm_s2: f64,
 }
 
 impl Default for CalibrationSettings {
@@ -125,6 +151,7 @@ impl Default for CalibrationSettings {
             max_flow_mm3_s: 12.0,
             max_retract_mm: 6.0,
             tower_mm: 20.0,
+            max_accel_mm_s2: 6000.0,
         }
     }
 }
@@ -148,6 +175,7 @@ impl CalibrationSettings {
             "max_flow_mm3_s" => self.max_flow_mm3_s = float(1.0, 40.0)?,
             "max_retract_mm" => self.max_retract_mm = float(0.0, 15.0)?,
             "tower_mm" => self.tower_mm = float(10.0, 100.0)?,
+            "max_accel_mm_s2" => self.max_accel_mm_s2 = float(100.0, 100_000.0)?,
             _ => return Err(format!("{key}: not a setting of the calibrations")),
         }
         Ok(true)
@@ -156,7 +184,7 @@ impl CalibrationSettings {
     /// The settings as lines of the settings file (`set` reads them back).
     pub fn to_text(&self) -> String {
         format!(
-            "{p}nozzle_mm = {}\n{p}layer_mm = {}\n{p}filament_mm = {}\n{p}nozzle_c = {}\n{p}bed_c = {}\n{p}speed_mm_s = {}\n{p}fan_pct = {}\n{p}max_flow_mm3_s = {}\n{p}max_retract_mm = {}\n{p}tower_mm = {}\n",
+            "{p}nozzle_mm = {}\n{p}layer_mm = {}\n{p}filament_mm = {}\n{p}nozzle_c = {}\n{p}bed_c = {}\n{p}speed_mm_s = {}\n{p}fan_pct = {}\n{p}max_flow_mm3_s = {}\n{p}max_retract_mm = {}\n{p}tower_mm = {}\n{p}max_accel_mm_s2 = {}\n",
             self.nozzle_mm,
             self.layer_mm,
             self.filament_mm,
@@ -167,6 +195,7 @@ impl CalibrationSettings {
             self.max_flow_mm3_s,
             self.max_retract_mm,
             self.tower_mm,
+            self.max_accel_mm_s2,
             p = KEY_PREFIX
         )
     }
@@ -268,6 +297,18 @@ pub fn default_sweep(kind: Kind, s: &CalibrationSettings) -> Sweep {
             end: 3.0,
             steps: 1,
             layers_per_step: 1,
+        },
+        Kind::Acceleration => Sweep {
+            start: 1000.0,
+            end: s.max_accel_mm_s2.min(5000.0),
+            steps: 5,
+            layers_per_step: 15,
+        },
+        Kind::Fan => Sweep {
+            start: 0.0,
+            end: 100.0,
+            steps: 5,
+            layers_per_step: 15,
         },
     }
 }
@@ -378,6 +419,8 @@ pub fn generate(
             Kind::MaxFlow => !(*v > 0.0 && *v <= s.max_flow_mm3_s),
             Kind::Flow => !(0.8..=1.2).contains(v),
             Kind::FirstLayer => v.fract() != 0.0 || !(1.0..=5.0).contains(v),
+            Kind::Acceleration => !(100.0..=s.max_accel_mm_s2).contains(v),
+            Kind::Fan => !(0.0..=100.0).contains(v),
         };
         if wrong {
             return Err(GcodeError::Value(format!(
@@ -444,6 +487,7 @@ fn tower(
     };
     let mut retract = 0.0;
     let mut wall_feed = feed;
+    let mut fan = None;
     for layer in 0..total {
         let step = (layer / sweep.layers_per_step) as usize;
         let z = s.layer_mm * f64::from(layer + 1);
@@ -463,10 +507,19 @@ fn tower(
                 Kind::PressureAdvance => w.set_pressure_advance(v)?,
                 Kind::Retraction => retract = v,
                 Kind::MaxFlow => wall_feed = v / (width * s.layer_mm) * 60.0,
+                Kind::Acceleration => w.set_acceleration(v)?,
+                Kind::Fan => fan = Some(v),
                 Kind::Flow | Kind::FirstLayer => {}
             }
         }
-        if layer == 1 {
+        // the first layer is printed with no fan; the tower of the fan then keeps to its own steps
+        if kind == Kind::Fan {
+            if let Some(v) = fan.filter(|_| layer > 0) {
+                if layer == 1 || layer.is_multiple_of(sweep.layers_per_step) {
+                    w.set_fan(v)?;
+                }
+            }
+        } else if layer == 1 {
             w.set_fan(s.fan_pct)?;
         }
         let this_feed = if layer == 0 {

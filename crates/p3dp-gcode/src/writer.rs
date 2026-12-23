@@ -293,6 +293,17 @@ impl Writer {
         Ok(())
     }
 
+    /// The acceleration of the moves that print and travel from here on (`M204 S`, which Marlin, Klipper, RepRapFirmware and the Bambu printers take).
+    pub fn set_acceleration(&mut self, mm_s2: f64) -> Result<(), GcodeError> {
+        if !mm_s2.is_finite() || !(50.0..=100_000.0).contains(&mm_s2) {
+            return Err(GcodeError::Value(format!(
+                "the acceleration {mm_s2} is not from 50 to 100000 mm/s2"
+            )));
+        }
+        self.push(format!("M204 S{}", num(mm_s2)));
+        Ok(())
+    }
+
     /// How far the print is and how many minutes are left (`M73`), which RepRapFirmware does not take.
     pub fn progress(&mut self, percent: u32, minutes_left: u32) {
         if self.dialect != Dialect::Rrf {

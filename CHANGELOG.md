@@ -12,6 +12,10 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- **A calibration tower of accelerations** (`calibrate acceleration`, `M204`), to see where the walls begin to ring; a step past `calibration_max_accel_mm_s2` (6000) or past what the maker states is refused. Never printed.
+
+- **A calibration tower of the part fan** (`calibrate fan`), one fan speed for each step. Never printed.
+
 - **`import` brings the supports of a profile of another slicer:** whether there are supports, whether only from the bed, and tree or plain ones (`supports`, `support_style`).
 
 - **`import` brings what holds the first layer:** raft, brim or skirt, with their layers, loops and distance, worked out from the keys of the file (`adhesion`).
@@ -51,6 +55,8 @@ All notable changes to this project are documented here.
 - The README now starts with the name and e-mail of the author.
 
 ### Fixed
+
+- **`check-sequence` looks at the moves between the lines of a layer too:** a travel that crosses a finished part was not seen.
 
 - **A mirrored object of a 3MF keeps its faces outwards:** a transform that mirrors turned the surface inside out and the slicer refused the model.
 
