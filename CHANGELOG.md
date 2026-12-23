@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The secure WebSocket can now be used from the command line and from the window (off by default; tried only against a server made for tests, never on a printer):** `phoenix-3dp wss fingerprint` shows the certificate at `wss_host` and sends nothing, `wss remember FINGERPRINT` writes it to the settings file only when it is the one the certificate shows, `wss forget` takes it out and `wss follow [--updates N]` reads the live state from that certificate only; the Device tab has a section «Secure link» with the same steps, where a certificate is remembered only after you tick that you compared it. Nothing is connected while `wss_link` is off, a remembered certificate is never replaced without forgetting it first, and the API key comes from `EH3D_WSS_API_KEY` or is typed for that run, never written. New texts in the 8 languages.
+
 - **A printer that never stops answering can no longer hold the link (tested with made-up streams, nothing was tried on a printer):** each read had a time limit but the whole answer had none, and `100 Continue` could be repeated for ever. A whole answer now has 120 seconds by default (`total_timeout_ms` of the limits of the connection), at most 3 `100 Continue` are taken, and sending a request has a limit too.
 
 - **A package (3MF and the other ZIP files) with a name used twice or too much inside is refused (new setting `limit_max_total_inflated_mib`; tested with made-up packages):** two entries of one name (case and leading slash apart) let two readers see different files, and only each entry had a limit, so thousands of entries could inflate far past it together. The total is 1024 MiB by default (1 to 16384).

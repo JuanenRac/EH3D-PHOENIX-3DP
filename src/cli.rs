@@ -100,6 +100,9 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp bambu-state FILE|--simulate [--seed N] [--steps N] [--upto N] [--lang CODE] [--config FILE]
   phoenix-3dp bambu-direct status|fingerprint|set-code|forget-code|forget-certificate --config FILE [--lang CODE]
   phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extrude MM|nozzle C|bed C|fan PERCENT|start PATH --config FILE [--yes]
+  phoenix-3dp wss fingerprint|forget --config FILE [--lang CODE]
+  phoenix-3dp wss remember FINGERPRINT --config FILE [--lang CODE]
+  phoenix-3dp wss follow [--updates N] --config FILE [--lang CODE]
   phoenix-3dp convert IN OUT [--printer ID] [--force]
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
@@ -276,6 +279,7 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         "bambu-direct" => {
             crate::bambu_directcli::run(rest, env_lang, crate::bambu_directcli::Deps::system())
         }
+        "wss" => crate::wss_cli::run(rest, env_lang),
         "fit" => fit_job(rest, env_lang),
         "slice" => slice(rest, env_lang),
         "check-sequence" => check_sequence(rest, env_lang),
@@ -2290,7 +2294,7 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
 }
 
 /// The lines that tell a state: its name and a line for each heater and for the job.
-fn state_lines(st: &p3dp_link::PrinterState, lang: Lang) -> String {
+pub(crate) fn state_lines(st: &p3dp_link::PrinterState, lang: Lang) -> String {
     let mut out = format!("{}\n", crate::i18n::state_text(st.state, lang));
     for b in crate::device::state_bars(st, lang) {
         out.push_str(&format!("  {}: {}\n", b.label, b.figures));

@@ -8,10 +8,13 @@
 //! the certificate that is shown before one byte of the WebSocket (and of the API key) is written. There is no setting that takes any certificate, and no fingerprint means no
 //! connection. The key of the API is not a setting: the caller gives it. The `ws://` link of the small client is not touched. It has been tried only against a server on a socket of
 //! this computer, never against a printer.
+//!
+//! The first use of a printer is the one moment with no fingerprint: [`WssConfig::peek`] reads the certificate that is shown and writes nothing to it, and [`WssConfig::confirm`]
+//! gives the line to remember only when the person gives back the fingerprint they saw. It is never remembered by itself, and another one is never put over a remembered one.
 
 use p3dp_core::kv;
 use p3dp_link::pin::Fingerprint;
-use p3dp_link::tls::TlsConnector;
+use p3dp_link::tls::{connect_first_use, TlsConnector};
 use p3dp_link::{live, sockjs, PrinterState};
 use p3dp_tls::wss::{connect_wss, WssLimits};
 use p3dp_tls::RustlsConnector;
@@ -63,6 +66,29 @@ impl fmt::Display for Problem {
             }
         })
     }
+}
+
+/// A certificate that was read at an address and not yet trusted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown {
+    /// `host:port` at which it was read.
+    pub address: String,
+    pub fingerprint: Fingerprint,
+}
+
+/// Why the certificate of a first use is not read or not remembered.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FirstUse {
+    /// The settings do not allow a connection (off, or no address).
+    Settings(Problem),
+    /// Nothing answered at the address with TLS.
+    Unreachable,
+    /// The address of the settings is not the one the certificate was read at.
+    Moved,
+    /// The fingerprint that the person confirmed is not the one that was shown (this is the one shown).
+    Mismatch(Fingerprint),
+    /// Another certificate is remembered already: it has to be forgotten first.
+    AlreadyPinned,
 }
 
 /// The settings of the secure WebSocket.
@@ -195,6 +221,54 @@ impl WssConfig {
         Fingerprint::parse(&self.fingerprint).map_err(|_| Problem::NoFingerprint)
     }
 
+    /// `host:port` of the settings.
+    pub fn address(&self) -> String {
+        format!("{}:{}", self.host, self.port)
+    }
+
+    /// Whether the settings allow a connection at all: switched on and with an address. No fingerprint is asked for here.
+    pub fn reachable(&self) -> Result<(), Problem> {
+        if !self.enabled {
+            return Err(Problem::Off);
+        }
+        if self.host.is_empty() {
+            return Err(Problem::NoHost);
+        }
+        Ok(())
+    }
+
+    /// Reads the certificate that is shown at the address: the TLS handshake and nothing else, no byte of the program or of the API key is written, and the channel is closed.
+    /// Nothing is trusted and nothing is kept: the person has to compare the fingerprint and give it back to [`WssConfig::confirm`].
+    pub fn peek(&self, connector: &mut dyn TlsConnector) -> Result<Shown, FirstUse> {
+        self.reachable().map_err(FirstUse::Settings)?;
+        let mut channel = connect_first_use(connector, &self.host, self.port)
+            .map_err(|_| FirstUse::Unreachable)?;
+        let fingerprint = *channel.fingerprint();
+        channel.close();
+        Ok(Shown {
+            address: self.address(),
+            fingerprint,
+        })
+    }
+
+    /// The value of `wss_fingerprint` to keep after a first use: only when `seen` (what the person says they saw and compared) is the certificate that was shown, the address is
+    /// still the same and no other certificate is remembered.
+    pub fn confirm(&self, shown: &Shown, seen: &Fingerprint) -> Result<String, FirstUse> {
+        self.reachable().map_err(FirstUse::Settings)?;
+        if shown.address != self.address() {
+            return Err(FirstUse::Moved);
+        }
+        if *seen != shown.fingerprint {
+            return Err(FirstUse::Mismatch(shown.fingerprint));
+        }
+        if !self.fingerprint.is_empty()
+            && Fingerprint::parse(&self.fingerprint).ok() != Some(shown.fingerprint)
+        {
+            return Err(FirstUse::AlreadyPinned);
+        }
+        Ok(shown.fingerprint.to_hex())
+    }
+
     /// The connector that really opens TLS connections, with the time of the settings.
     pub fn network_connector(&self) -> RustlsConnector {
         RustlsConnector {
@@ -308,6 +382,34 @@ mod tests {
         assert_eq!(c.path(), "/sockjs/websocket");
         c.set("wss_path", "/proxy/websocket").unwrap();
         assert_eq!(c.path(), "/proxy/websocket");
+    }
+
+    #[test]
+    fn a_certificate_is_remembered_only_when_the_person_gives_back_what_was_shown() {
+        let mut c = WssConfig::default();
+        let mut never = p3dp_link::tls::NoTls;
+        assert_eq!(c.peek(&mut never), Err(FirstUse::Settings(Problem::Off)));
+        c.set("wss_link", "on").unwrap();
+        assert_eq!(c.peek(&mut never), Err(FirstUse::Settings(Problem::NoHost)));
+        c.set("wss_host", "printer.local").unwrap();
+        assert_eq!(c.peek(&mut never), Err(FirstUse::Unreachable));
+        let (a, b) = (
+            Fingerprint::parse(&fp('a')).unwrap(),
+            Fingerprint::parse(&fp('b')).unwrap(),
+        );
+        let shown = Shown {
+            address: c.address(),
+            fingerprint: a,
+        };
+        assert_eq!(c.confirm(&shown, &b), Err(FirstUse::Mismatch(a)));
+        assert_eq!(c.confirm(&shown, &a).unwrap(), a.to_hex());
+        c.set("wss_port", "5001").unwrap();
+        assert_eq!(c.confirm(&shown, &a), Err(FirstUse::Moved));
+        c.set("wss_port", "443").unwrap();
+        c.set("wss_fingerprint", &fp('b')).unwrap();
+        assert_eq!(c.confirm(&shown, &a), Err(FirstUse::AlreadyPinned));
+        c.set("wss_link", "off").unwrap();
+        assert_eq!(c.confirm(&shown, &a), Err(FirstUse::Settings(Problem::Off)));
     }
 
     #[test]

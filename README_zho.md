@@ -19,12 +19,12 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.1.9-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
-  <img src="https://img.shields.io/badge/Tests-1710-4CAF50.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1719-4CAF50.svg" alt="Tests">
 </p>
 
 ---
 
-**诚实检查 - 今天真正能运行的内容：** 一个由八个库和一个命令行程序（`phoenix-3dp`）组成的 Rust 工作区，带有 1710 个可在电脑上运行的测试。它读取并检查 STL、OBJ 和 3MF 模型，包含一个由公开数据建立的 120 个打印机配置的目录（没有一个在机器上试过），为 Marlin、Klipper、RepRapFirmware 和 Bambu 方言写出 G 代码，温度上限会拒绝超限的值而不是截断它，并能操作 Moonraker 和 OctoPrint 打印机以及 EH3D 服务器，但仅限模拟器（内存中的，以及本机的套接字）。它能把封闭模型切成平整的层，生成外壁、直线填充和实心表层（一个小型切片器，有网格和螺旋体填充、桥接、简易支撑、接缝、可变线宽、移动时抬升、裙边/帽檐/筏板、花瓶模式、短层降速、随移动距离变化的回抽，以及带加速度的时间估算；已有按高度划分的多材料（带清洗塔）、顶面熨平、压力提前、高度随形状变化的层、为防象脚而内缩的首层和流量上限，但尚无颜色涂绘）；窗口（套件的可停靠框架，有五个工作区，用 `--features gui` 构建）还没有人在屏幕上看过；没有任何内容在真实打印机上运行过。
+**诚实检查 - 今天真正能运行的内容：** 一个由八个库和一个命令行程序（`phoenix-3dp`）组成的 Rust 工作区，带有 1719 个可在电脑上运行的测试。它读取并检查 STL、OBJ 和 3MF 模型，包含一个由公开数据建立的 120 个打印机配置的目录（没有一个在机器上试过），为 Marlin、Klipper、RepRapFirmware 和 Bambu 方言写出 G 代码，温度上限会拒绝超限的值而不是截断它，并能操作 Moonraker 和 OctoPrint 打印机以及 EH3D 服务器，但仅限模拟器（内存中的，以及本机的套接字）。它能把封闭模型切成平整的层，生成外壁、直线填充和实心表层（一个小型切片器，有网格和螺旋体填充、桥接、简易支撑、接缝、可变线宽、移动时抬升、裙边/帽檐/筏板、花瓶模式、短层降速、随移动距离变化的回抽，以及带加速度的时间估算；已有按高度划分的多材料（带清洗塔）、顶面熨平、压力提前、高度随形状变化的层、为防象脚而内缩的首层和流量上限，但尚无颜色涂绘）；窗口（套件的可停靠框架，有五个工作区，用 `--features gui` 构建）还没有人在屏幕上看过；没有任何内容在真实打印机上运行过。
 
 ---
 
@@ -39,7 +39,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | 版本 | `0.1.9` |
 | 成熟度 | 可用 |
-| 测试 | 1710 |
+| 测试 | 1719 |
 | 技术栈 | Rust |
 | 真实硬件 | 未试验：这里的任何内容都没有在打印机上运行过，包括 Bambu Lab A1 和 P1S。 |
 
@@ -61,7 +61,7 @@ GPL-3.0-or-later - see LICENSE
 | 服务器连接 | 🟠 | 连接的设置，以及建立在套件通用客户端（登录、续期、重试、八种语言的错误信息）之上的服务器打印机插件客户端，已针对内存中的服务器试过；从未对真实服务器试过。 |
 | 切片器 | 🟡 | 封闭网格的平整层、外壁、直线、网格或螺旋体填充、实心表层、桥接、简易支撑、接缝、可变线宽、按方言生成的 G 代码、以数据形式提供的逐层预览，以及带加速度的时间估算；已用固定种子形状上的性质测试检查（挤出的塑料量等于零件体积，没有任何内容超出热床，没有温度超过上限）；还没有用它在打印机上打印过。 |
 | 命令行 | 🟡 | `phoenix-3dp`（`printers`、`info`、`check-profile`、`convert`、`filaments`、`resins`、`slice`、`project`、`version`）运行库中的函数并打印结果；每个错误都以消息和非零退出码返回。 |
-| 测试 | 🟡 | 1710 个测试通过（`cargo test --workspace`），包含正常情况、边界情况、损坏的输入，涉及随机的地方使用固定种子。 |
+| 测试 | 🟡 | 1719 个测试通过（`cargo test --workspace`），包含正常情况、边界情况、损坏的输入，涉及随机的地方使用固定种子。 |
 | 安全 | 🟡 | 纯安全 Rust（`forbid(unsafe_code)`）：上限是拒绝而不是截断；令牌绝不打印；收到的文件不会引发 panic；没有独立审查。 |
 | 窗口 | 🟠 | 用 `--features gui` 写成，作为套件的可停靠框架，有五个工作区（准备、检查、运行、配置和紧凑），其面板可取下、放回、移动、组成标签页、浮动和折叠，另有菜单栏：带筛选的打印机和耗材列表、带滑块的分层方案、需要确认才能开始的服务器队列、紧急停止、可修改的快捷键、图片模式（`--shot`）、以着色实体显示零件的热床 3D 视图、带自动摆放方向和排列的零件面板、带预估的后台切片、可编辑的温度上限以及深色和浅色外观；布局保存在设置文件中；逻辑已在无屏幕下测试，README 展示了程序自身在虚拟屏幕上拍摄的窗口照片，以及由模型生成的工作区示意图；还没有人在真实屏幕上使用过这个窗口。菜单栏下方是含四个视图的功能区，停止按钮始终排在最前。 |
 | 真实硬件 | 🔴 | 未试验：这里的任何内容都没有在打印机上运行过，包括 Bambu Lab A1 和 P1S。 |
@@ -205,6 +205,9 @@ phoenix-3dp bambu-direct stop|pause|resume|home|light on|off|move X|Y|Z MM|extru
 phoenix-3dp bambu-direct upload FILE.3mf|FILE.gcode --config FILE [--yes]
 phoenix-3dp bambu-direct files|fetch NAME.3mf|NAME.gcode FILE --config FILE [--yes]
 phoenix-3dp bambu-direct camera PICTURE.jpg [COUNT] --config FILE
+phoenix-3dp wss fingerprint|forget --config FILE [--lang CODE]
+phoenix-3dp wss remember FINGERPRINT --config FILE [--lang CODE]
+phoenix-3dp wss follow [--updates N] --config FILE [--lang CODE]
 phoenix-3dp convert IN OUT [--printer ID] [--force]
 phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
 phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
@@ -222,7 +225,7 @@ phoenix-3dp gui [SETTINGS] [--open MODEL] [--printer ID] [--shot FILE.png [--win
 
 ## ⚙️ 配置
 
-设置是一个由 `键 = 值` 行组成的文件（`--config 文件`）：读取器上限（`limit_*`）、与服务器的连接（`server_address`、`server_token`、`server_machine`、`server_timeout_s`、`server_retries`、`server_mdns`、`server_max_answer_mib`）、`direct_mode`（独立模式，默认关闭）、`lang`、`default_printer`、价格(`price_filament_per_kg`, `price_resin_per_litre`, `resin_waste_percent`)、报告(`report_slowest_layers`, `report_short_layer_s`)、队列(`queue_refuse_duplicates`, `queue_max_waiting`)以及普通 G 代码的搜索范围(`limit_gcode_head_kib`, `limit_gcode_tail_kib`, `limit_gcode_thumbnails`)，以及 `mesh` 所判断的热床网格上限（`mesh_max_range_mm`、`mesh_max_step_mm`、针对某台打印机的 `mesh_limits_<打印机 id> = RANGE,STEP`，以及 `mesh_strict`：关闭时超限只是警告，开启时为失败）。打印机配置是同类的另一个文件（`examples/my-printer.cfg`）。未知的键或超出范围的值都是会指明所在行的错误；所有默认值都偏保守。参见 `examples/phoenix-3dp.cfg`。窗口把自己的选择保存在同一个文件中：`theme`（`dark` 或 `light`）、`grid_mm`、`arrange_gap_mm`、`arrange_on_add`、`ui_hints`、`peek_wall_alpha`（向内看时预览中壁的不透明度）、以 `dock.` 开头的行中保存的面板布局，以及每台更改过温度上限的打印机的 `printer_limits_<id>`。 项目附件的上限为 `attachments.max_mb`（可附加或取出的最大文件，1024）以及 `viewer.max_attachment_mb`、`viewer.max_pdf_mb`、`viewer.max_image_mb`、`viewer.max_text_mb`、`viewer.max_office_mb` 和 `viewer.max_preview_mb`（程序内显示的范围），均为 1 到 4096 的整数。 本工位密钥（`server_station_key`，只写，在“服务器”部分）随登录一起发送，服务器据此将登录视为在车间完成；`https://` 地址只有在服务器证书按指纹固定时才会连接（`server_tls_pin`；`server_tls_pinning = off` 接受任何证书，仅用于测试台）。 服务器令牌保存在系统钥匙串中（Windows 凭据管理器、macOS 钥匙串或 Secret Service），而不是设置文件中；首次运行时会把文件中的令牌迁移过去。没有钥匙串时令牌留在文件中，仅所有者可读，并给出警告（`server_token_keychain = off` 让令牌留在文件中）。与 Bambu Lab 打印机的直接连接有自己的键，默认全部关闭或取保守值：`bambu_direct`, `bambu_host`, `bambu_serial`, `bambu_port`, `bambu_fingerprint`, `bambu_remember_certificate`, `bambu_timeout_s`, `bambu_refresh_s`, `bambu_allow_heat`, `bambu_allow_motion`, `bambu_allow_extrusion`, `bambu_allow_start`, `bambu_max_move_mm`, `bambu_max_extrude_mm`, `bambu_max_nozzle_c`, `bambu_max_bed_c`, `bambu_min_extrude_c`, `bambu_allow_upload`, `bambu_ftps_port`, `bambu_upload_timeout_s`, `bambu_max_upload_mb`, `bambu_camera_port`。访问码绝不在其中。 通往 Moonraker 或 OctoPrint 打印机的安全 WebSocket（`wss://`）有 `wss_link`、`wss_family`、`wss_host`、`wss_port`、`wss_path`、`wss_fingerprint` 和 `wss_timeout_s`：默认关闭，只连接指纹已写入的证书，没有指纹绝不连接。引导式校准有自己的键，数值保守，针对 0.4 mm 喷嘴和 PLA：`calibration_nozzle_mm`, `calibration_layer_mm`, `calibration_filament_mm`, `calibration_nozzle_c`, `calibration_bed_c`, `calibration_speed_mm_s`, `calibration_fan_pct`, `calibration_max_flow_mm3_s`, `calibration_max_retract_mm`, `calibration_tower_mm`。`toolset_max_offset_mm` 是接受的换刀头偏移的最大值（40）。 `collision_settings` 指定检查零件打印顺序的设置文件（喷头和龙门架的尺寸；留空则使用并非来自厂商的保守默认值）。
+设置是一个由 `键 = 值` 行组成的文件（`--config 文件`）：读取器上限（`limit_*`）、与服务器的连接（`server_address`、`server_token`、`server_machine`、`server_timeout_s`、`server_retries`、`server_mdns`、`server_max_answer_mib`）、`direct_mode`（独立模式，默认关闭）、`lang`、`default_printer`、价格(`price_filament_per_kg`, `price_resin_per_litre`, `resin_waste_percent`)、报告(`report_slowest_layers`, `report_short_layer_s`)、队列(`queue_refuse_duplicates`, `queue_max_waiting`)以及普通 G 代码的搜索范围(`limit_gcode_head_kib`, `limit_gcode_tail_kib`, `limit_gcode_thumbnails`)，以及 `mesh` 所判断的热床网格上限（`mesh_max_range_mm`、`mesh_max_step_mm`、针对某台打印机的 `mesh_limits_<打印机 id> = RANGE,STEP`，以及 `mesh_strict`：关闭时超限只是警告，开启时为失败）。打印机配置是同类的另一个文件（`examples/my-printer.cfg`）。未知的键或超出范围的值都是会指明所在行的错误；所有默认值都偏保守。参见 `examples/phoenix-3dp.cfg`。窗口把自己的选择保存在同一个文件中：`theme`（`dark` 或 `light`）、`grid_mm`、`arrange_gap_mm`、`arrange_on_add`、`ui_hints`、`peek_wall_alpha`（向内看时预览中壁的不透明度）、以 `dock.` 开头的行中保存的面板布局，以及每台更改过温度上限的打印机的 `printer_limits_<id>`。 项目附件的上限为 `attachments.max_mb`（可附加或取出的最大文件，1024）以及 `viewer.max_attachment_mb`、`viewer.max_pdf_mb`、`viewer.max_image_mb`、`viewer.max_text_mb`、`viewer.max_office_mb` 和 `viewer.max_preview_mb`（程序内显示的范围），均为 1 到 4096 的整数。 本工位密钥（`server_station_key`，只写，在“服务器”部分）随登录一起发送，服务器据此将登录视为在车间完成；`https://` 地址只有在服务器证书按指纹固定时才会连接（`server_tls_pin`；`server_tls_pinning = off` 接受任何证书，仅用于测试台）。 服务器令牌保存在系统钥匙串中（Windows 凭据管理器、macOS 钥匙串或 Secret Service），而不是设置文件中；首次运行时会把文件中的令牌迁移过去。没有钥匙串时令牌留在文件中，仅所有者可读，并给出警告（`server_token_keychain = off` 让令牌留在文件中）。与 Bambu Lab 打印机的直接连接有自己的键，默认全部关闭或取保守值：`bambu_direct`, `bambu_host`, `bambu_serial`, `bambu_port`, `bambu_fingerprint`, `bambu_remember_certificate`, `bambu_timeout_s`, `bambu_refresh_s`, `bambu_allow_heat`, `bambu_allow_motion`, `bambu_allow_extrusion`, `bambu_allow_start`, `bambu_max_move_mm`, `bambu_max_extrude_mm`, `bambu_max_nozzle_c`, `bambu_max_bed_c`, `bambu_min_extrude_c`, `bambu_allow_upload`, `bambu_ftps_port`, `bambu_upload_timeout_s`, `bambu_max_upload_mb`, `bambu_camera_port`。访问码绝不在其中。 通往 Moonraker 或 OctoPrint 打印机的安全 WebSocket（`wss://`）有 `wss_link`、`wss_family`、`wss_host`、`wss_port`、`wss_path`、`wss_fingerprint` 和 `wss_timeout_s`：默认关闭，只连接指纹已写入的证书，没有指纹绝不连接。命令 `wss` 和“设备”页的“安全连接”部分使用它：首次使用时只显示证书，只有当您回填其指纹（或勾选已核对）后才会记住，绝不会用另一个证书覆盖它；API 密钥来自变量 `EH3D_WSS_API_KEY`，或仅为本次运行输入，从不写入文件。引导式校准有自己的键，数值保守，针对 0.4 mm 喷嘴和 PLA：`calibration_nozzle_mm`, `calibration_layer_mm`, `calibration_filament_mm`, `calibration_nozzle_c`, `calibration_bed_c`, `calibration_speed_mm_s`, `calibration_fan_pct`, `calibration_max_flow_mm3_s`, `calibration_max_retract_mm`, `calibration_tower_mm`。`toolset_max_offset_mm` 是接受的换刀头偏移的最大值（40）。 `collision_settings` 指定检查零件打印顺序的设置文件（喷头和龙门架的尺寸；留空则使用并非来自厂商的保守默认值）。
 
 ## 🚀 快速开始
 
@@ -240,7 +243,7 @@ cargo run --release --features gui -- gui   # the window
 
 ## 🧪 测试
 
-测试套件有 1710 个测试（`cargo test --workspace`，CI 中在 Windows 和 Linux 上运行），涉及随机的地方使用固定种子。它们检查正常情况、边界情况和损坏的输入：被截断的文件、乱码和恶意文件头绝不会 panic，目录中任何打印机的温度都不会超过其上限。CI 还会运行 `cargo fmt --all --check`、把警告当作错误的 `cargo clippy` 以及 `python -I tools/ci_validate.py`。
+测试套件有 1719 个测试（`cargo test --workspace`，CI 中在 Windows 和 Linux 上运行），涉及随机的地方使用固定种子。它们检查正常情况、边界情况和损坏的输入：被截断的文件、乱码和恶意文件头绝不会 panic，目录中任何打印机的温度都不会超过其上限。CI 还会运行 `cargo fmt --all --check`、把警告当作错误的 `cargo clippy` 以及 `python -I tools/ci_validate.py`。
 
 ## 🏗️ 构建与发布
 
@@ -278,6 +281,10 @@ EH3D-PHOENIX-3DP/
 │   ├── bambu_view.rs                            Bambu Lab 只读面板：状态、温度、AMS、错误
 │   ├── hms_plain.rs                             用通俗语言解释 Bambu Lab 的健康代码
 │   ├── bambu_files.rs                           供窗口使用的直接连接上传与摄像头，各自在独立线程中运行
+│   ├── wss_link.rs                              安全 WebSocket 的设置与证书首次使用
+│   ├── wss_cli.rs                               wss 命令
+│   ├── wss_view.rs                              窗口对安全连接的处理
+│   ├── wss_words.rs                             安全连接的八种语言文字
 │   ├── ribbon.rs                                功能区的内容
 │   ├── glyphs.rs                                按钮图标
 │   ├── config.rs                                设置文件：上限、服务器连接、语言、默认打印机、价格、报告和队列
@@ -305,6 +312,7 @@ EH3D-PHOENIX-3DP/
 │   ├── end_to_end.rs                            从模型到程序再到模拟打印机的测试
 │   ├── bambu_direct.rs                          通过 TLS 对模拟打印机的直接连接
 │   ├── bambu_upload.rs                          通过 TLS 对模拟打印机的上传、项目启动和摄像头
+│   ├── wss_link.rs                              在本机 TLS 服务器上测试安全连接
 │   ├── eh3dfile.rs                              套件项目的测试
 │   ├── examples.rs                              测试 examples/ 中的文件能配合命令使用
 │   ├── fuzz.rs                                  固定种子的模糊测试：截断、损坏和恶意文件

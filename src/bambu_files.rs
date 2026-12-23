@@ -34,7 +34,7 @@ pub enum Progress<T> {
 }
 
 impl<T: Send + 'static> Job<T> {
-    fn start(work: impl FnOnce() -> T + Send + 'static) -> Job<T> {
+    pub(crate) fn start(work: impl FnOnce() -> T + Send + 'static) -> Job<T> {
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             // nobody may be left to hear it: the window was closed

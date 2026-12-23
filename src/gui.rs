@@ -63,6 +63,7 @@ use std::sync::{Arc, Mutex};
 mod bambu_panel;
 mod ribbonui;
 mod suite;
+mod wss_panel;
 
 /// The width of the stop in the ribbon.
 const STOP_WIDTH: f32 = 110.0;
@@ -310,6 +311,8 @@ struct App {
     bambu_path: String,
     /// The direct link to a Bambu Lab printer.
     direct: bambu_panel::LinkUi,
+    /// The secure link to a Moonraker or OctoPrint printer.
+    wss: crate::wss_view::Session,
     /// The window with what does not exist yet.
     show_not_yet: bool,
 }
@@ -353,6 +356,7 @@ impl App {
             bambu: bambu_view::Session::new(),
             bambu_path: String::new(),
             direct: bambu_panel::LinkUi::default(),
+            wss: crate::wss_view::Session::new(),
             show_not_yet: false,
             look: state.config.theme.palette(),
             config_path: args.config.clone(),
@@ -2688,6 +2692,7 @@ impl App {
                     }
                 }
             });
+        self.wss_section(ui);
         ui.separator();
         let policy = self.state.config.queue_policy();
         let rule = if policy.refuse_duplicates {

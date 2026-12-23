@@ -105,6 +105,7 @@ fn the_readmes_show_only_commands_the_program_has() {
         "server-events",
         "bambu-state",
         "bambu-direct",
+        "wss",
         "project",
         "version",
         "gui",

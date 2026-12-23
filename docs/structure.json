@@ -284,6 +284,58 @@
           }
         },
         {
+          "name": "wss_link.rs",
+          "desc": {
+            "en": "the settings of the secure WebSocket and the first use of a certificate",
+            "es": "ajustes del WebSocket seguro y primer uso de un certificado",
+            "de": "Einstellungen des sicheren WebSocket und erste Nutzung eines Zertifikats",
+            "fr": "réglages du WebSocket sécurisé et première utilisation d'un certificat",
+            "it": "impostazioni del WebSocket sicuro e primo uso di un certificato",
+            "ja": "安全な WebSocket の設定と証明書の初回利用",
+            "zh": "安全 WebSocket 的设置与证书首次使用",
+            "pt": "definições do WebSocket seguro e primeira utilização de um certificado"
+          }
+        },
+        {
+          "name": "wss_cli.rs",
+          "desc": {
+            "en": "the command wss",
+            "es": "la orden wss",
+            "de": "der Befehl wss",
+            "fr": "la commande wss",
+            "it": "il comando wss",
+            "ja": "wss コマンド",
+            "zh": "wss 命令",
+            "pt": "o comando wss"
+          }
+        },
+        {
+          "name": "wss_view.rs",
+          "desc": {
+            "en": "what the window does with the secure link",
+            "es": "lo que la ventana hace con el enlace seguro",
+            "de": "was das Fenster mit der sicheren Verbindung tut",
+            "fr": "ce que la fenêtre fait de la liaison sécurisée",
+            "it": "ciò che la finestra fa con il collegamento sicuro",
+            "ja": "安全な接続に関するウィンドウの動作",
+            "zh": "窗口对安全连接的处理",
+            "pt": "o que a janela faz com a ligação segura"
+          }
+        },
+        {
+          "name": "wss_words.rs",
+          "desc": {
+            "en": "the words of the secure link in eight languages",
+            "es": "textos del enlace seguro en ocho idiomas",
+            "de": "Texte der sicheren Verbindung in acht Sprachen",
+            "fr": "textes de la liaison sécurisée en huit langues",
+            "it": "testi del collegamento sicuro in otto lingue",
+            "ja": "安全な接続の文言（8 言語）",
+            "zh": "安全连接的八种语言文字",
+            "pt": "textos da ligação segura em oito idiomas"
+          }
+        },
+        {
           "name": "ribbon.rs",
           "desc": {
             "en": "what the ribbon of the window holds",
@@ -626,6 +678,19 @@
             "ja": "TLS の模擬プリンターに対するアップロード、プロジェクト開始、カメラ",
             "zh": "通过 TLS 对模拟打印机的上传、项目启动和摄像头",
             "pt": "o carregamento, o início de um projeto e a câmara contra uma impressora simulada por TLS"
+          }
+        },
+        {
+          "name": "wss_link.rs",
+          "desc": {
+            "en": "the secure link against a server over TLS on this computer",
+            "es": "el enlace seguro contra un servidor con TLS en este equipo",
+            "de": "die sichere Verbindung gegen einen TLS-Server auf diesem Rechner",
+            "fr": "la liaison sécurisée face à un serveur TLS sur cet ordinateur",
+            "it": "il collegamento sicuro contro un server TLS su questo computer",
+            "ja": "このコンピューター上の TLS サーバーで安全な接続を試験",
+            "zh": "在本机 TLS 服务器上测试安全连接",
+            "pt": "a ligação segura contra um servidor TLS neste computador"
           }
         },
         {

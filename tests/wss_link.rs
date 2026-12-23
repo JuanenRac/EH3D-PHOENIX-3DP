@@ -7,11 +7,16 @@
 //! for itself, and the live state followed over it. A wrong fingerprint and a missing one must get nothing: no handshake and no API key reach the server. No printer is reached.
 
 use eh3d_phoenix_3dp::config::AppConfig;
+use eh3d_phoenix_3dp::i18n::Lang;
+use eh3d_phoenix_3dp::wss_view::Session;
+use eh3d_phoenix_3dp::{cli, wss_cli};
+use p3dp_core::Secret;
 use p3dp_link::pin::Fingerprint;
 use p3dp_link::JobState;
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use std::net::TcpListener;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -162,4 +167,201 @@ fn the_settings_are_written_back_with_the_wss_keys() {
     assert!(text.contains("wss_link = on"));
     assert!(text.contains(&format!("wss_fingerprint = {}", server.fingerprint)));
     assert_eq!(AppConfig::from_text(&text).unwrap().wss, c.wss);
+}
+
+/// A settings file in a folder of its own, removed when the test ends.
+struct Settings {
+    dir: PathBuf,
+    file: PathBuf,
+}
+
+impl Settings {
+    fn new(name: &str, port: u16, more: &str) -> Settings {
+        let dir = std::env::temp_dir().join(format!("eh3d_wss_{}_{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("phoenix-3dp.cfg");
+        std::fs::write(
+            &file,
+            format!("# mine\nwss_host = 127.0.0.1\nwss_port = {port}\nwss_timeout_s = 5\n{more}"),
+        )
+        .unwrap();
+        Settings { dir, file }
+    }
+
+    fn text(&self) -> String {
+        std::fs::read_to_string(&self.file).unwrap()
+    }
+
+    /// Runs `wss WORDS --config FILE --lang en`.
+    fn run(&self, words: &[&str]) -> cli::Outcome {
+        let mut args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        args.extend([
+            "--config".to_string(),
+            self.file.display().to_string(),
+            "--lang".to_string(),
+            "en".to_string(),
+        ]);
+        wss_cli::run_with(&args, None, Some(Secret::new("KEY-9")))
+    }
+}
+
+impl Drop for Settings {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn the_command_is_off_until_the_settings_switch_it_on() {
+    let server = start();
+    let s = Settings::new("off", server.port, "");
+    let print = server.fingerprint.clone();
+    for words in [
+        vec!["fingerprint"],
+        vec!["remember", print.as_str()],
+        vec!["follow"],
+    ] {
+        let o = s.run(&words);
+        assert_eq!(o.code, 1, "{words:?}");
+        assert!(o.err.contains("switched off"), "{}", o.err);
+    }
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(server.seen.lock().unwrap().tls, 0);
+    assert!(!s.text().contains("wss_fingerprint"));
+}
+
+#[test]
+fn the_certificate_is_remembered_only_after_the_person_gives_its_fingerprint() {
+    let server = start();
+    let other = start();
+    let s = Settings::new("first", server.port, "wss_link = on\n");
+    let before = s.text();
+    // looking sends nothing and remembers nothing
+    let o = s.run(&["fingerprint"]);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains(&server.fingerprint), "{}", o.out);
+    assert_eq!(s.text(), before);
+    // following before it is remembered connects to nothing
+    let o = s.run(&["follow"]);
+    assert_eq!(o.code, 1);
+    assert!(o.err.contains("No certificate is remembered"), "{}", o.err);
+    // another fingerprint is not taken, nor is something that is not one
+    let o = s.run(&["remember", &other.fingerprint]);
+    assert_eq!(o.code, 1);
+    assert!(o.err.contains("nothing was remembered"), "{}", o.err);
+    assert_eq!(s.run(&["remember", "abc"]).code, 2);
+    assert_eq!(s.text(), before);
+    // the one that was shown is kept, and the rest of the file stays
+    let o = s.run(&["remember", &server.fingerprint]);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(s.text().starts_with("# mine\n"));
+    assert!(s
+        .text()
+        .contains(&format!("wss_fingerprint = {}", server.fingerprint)));
+    thread::sleep(Duration::from_millis(300));
+    {
+        let seen = server.seen.lock().unwrap().clone();
+        assert_eq!((seen.upgrades, seen.api_key.as_str()), (0, ""));
+    }
+    // now the state can be read, with the key of the caller
+    let o = s.run(&["follow", "--updates", "2"]);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert!(o.out.contains("210"), "{}", o.out);
+    assert_eq!(server.seen.lock().unwrap().api_key, "KEY-9");
+}
+
+#[test]
+fn another_certificate_is_never_put_over_a_remembered_one() {
+    let server = start();
+    let other = start();
+    let s = Settings::new(
+        "pinned",
+        server.port,
+        &format!("wss_link = on\nwss_fingerprint = {}\n", other.fingerprint),
+    );
+    let o = s.run(&["fingerprint"]);
+    assert!(o.out.contains("NOT the certificate"), "{}", o.out);
+    let o = s.run(&["remember", &server.fingerprint]);
+    assert_eq!(o.code, 1);
+    assert!(o.err.contains("forget it first"), "{}", o.err);
+    assert!(s.text().contains(&other.fingerprint));
+    let o = s.run(&["follow"]);
+    assert_eq!(o.code, 1);
+    assert_eq!(s.run(&["forget"]).code, 0);
+    assert!(!s.text().contains("wss_fingerprint"));
+    assert_eq!(s.run(&["remember", &server.fingerprint]).code, 0);
+}
+
+#[test]
+fn mistakes_in_the_command_are_told_and_open_nothing() {
+    let server = start();
+    let s = Settings::new("usage", server.port, "wss_link = on\n");
+    for words in [
+        vec![],
+        vec!["nothing"],
+        vec!["fingerprint", "x"],
+        vec!["remember"],
+        vec!["follow", "--updates", "0"],
+        vec!["follow", "--updates", "201"],
+        vec!["forget", "--updates", "2"],
+        vec!["follow", "--yes"],
+    ] {
+        assert_eq!(s.run(&words).code, 2, "{words:?}");
+    }
+    assert_eq!(
+        wss_cli::run_with(&["follow".to_string()], None, None).code,
+        2
+    );
+    assert_eq!(server.seen.lock().unwrap().tls, 0);
+    // the program hands the command over
+    let o = cli::run(&["wss".to_string()], None);
+    assert!(o.err.contains("wss fingerprint"), "{}", o.err);
+}
+
+/// Waits for the connection of the window to end.
+fn settle(session: &mut Session) {
+    for _ in 0..1000 {
+        if !session.poll(Lang::En) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the connection did not end");
+}
+
+#[test]
+fn the_window_remembers_only_after_the_box_is_ticked_and_does_nothing_while_off() {
+    let server = start();
+    let mut c = settings(&server, "").wss;
+    let mut session = Session::new();
+    c.enabled = false;
+    session.show_certificate(&c, Lang::En);
+    session.read_state(&c, Lang::En);
+    assert!(!session.busy() && session.shown.is_none());
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(server.seen.lock().unwrap().tls, 0);
+    c.enabled = true;
+    session.show_certificate(&c, Lang::En);
+    settle(&mut session);
+    assert!(session.shown.is_some(), "{:?}", session.note);
+    // not ticked: nothing is remembered
+    assert_eq!(session.remember(&mut c, Lang::En), None);
+    assert!(c.fingerprint.is_empty());
+    session.compared = true;
+    let kept = session.remember(&mut c, Lang::En).unwrap();
+    assert_eq!(kept, server.fingerprint);
+    assert_eq!(c.fingerprint, server.fingerprint);
+    assert!(session.shown.is_none() && !session.compared);
+    session.api_key = "KEY-7".to_string();
+    session.read_state(&c, Lang::En);
+    settle(&mut session);
+    assert_eq!(
+        session.state.as_ref().map(|s| s.state),
+        Some(JobState::Printing),
+        "{:?}",
+        session.note
+    );
+    assert_eq!(server.seen.lock().unwrap().api_key, "KEY-7");
+    session.forget(&mut c, Lang::En);
+    assert!(c.fingerprint.is_empty() && session.state.is_none());
 }
