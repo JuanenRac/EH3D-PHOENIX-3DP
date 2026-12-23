@@ -30,6 +30,7 @@ This note says what the program protects, who or what it does not trust, where a
 8. **Secrets.** A token or an access code is a `Secret`, whose `Debug` and `Display` write `***` (`crates/p3dp-core/src/secret.rs`); the settings are shown with the token hidden.
 9. **The output files.** The command line writes a result to a temporary file and renames it over the target; an existing file is replaced only with `--force` (`write_new` in `src/cli.rs`); the packages and the files of the direct link are written the same way or with `create_new` (`src/package.rs`, `src/bambu_directcli.rs`).
 10. **The project (`.eh3d`).** Read and written through the project kit of EH3D-COMMON (`src/eh3dfile.rs`).
+11. **The person's own printers** (`src/my_printers.rs`, `crates/p3dp-link/src/digest.rs`). Off until `myprinters_network = on`; orders also need `myprinters_orders = on` and a confirmation each. An address with a user or a password in it is refused. A key is read from the keychain (kept for one family and address) or from `EH3D_PRINTER_KEY_N`, never from a file. The answers are read under the limits of the transport and a printer that answers badly is shown as needing attention, never as idle. PrusaLink's Digest sends a hash and not the password, but the rest of the exchange is plain HTTP: whoever is on the network can read it, change it, or try passwords against what was captured.
 
 ## Controls that stand
 

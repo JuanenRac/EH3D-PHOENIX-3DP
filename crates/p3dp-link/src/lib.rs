@@ -16,6 +16,7 @@ pub mod bambu_lan;
 pub mod bambu_orders;
 pub mod bambu_report;
 pub mod bambu_session;
+pub mod digest;
 pub mod driver;
 pub mod duet;
 pub mod error;

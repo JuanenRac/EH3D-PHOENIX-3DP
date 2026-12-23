@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Your own printers in one view, read by the program itself (off by default; tried only against servers made for tests, never on a printer):** the settings file names up to 32 Moonraker, OctoPrint, PrusaLink and Duet printers (`myprinter_N_name`, `_family`, `_address`, `_profile`, `_auth`, `_user`) and, with `myprinters_network = on`, the command `my-printers status` and the Device tab of the window show them with what each one is doing, together with the machines of the server when there is one. The keys are kept in the keychain of the system for one family and address (`my-printers set-key`) or given by `EH3D_PRINTER_KEY_N`; they are never written to a file. New texts in the eight languages.
+
+- **Orders for those printers from the command line, off by default and never tried on a real printer:** `my-printers pause|resume|cancel|stop|start|upload`, only with `myprinters_orders = on` and `--yes` for each one, and only in a state of the printer that takes it. A file is sent only if it is plain G-code that passes the temperature limits of the profile of that printer. No order sets a temperature or moves an axis by itself.
+
+- **PrusaLink signs in with HTTP Digest**, the other way its public description gives besides `X-Api-Key`; the password never travels.
+
+### Changed
+
+- **The Duet driver gives its session back** (`rr_disconnect`) and sends the CRC32 of a file with its upload, so the board can refuse a damaged one. Tried only against the printer in memory.
+
 ## [0.2.0] - Richer 3MF reading, more profile settings and calibration towers
 
 - **The secure WebSocket can now be used from the command line and from the window (off by default; tried only against a server made for tests, never on a printer):** `phoenix-3dp wss fingerprint` shows the certificate at `wss_host` and sends nothing, `wss remember FINGERPRINT` writes it to the settings file only when it is the one the certificate shows, `wss forget` takes it out and `wss follow [--updates N]` reads the live state from that certificate only; the Device tab has a section «Secure link» with the same steps, where a certificate is remembered only after you tick that you compared it. Nothing is connected while `wss_link` is off, a remembered certificate is never replaced without forgetting it first, and the API key comes from `EH3D_WSS_API_KEY` or is typed for that run, never written. New texts in the 8 languages.

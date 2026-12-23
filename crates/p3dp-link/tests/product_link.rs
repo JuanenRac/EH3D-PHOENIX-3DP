@@ -420,6 +420,7 @@ fn a_response_reads_its_body_as_text_even_when_it_is_not_text() {
     let bad = HttpResponse {
         status: 200,
         body: vec![b'a', 0xFF, b'b'],
+        challenge: None,
     };
     assert_eq!(bad.text(), "a\u{fffd}b");
 }

@@ -227,6 +227,8 @@ pub struct Head {
     pub status: u16,
     pub content_length: Option<u64>,
     pub chunked: bool,
+    /// A `Digest` challenge of `WWW-Authenticate`.
+    pub challenge: Option<String>,
 }
 
 /// Reads the status line and the headers.
@@ -246,6 +248,7 @@ pub fn parse_head(text: &str) -> Result<Head, LinkError> {
         .ok_or_else(|| bad("the status is not a number from 100 to 599"))?;
     let mut content_length = None;
     let mut chunked = false;
+    let mut challenge = None;
     for line in lines {
         let Some((k, v)) = line.split_once(':') else {
             continue;
@@ -261,6 +264,12 @@ pub fn parse_head(text: &str) -> Result<Head, LinkError> {
                 }
                 content_length = Some(n);
             }
+            "www-authenticate"
+                if v.get(..7)
+                    .is_some_and(|w| w.eq_ignore_ascii_case("digest ")) =>
+            {
+                challenge = Some(v.to_string());
+            }
             "transfer-encoding" => {
                 chunked = chunked || v.to_ascii_lowercase().contains("chunked");
             }
@@ -275,6 +284,7 @@ pub fn parse_head(text: &str) -> Result<Head, LinkError> {
         status,
         content_length,
         chunked,
+        challenge,
     })
 }
 
@@ -423,6 +433,7 @@ fn read_answer<R: Read>(stream: &mut R, limits: &TcpLimits) -> Result<HttpRespon
         return Ok(HttpResponse {
             status: head.status,
             body: Vec::new(),
+            challenge: head.challenge.clone(),
         });
     }
     loop {
@@ -434,6 +445,7 @@ fn read_answer<R: Read>(stream: &mut R, limits: &TcpLimits) -> Result<HttpRespon
                     return Ok(HttpResponse {
                         status: head.status,
                         body: decoded,
+                        challenge: head.challenge.clone(),
                     });
                 }
             }
@@ -443,6 +455,7 @@ fn read_answer<R: Read>(stream: &mut R, limits: &TcpLimits) -> Result<HttpRespon
                 return Ok(HttpResponse {
                     status: head.status,
                     body,
+                    challenge: head.challenge.clone(),
                 });
             }
         }
@@ -469,6 +482,7 @@ fn read_answer<R: Read>(stream: &mut R, limits: &TcpLimits) -> Result<HttpRespon
                 return Ok(HttpResponse {
                     status: head.status,
                     body,
+                    challenge: head.challenge.clone(),
                 });
             }
             return Err(LinkError::Timeout);

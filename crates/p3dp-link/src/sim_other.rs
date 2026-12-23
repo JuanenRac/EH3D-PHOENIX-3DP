@@ -33,6 +33,7 @@ impl SimPrusaLink {
             Ok(()) => HttpResponse {
                 status: 204,
                 body: Vec::new(),
+                challenge: None,
             },
             Err(e) => err_json(409, &e),
         };
@@ -68,6 +69,7 @@ impl SimPrusaLink {
                     HttpResponse {
                         status: 201,
                         body: Vec::new(),
+                        challenge: None,
                     }
                 }
                 _ => err_json(404, "not found"),
@@ -113,6 +115,7 @@ impl SimPrusaLink {
                     return HttpResponse {
                         status: 204,
                         body: Vec::new(),
+                        challenge: None,
                     };
                 }
                 let file = c.file.clone().unwrap_or_default();
@@ -250,6 +253,9 @@ impl SimDuet {
                 };
                 Self::reply(Value::object(vec![("err", Value::Num(err))]))
             }
+            (Method::Get, "/rr_disconnect") => {
+                Self::reply(Value::object(vec![("err", Value::Num(0.0))]))
+            }
             (Method::Get, "/rr_model") => {
                 Self::reply(self.model(&req.query("key").unwrap_or_default()))
             }
@@ -289,6 +295,13 @@ impl SimDuet {
                     .query("name")
                     .and_then(|p| p.rsplit('/').next().map(str::to_string))
                     .unwrap_or_default();
+                // a checksum that does not agree with the bytes keeps nothing
+                let agrees = req.query("crc32").is_none_or(|c| {
+                    u32::from_str_radix(&c, 16).ok() == Some(p3dp_formats::crc32::crc32(&req.body))
+                });
+                if !agrees {
+                    return Self::reply(Value::object(vec![("err", Value::Num(1.0))]));
+                }
                 self.core.borrow_mut().store(&name, req.body.clone());
                 Self::reply(Value::object(vec![("err", Value::Num(0.0))]))
             }

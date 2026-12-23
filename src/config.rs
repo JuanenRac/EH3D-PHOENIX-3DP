@@ -10,6 +10,7 @@ use crate::bambu_direct::{DirectConfig, KEY_PREFIX as BAMBU_KEY_PREFIX};
 use crate::i18n::Lang;
 use crate::keys::{Action, Scheme, SchemeId};
 use crate::look::Theme;
+use crate::my_printers::{MyPrinters, KEY_PREFIX as MINE_KEY_PREFIX};
 use crate::wss_link::{WssConfig, KEY_PREFIX as WSS_KEY_PREFIX};
 use eh3d_attachpanel::PanelLimits;
 use p3dp_core::kv;
@@ -28,6 +29,8 @@ pub struct AppConfig {
     pub bambu: DirectConfig,
     /// The secure WebSocket to a Moonraker or OctoPrint printer, pinned by the fingerprint of its certificate (the keys `wss_*`). Off by default.
     pub wss: WssConfig,
+    /// The printers of the person that the program reads itself (the keys `myprinter_*` and `myprinters_*`). Off by default.
+    pub mine: MyPrinters,
     /// The settings of the guided calibrations (the keys `calibration_*`): conservative figures for a 0.4 mm nozzle and PLA.
     pub calibration: CalibrationSettings,
     /// The largest offset of a head of a toolchanger that is accepted, in millimetres (the offsets themselves are the owner's).
@@ -199,6 +202,7 @@ impl Default for AppConfig {
             server: Settings::default(),
             bambu: DirectConfig::default(),
             wss: WssConfig::default(),
+            mine: MyPrinters::default(),
             calibration: CalibrationSettings::default(),
             toolset_max_offset_mm: DEFAULT_MAX_OFFSET_MM,
             collision_settings: String::new(),
@@ -255,6 +259,9 @@ impl AppConfig {
                 continue;
             }
             if e.key.starts_with(WSS_KEY_PREFIX) && c.wss.set(&e.key, &e.value).map_err(at)? {
+                continue;
+            }
+            if e.key.starts_with(MINE_KEY_PREFIX) && c.mine.set(&e.key, &e.value).map_err(at)? {
                 continue;
             }
             if e.key.starts_with(CALIBRATION_KEY_PREFIX)

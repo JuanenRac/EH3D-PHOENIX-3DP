@@ -17,7 +17,6 @@ use crate::config::AppConfig;
 use crate::demo;
 use crate::device::{self, DevicePanel, Done};
 use crate::device_live::{DeviceLive, EventsSource, LiveKind};
-use crate::fleet_view::{self, FleetStatus};
 use crate::held::{self, Recipe};
 use crate::i18n::{fill, state_text, Lang, Msg};
 use crate::keys::{Action, Chord, Scheme, SchemeId};
@@ -61,6 +60,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 mod bambu_panel;
+mod fleet;
 mod ribbonui;
 mod suite;
 mod wss_panel;
@@ -313,6 +313,8 @@ struct App {
     direct: bambu_panel::LinkUi,
     /// The secure link to a Moonraker or OctoPrint printer.
     wss: crate::wss_view::Session,
+    /// The last reading of the person's own printers.
+    mine: crate::my_printers::Session,
     /// The window with what does not exist yet.
     show_not_yet: bool,
 }
@@ -357,6 +359,7 @@ impl App {
             bambu_path: String::new(),
             direct: bambu_panel::LinkUi::default(),
             wss: crate::wss_view::Session::new(),
+            mine: crate::my_printers::Session::default(),
             show_not_yet: false,
             look: state.config.theme.palette(),
             config_path: args.config.clone(),
@@ -2710,6 +2713,11 @@ impl App {
         );
         if !self.server.has_server() {
             ui.label(Msg::NoServerSet.tr(lang));
+            // the person's own printers need no server
+            if !self.state.config.mine.list.is_empty() {
+                ui.label(egui::RichText::new(Msg::MachinesTitle.tr(lang)).strong());
+                self.fleet_list(ui);
+            }
             return;
         }
         if !self.device_read {
@@ -2739,40 +2747,8 @@ impl App {
             ui.label(egui::RichText::new(text).color(col(self.look.good)));
         }
         ui.label(egui::RichText::new(Msg::MachinesTitle.tr(lang)).strong());
-        // the single view of all the printers: what each one is doing at a glance, and a click chooses it
-        let fleet = self.device.fleet();
-        ui.label(
-            egui::RichText::new(fleet_view::summary(&fleet, lang))
-                .small()
-                .color(col(self.look.dim)),
-        )
-        .on_hover_text(Msg::FleetTitle.tr(lang));
-        for row in &fleet {
-            let on = self.device.selected.as_deref() == Some(row.id.as_str());
-            let tone = match row.status {
-                FleetStatus::Offline => self.look.dim,
-                FleetStatus::Latched => self.look.danger,
-                FleetStatus::Idle => self.look.good,
-                FleetStatus::Busy | FleetStatus::Printing(_) => self.look.accent,
-            };
-            ui.horizontal(|ui| {
-                if ui.selectable_label(on, &row.name).clicked() && self.device.select(&row.id) {
-                    self.refresh_device();
-                }
-                ui.label(
-                    egui::RichText::new(fleet_view::status_text(row.status, lang))
-                        .small()
-                        .color(col(tone)),
-                );
-            });
-            if let (Some(f), Some(job)) = (fleet_view::fraction(row.status), &row.job) {
-                ui.add(
-                    egui::ProgressBar::new(f)
-                        .desired_width(device::bar_width(ui.available_width()))
-                        .text(job.as_str()),
-                );
-            }
-        }
+        // the single view of all the printers: what each one is doing at a glance, and a click chooses a machine of the server
+        self.fleet_list(ui);
         if let Some(m) = self.device.machine() {
             let (msg, colour) = if m.auto_start_queue {
                 (Msg::AutoStartOn, self.look.danger)

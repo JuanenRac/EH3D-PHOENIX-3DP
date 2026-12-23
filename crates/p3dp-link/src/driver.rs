@@ -27,6 +27,9 @@ pub trait PrinterDriver {
 
     /// The names of the files that the printer has.
     fn list_files(&mut self) -> Result<Vec<String>, LinkError>;
+
+    /// Gives back what the printer holds for this program (a session); nothing for most protocols. A failure is not told: the printer lets the session expire.
+    fn close(&mut self) {}
 }
 
 use crate::transport::safe_file_name;
