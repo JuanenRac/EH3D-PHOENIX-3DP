@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- The workflows build against the newest released versions of the sibling libraries of the suite.
+
 ### Fixed
 
 - **`version` with a surplus argument is a wrong use (fix, changes behaviour):** it printed the version and ignored the rest; it now says so and ends with 2.
