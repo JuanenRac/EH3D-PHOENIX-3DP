@@ -692,6 +692,31 @@ impl SliceConfig {
         Ok(c)
     }
 
+    /// Whether a key is not one of the slicer's.
+    pub fn is_unknown_key(key: &str) -> bool {
+        matches!(SliceConfig::default().set(key, ""), Err(e) if e.to_string().contains("not a setting of the slicer"))
+    }
+
+    /// [`SliceConfig::from_text`] for the settings kept in a project, which may be written by a newer version: a key that is not
+    /// known is left out and told (one line each) instead of refusing the file. A file of the person is read with `from_text`.
+    pub fn from_project_text(text: &str) -> Result<(SliceConfig, Vec<String>), CoreError> {
+        let mut c = SliceConfig::default();
+        let mut told = Vec::new();
+        for e in kv::parse(text)? {
+            if let Err(err) = c.set(&e.key, &e.value) {
+                if !SliceConfig::is_unknown_key(&e.key) {
+                    return Err(invalid(format!("line {}: {err}", e.line)));
+                }
+                told.push(format!(
+                    "line {}: {} is not a setting of the slicer",
+                    e.line, e.key
+                ));
+            }
+        }
+        c.check().map_err(|e| invalid(e.to_string()))?;
+        Ok((c, told))
+    }
+
     /// The value of a key as it is written in the file; `None` for a key that is not one.
     pub fn value_of(&self, key: &str) -> Option<String> {
         let v = match key {

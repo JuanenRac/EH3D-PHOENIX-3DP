@@ -394,6 +394,7 @@ impl App {
             .warnings
             .iter()
             .filter(|w| !w.starts_with("OUT OF DATE"))
+            .chain(&held.notes)
             .cloned()
             .collect();
         self.suite.pending = None;

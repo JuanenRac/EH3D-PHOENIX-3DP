@@ -153,6 +153,35 @@ fn what_is_saved_comes_back_and_saving_it_again_writes_nothing() {
     let bytes = fs::read(&project).unwrap();
     assert!(save(&project, &wanted).is_none());
     assert_eq!(fs::read(&project).unwrap(), bytes);
+
+    // keys of a newer version in the files of the project are told, not refused, and saving keeps them
+    let mut newer = String::from_utf8(held.files["settings/slice.txt"].clone()).unwrap();
+    newer.push_str("of_a_newer_version = 1\n");
+    assert!(SliceConfig::from_text(&newer).is_err());
+    assert!(SliceConfig::from_project_text("of_a_newer_version = 1\nperimeters = 99\n").is_err());
+    let manifest = held.files["3dp.json"].clone();
+    let mut entries: Vec<(&str, &[u8])> = held
+        .files
+        .iter()
+        .filter(|(n, _)| !["3dp.json", "settings/slice.txt", "branch.json"].contains(&n.as_str()))
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    entries.push(("3dp.json", &manifest));
+    entries.push(("settings/slice.txt", newer.as_bytes()));
+    write_branch(&project, BRANCH, &entries);
+    let held = eh3dfile::held(&project, &Limits::default()).unwrap();
+    assert_eq!(held.settings, wanted.settings);
+    assert_eq!((held.notes.len(), held.warnings.len()), (1, 0));
+    let mut settings = held.settings.unwrap();
+    settings.set("perimeters", "4").unwrap();
+    let changed = Contents {
+        settings: Some(settings),
+        ..Contents::default()
+    };
+    assert!(save(&project, &changed).is_some());
+    let held = eh3dfile::held(&project, &Limits::default()).unwrap();
+    let text = String::from_utf8(held.files["settings/slice.txt"].clone()).unwrap();
+    assert!(text.contains("perimeters = 4\n") && text.ends_with("of_a_newer_version = 1\n"));
     let _ = fs::remove_dir_all(&dir);
 }
 
