@@ -14,6 +14,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- **The tests also run as the 32-bit Windows release is built** (CI job `release-32bit`): the release profile with the overflow checks on, for `i686-pc-windows-msvc`, so that an integer that overflows or a size that does not fit in 32 bits fails the build.
 - **The Duet driver gives its session back** (`rr_disconnect`) and sends the CRC32 of a file with its upload, so the board can refuse a damaged one. Tried only against the printer in memory.
 
 ## [0.2.0] - Richer 3MF reading, more profile settings and calibration towers
