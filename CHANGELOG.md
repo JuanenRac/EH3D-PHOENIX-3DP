@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- The workflows build against the newest released versions of the sibling libraries of the suite.
+
 ### Changed
 
 - **A key that is not known in the settings or the printer profile of a project no longer refuses them:** the project opens, each such key is told and left out, and saving keeps it in the file. A bad value and every file of yours on disk are refused as before, and a profile of a project still only lowers limits. Nothing was tried on a printer.
