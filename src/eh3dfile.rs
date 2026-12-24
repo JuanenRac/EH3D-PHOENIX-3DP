@@ -145,6 +145,8 @@ pub struct Opened {
     pub report: Option<ConversionReport>,
     /// What is out of date or wrong.
     pub warnings: Vec<String>,
+    /// What was left out on purpose and does not make the project wrong: keys of its settings or profile that this version does not know.
+    pub notes: Vec<String>,
     /// The files written out, when the branch was taken out.
     pub written: Option<usize>,
     /// The bytes of every file of the branch, by its name inside it.
@@ -391,6 +393,19 @@ pub fn profile_of(text: &str) -> Result<PrinterProfile, String> {
     Ok(profile)
 }
 
+/// [`profile_of`] for the profile carried by a project: keys that are not known are told, not refused.
+fn project_profile_of(text: &str) -> Result<(PrinterProfile, Vec<String>), String> {
+    if text.len() > MAX_PROFILE_BYTES {
+        return Err("the printer profile is too large".to_string());
+    }
+    let (profile, told) =
+        PrinterProfile::from_project_text(text).map_err(|e| format!("printer profile: {e}"))?;
+    profile
+        .validate()
+        .map_err(|e| format!("printer profile: {e}"))?;
+    Ok((profile, told))
+}
+
 /// Refuses a start or end G-code that no slice would take: too large, too long or with a control character.
 fn check_block_text(what: &str, text: &str) -> Result<(), String> {
     let bad = |why: &str| Err(format!("{what} G-code: {why}"));
@@ -594,13 +609,41 @@ fn parts_of(files: &BTreeMap<String, Vec<u8>>, limits: &Limits) -> Result<Vec<Pa
         .collect()
 }
 
+/// `new` with the lines of `old` (the file of the project before) whose key this version does not know, so that saving keeps them.
+fn keep_unknown(mut new: String, old: Option<&Vec<u8>>, unknown: fn(&str) -> bool) -> String {
+    let Some(old) = old else { return new };
+    for line in String::from_utf8_lossy(old).lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        if line.split_once('=').is_some_and(|(k, _)| unknown(k.trim())) {
+            if !new.ends_with('\n') {
+                new.push('\n');
+            }
+            new.push_str(line);
+            new.push('\n');
+        }
+    }
+    new
+}
+
 fn opened_of(copy: &WorkingCopy, limits: &Limits) -> Result<Opened, String> {
     let files = copy.files().clone();
+    let mut notes = Vec::new();
+    let mut tell = |rel: &str, told: Vec<String>| {
+        notes.extend(
+            told.into_iter()
+                .map(|t| format!("{BRANCH}/{rel}: {t}; it is ignored and stays in the file")),
+        );
+    };
     let settings = match copy.text("settings").and_then(|rel| files.get(&rel)) {
-        Some(bytes) => Some(
-            SliceConfig::from_text(&String::from_utf8_lossy(bytes))
-                .map_err(|e| format!("{BRANCH}/{SETTINGS}: {e}"))?,
-        ),
+        Some(bytes) => {
+            let (settings, told) = SliceConfig::from_project_text(&String::from_utf8_lossy(bytes))
+                .map_err(|e| format!("{BRANCH}/{SETTINGS}: {e}"))?;
+            tell(SETTINGS, told);
+            Some(settings)
+        }
         None => None,
     };
     let block = |(key, name): (&str, &str)| -> Result<Option<String>, String> {
@@ -625,8 +668,9 @@ fn opened_of(copy: &WorkingCopy, limits: &Limits) -> Result<Opened, String> {
     let mut profile_text = None;
     if let Some(bytes) = copy.text(PROFILE.0).and_then(|rel| files.get(&rel)) {
         let text = String::from_utf8_lossy(bytes).into_owned();
-        match profile_of(&text) {
-            Ok(found) => {
+        match project_profile_of(&text) {
+            Ok((found, told)) => {
+                tell(PROFILE.1, told);
                 profile = Some(found);
                 profile_text = Some(text);
             }
@@ -644,6 +688,7 @@ fn opened_of(copy: &WorkingCopy, limits: &Limits) -> Result<Opened, String> {
         program: copy.text("program"),
         report: copy.report().map_err(describe)?,
         warnings,
+        notes,
         written: None,
         files,
     })
@@ -773,12 +818,16 @@ pub fn save_contents(
             }
             if let Some(text) = &new.printer_profile {
                 let (key, rel) = PROFILE;
+                let old = copy.files().get(rel).cloned();
                 copy.remove(rel);
                 if text.is_empty() {
                     copy.set(key, rel);
                     copy.forget_missing(&[key]);
                 } else {
-                    copy.put(rel, text.clone().into_bytes())?;
+                    let text = keep_unknown(text.clone(), old.as_ref(), |k| {
+                        !PrinterProfile::is_known_key(k)
+                    });
+                    copy.put(rel, text.into_bytes())?;
                     copy.set(key, rel);
                 }
             }
@@ -786,7 +835,13 @@ pub fn save_contents(
                 write_plate(copy, parts, limits)?;
             }
             if let Some(settings) = &new.settings {
-                copy.put(SETTINGS, settings.to_text().into_bytes())?;
+                let old = copy.files().get(SETTINGS).cloned();
+                let text = keep_unknown(
+                    settings.to_text(),
+                    old.as_ref(),
+                    SliceConfig::is_unknown_key,
+                );
+                copy.put(SETTINGS, text.into_bytes())?;
                 copy.set("settings", SETTINGS);
             }
             if let Some(id) = &new.printer {

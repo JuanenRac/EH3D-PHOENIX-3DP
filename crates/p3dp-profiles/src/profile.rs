@@ -183,6 +183,25 @@ pub struct Tightened {
     pub refused: Vec<Bound>,
 }
 
+/// The keys of the file of a profile, besides `verified`.
+const PROFILE_KEYS: [&str; 15] = [
+    "id",
+    "vendor",
+    "model",
+    "technology",
+    "volume_x_mm",
+    "volume_y_mm",
+    "volume_z_mm",
+    "nozzles_mm",
+    "dialect",
+    "connectivity",
+    "multimaterial",
+    "nozzle_max_c",
+    "bed_max_c",
+    "chamber_max_c",
+    "limit_source",
+];
+
 impl PrinterProfile {
     /// This profile with the limits and the build volume of `other` where those are lower. A profile that came from somewhere else can take room away and never give it: a
     /// higher temperature, a chamber heater that is not there or a larger volume stay out and are listed. Nothing else of `other` is taken.
@@ -386,31 +405,35 @@ impl PrinterProfile {
     /// Reads a profile file: lines of `key = value`. Every key of `to_text` is understood; an unknown key, a missing one that the technology needs or a value out of range
     /// is an error that names it.
     pub fn from_text(text: &str) -> Result<PrinterProfile, ProfileError> {
+        Self::read_text(text, None)
+    }
+
+    /// The same for the profile carried by a project, which may be written by a newer version: a key that is not known is left out
+    /// and told (one line each) instead of refusing the profile. A profile of the person is read with [`PrinterProfile::from_text`].
+    pub fn from_project_text(text: &str) -> Result<(PrinterProfile, Vec<String>), ProfileError> {
+        let mut told = Vec::new();
+        let profile = Self::read_text(text, Some(&mut told))?;
+        Ok((profile, told))
+    }
+
+    /// Whether a key is one of the file of a profile.
+    pub fn is_known_key(key: &str) -> bool {
+        key == "verified" || PROFILE_KEYS.contains(&key)
+    }
+
+    fn read_text(
+        text: &str,
+        mut told: Option<&mut Vec<String>>,
+    ) -> Result<PrinterProfile, ProfileError> {
         let entries = kv::parse(text).map_err(|e| ProfileError(e.to_string()))?;
         let get = |k: &str| entries.iter().find(|e| e.key == k).map(|e| e.value.clone());
-        const KNOWN: [&str; 15] = [
-            "id",
-            "vendor",
-            "model",
-            "technology",
-            "volume_x_mm",
-            "volume_y_mm",
-            "volume_z_mm",
-            "nozzles_mm",
-            "dialect",
-            "connectivity",
-            "multimaterial",
-            "nozzle_max_c",
-            "bed_max_c",
-            "chamber_max_c",
-            "limit_source",
-        ];
         for e in &entries {
-            if e.key != "verified" && !KNOWN.contains(&e.key.as_str()) {
-                return Err(ProfileError(format!(
-                    "line {}: the key {} is not known",
-                    e.line, e.key
-                )));
+            if !PrinterProfile::is_known_key(&e.key) {
+                let why = format!("line {}: the key {} is not known", e.line, e.key);
+                match told.as_deref_mut() {
+                    Some(list) => list.push(why),
+                    None => return Err(ProfileError(why)),
+                }
             }
         }
         let need = |k: &str| get(k).ok_or_else(|| ProfileError(format!("the key {k} is missing")));

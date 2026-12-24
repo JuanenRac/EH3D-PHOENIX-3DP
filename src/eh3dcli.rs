@@ -581,6 +581,7 @@ fn job(mut args: Vec<String>, limits: &Limits) -> Result<Done, String> {
                 done.out
                     .push_str(&format!("{count} files written to {}\n", dir.display()));
             }
+            notes(&mut done, &opened.notes);
             notes(&mut done, &opened.warnings);
             done.code = i32::from(!opened.warnings.is_empty());
             check_program_of(&mut done, &file, asked.as_ref(), limits)?;
