@@ -288,7 +288,10 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
     }
     match cmd.as_str() {
         "help" | "--help" | "-h" => help(rest),
-        "version" | "--version" | "-V" => Outcome::ok(format!("phoenix-3dp {}\n", crate::VERSION)),
+        "version" | "--version" | "-V" if rest.is_empty() => {
+            Outcome::ok(format!("phoenix-3dp {}\n", crate::VERSION))
+        }
+        "version" | "--version" | "-V" => Outcome::usage("version takes no argument"),
         "settings" => list_settings(rest),
         "printers" => printers(rest, env_lang),
         "machines" => machines(rest, env_lang),
@@ -3701,6 +3704,9 @@ mod tests {
         assert_eq!(none.code, 2);
         assert!(none.err.contains("no command"));
         assert_eq!(run(&args("frobnicate"), None).code, 2);
+        let surplus = run(&args("version extra"), None);
+        assert_eq!((surplus.code, surplus.out.as_str()), (2, ""));
+        assert!(surplus.err.contains("version takes no argument"));
     }
 
     #[test]

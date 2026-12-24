@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`version` with a surplus argument is a wrong use (fix, changes behaviour):** it printed the version and ignored the rest; it now says so and ends with 2.
+
 ### Added
 
 - **Your own printers in one view, read by the program itself (off by default; tried only against servers made for tests, never on a printer):** the settings file names up to 32 Moonraker, OctoPrint, PrusaLink and Duet printers (`myprinter_N_name`, `_family`, `_address`, `_profile`, `_auth`, `_user`) and, with `myprinters_network = on`, the command `my-printers status` and the Device tab of the window show them with what each one is doing, together with the machines of the server when there is one. The keys are kept in the keychain of the system for one family and address (`my-printers set-key`) or given by `EH3D_PRINTER_KEY_N`; they are never written to a file. New texts in the eight languages.
