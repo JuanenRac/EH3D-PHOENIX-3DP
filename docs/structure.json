@@ -15,7 +15,7 @@
   ],
   "tagline": {
     "en": "Two levels: the folders, and the files that carry the logic.",
-    "es": "Dos niveles: las carpetas y los ficheros que llevan la lógica.",
+    "es": "Dos niveles: las carpetas y los archivos que llevan la lógica.",
     "de": "Zwei Ebenen: die Ordner und die Dateien, die die Logik tragen.",
     "fr": "Deux niveaux : les dossiers et les fichiers qui portent la logique.",
     "it": "Due livelli: le cartelle e i file che portano la logica.",
@@ -417,7 +417,7 @@
           "name": "config.rs",
           "desc": {
             "en": "the settings file: limits, server link, language, default printer, prices, report and queue",
-            "es": "el fichero de ajustes: límites, enlace con el servidor, idioma, impresora por defecto, precios, informe y cola",
+            "es": "el archivo de ajustes: límites, enlace con el servidor, idioma, impresora por defecto, precios, informe y cola",
             "de": "die Einstellungsdatei: Grenzen, Serververbindung, Sprache, Standarddrucker, Preise, Bericht und Warteschlange",
             "fr": "le fichier de réglages : limites, liaison serveur, langue, imprimante par défaut, prix, rapport et file",
             "it": "il file di impostazioni: limiti, collegamento al server, lingua, stampante predefinita, prezzi, rapporto e coda",
@@ -625,7 +625,7 @@
           "name": "shot.rs",
           "desc": {
             "en": "the picture mode of the window (--shot) and the PNG file it writes",
-            "es": "el modo de imagen de la ventana (--shot) y el fichero PNG que escribe",
+            "es": "el modo de imagen de la ventana (--shot) y el archivo PNG que escribe",
             "de": "der Bildmodus des Fensters (--shot) und die PNG-Datei, die er schreibt",
             "fr": "le mode image de la fenêtre (--shot) et le fichier PNG qu'il écrit",
             "it": "la modalità immagine della finestra (--shot) e il file PNG che scrive",
@@ -775,7 +775,7 @@
           "name": "examples.rs",
           "desc": {
             "en": "tests that the files of examples/ work with the commands",
-            "es": "pruebas de que los ficheros de examples/ funcionan con las órdenes",
+            "es": "pruebas de que los archivos de examples/ funcionan con las órdenes",
             "de": "Tests, dass die Dateien in examples/ mit den Befehlen funktionieren",
             "fr": "tests que les fichiers de examples/ fonctionnent avec les commandes",
             "it": "test che i file di examples/ funzionino con i comandi",
@@ -788,7 +788,7 @@
           "name": "fuzz.rs",
           "desc": {
             "en": "fuzz tests with a fixed seed: cut, damaged and hostile files",
-            "es": "pruebas de fuzzing con semilla fija: ficheros cortados, dañados y hostiles",
+            "es": "pruebas de fuzzing con semilla fija: archivos cortados, dañados y hostiles",
             "de": "Fuzz-Tests mit festem Seed: abgeschnittene, beschädigte und feindliche Dateien",
             "fr": "tests de fuzzing à graine fixe : fichiers coupés, abîmés et hostiles",
             "it": "test di fuzzing con seme fisso: file tagliati, danneggiati e ostili",
@@ -873,7 +873,7 @@
           "name": "phoenix-3dp.cfg",
           "desc": {
             "en": "the settings file with every key and its default",
-            "es": "el fichero de ajustes con todas las claves y su valor por defecto",
+            "es": "el archivo de ajustes con todas las claves y su valor por defecto",
             "de": "die Einstellungsdatei mit allen Schlüsseln und Vorgaben",
             "fr": "le fichier de réglages avec chaque clé et sa valeur par défaut",
             "it": "il file di impostazioni con ogni chiave e il suo valore predefinito",

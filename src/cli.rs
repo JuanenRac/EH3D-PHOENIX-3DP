@@ -3832,7 +3832,7 @@ mod tests {
         );
         assert!(es
             .out
-            .contains("falta `endsolid`: el fichero puede estar incompleto"));
+            .contains("falta `endsolid`: el archivo puede estar incompleto"));
         let ok = run(&["info".to_string(), whole.clone()], None);
         assert_eq!(ok.code, 0, "{}", ok.err);
         assert!(!ok.out.contains("endsolid"), "{}", ok.out);

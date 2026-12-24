@@ -43,7 +43,7 @@ words! {
     ],
     Off => [
         "The secure link is switched off (wss_link = on in the settings file switches it on).",
-        "El enlace seguro está apagado (wss_link = on en el fichero de ajustes lo enciende).",
+        "El enlace seguro está apagado (wss_link = on en el archivo de ajustes lo enciende).",
         "Die sichere Verbindung ist ausgeschaltet (wss_link = on in der Einstellungsdatei schaltet sie ein).",
         "La liaison sécurisée est désactivée (wss_link = on dans le fichier de réglages l'active).",
         "Il collegamento sicuro è spento (wss_link = on nel file delle impostazioni lo accende).",
@@ -123,7 +123,7 @@ words! {
     ],
     Remembered => [
         "Remembered in the settings file: {}",
-        "Recordado en el fichero de ajustes: {}",
+        "Recordado en el archivo de ajustes: {}",
         "In der Einstellungsdatei gespeichert: {}",
         "Mémorisé dans le fichier de réglages : {}",
         "Memorizzato nel file delle impostazioni: {}",
@@ -173,7 +173,7 @@ words! {
     ],
     Forgotten => [
         "The remembered certificate was taken out of the settings file.",
-        "El certificado recordado se ha quitado del fichero de ajustes.",
+        "El certificado recordado se ha quitado del archivo de ajustes.",
         "Das gespeicherte Zertifikat wurde aus der Einstellungsdatei entfernt.",
         "Le certificat mémorisé a été retiré du fichier de réglages.",
         "Il certificato memorizzato è stato tolto dal file delle impostazioni.",
@@ -251,7 +251,7 @@ words! {
     ],
     ThisRunOnly => [
         "No settings file was given, so this is kept only until the program is closed.",
-        "No se ha indicado fichero de ajustes, así que esto solo dura hasta que se cierre el programa.",
+        "No se ha indicado archivo de ajustes, así que esto solo dura hasta que se cierre el programa.",
         "Es wurde keine Einstellungsdatei angegeben, daher gilt dies nur bis zum Schließen des Programms.",
         "Aucun fichier de réglages n'a été indiqué : ceci ne dure que jusqu'à la fermeture du programme.",
         "Non è stato indicato un file delle impostazioni, quindi vale solo fino alla chiusura del programma.",

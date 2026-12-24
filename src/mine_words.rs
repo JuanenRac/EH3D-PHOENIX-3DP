@@ -44,7 +44,7 @@ words! {
     ],
     NoneListed => [
         "No printer is listed (myprinter_1_name, myprinter_1_family and myprinter_1_address in the settings file).",
-        "No hay ninguna impresora en la lista (myprinter_1_name, myprinter_1_family y myprinter_1_address en el fichero de ajustes).",
+        "No hay ninguna impresora en la lista (myprinter_1_name, myprinter_1_family y myprinter_1_address en el archivo de ajustes).",
         "Kein Drucker eingetragen (myprinter_1_name, myprinter_1_family und myprinter_1_address in der Einstellungsdatei).",
         "Aucune imprimante n'est listée (myprinter_1_name, myprinter_1_family et myprinter_1_address dans le fichier de réglages).",
         "Nessuna stampante in elenco (myprinter_1_name, myprinter_1_family e myprinter_1_address nel file delle impostazioni).",
@@ -54,7 +54,7 @@ words! {
     ],
     NetworkOff => [
         "Reading your printers is switched off (myprinters_network = on in the settings file switches it on).",
-        "La lectura de sus impresoras está apagada (myprinters_network = on en el fichero de ajustes la enciende).",
+        "La lectura de sus impresoras está apagada (myprinters_network = on en el archivo de ajustes la enciende).",
         "Das Lesen Ihrer Drucker ist ausgeschaltet (myprinters_network = on in der Einstellungsdatei schaltet es ein).",
         "La lecture de vos imprimantes est désactivée (myprinters_network = on dans le fichier de réglages l'active).",
         "La lettura delle stampanti è spenta (myprinters_network = on nel file delle impostazioni la accende).",
@@ -64,7 +64,7 @@ words! {
     ],
     OrdersOff => [
         "Orders are switched off (myprinters_orders = on in the settings file switches them on).",
-        "Las órdenes están apagadas (myprinters_orders = on en el fichero de ajustes las enciende).",
+        "Las órdenes están apagadas (myprinters_orders = on en el archivo de ajustes las enciende).",
         "Befehle sind ausgeschaltet (myprinters_orders = on in der Einstellungsdatei schaltet sie ein).",
         "Les ordres sont désactivés (myprinters_orders = on dans le fichier de réglages les active).",
         "Gli ordini sono spenti (myprinters_orders = on nel file delle impostazioni li accende).",
@@ -85,7 +85,7 @@ words! {
     Unknown => ["No printer is called {}.", "No hay ninguna impresora llamada {}.", "Kein Drucker heißt {}.", "Aucune imprimante ne s'appelle {}.", "Nessuna stampante si chiama {}.", "「{}」というプリンターはありません。", "没有名为 {} 的打印机。", "Não há nenhuma impressora chamada {}."],
     Incomplete => [
         "The family or the address is missing in the settings file.",
-        "Falta la familia o la dirección en el fichero de ajustes.",
+        "Falta la familia o la dirección en el archivo de ajustes.",
         "In der Einstellungsdatei fehlt die Familie oder die Adresse.",
         "La famille ou l'adresse manque dans le fichier de réglages.",
         "Nel file delle impostazioni manca la famiglia o l'indirizzo.",
@@ -95,7 +95,7 @@ words! {
     ],
     NoProfile => [
         "A file is sent only when the printer has a profile with temperature limits (myprinter_N_profile).",
-        "Solo se envía un fichero si la impresora tiene un perfil con límites de temperatura (myprinter_N_profile).",
+        "Solo se envía un archivo si la impresora tiene un perfil con límites de temperatura (myprinter_N_profile).",
         "Eine Datei wird nur gesendet, wenn der Drucker ein Profil mit Temperaturgrenzen hat (myprinter_N_profile).",
         "Un fichier n'est envoyé que si l'imprimante a un profil avec des limites de température (myprinter_N_profile).",
         "Un file viene inviato solo se la stampante ha un profilo con limiti di temperatura (myprinter_N_profile).",
@@ -105,7 +105,7 @@ words! {
     ],
     OnlyText => [
         "Only .gcode and .gco files of plain text are sent, because only those can be checked here.",
-        "Solo se envían ficheros .gcode y .gco de texto, porque solo esos se pueden comprobar aquí.",
+        "Solo se envían archivos .gcode y .gco de texto, porque solo esos se pueden comprobar aquí.",
         "Nur .gcode- und .gco-Textdateien werden gesendet, weil nur diese hier geprüft werden können.",
         "Seuls les fichiers texte .gcode et .gco sont envoyés, car eux seuls peuvent être vérifiés ici.",
         "Si inviano solo file di testo .gcode e .gco, perché solo quelli si possono controllare qui.",
