@@ -41,6 +41,12 @@ impl Seen {
         self.head.lines().next().unwrap_or("")
     }
 
+    /// Whether the text is in the address or in the body. The headers are not looked at: the one of
+    /// the host holds the port of the server, which the system chooses and may hold any digits.
+    fn carries(&self, text: &str) -> bool {
+        self.line().contains(text) || String::from_utf8_lossy(&self.body).contains(text)
+    }
+
     fn header(&self, name: &str) -> Option<String> {
         self.head.lines().skip(1).find_map(|l| {
             let (k, v) = l.split_once(':')?;
@@ -465,7 +471,7 @@ fn moonraker_over_a_socket() {
         .iter()
         .any(|r| r.line().starts_with("POST /server/files/upload")));
     assert!(
-        !seen.iter().any(|r| r.head.contains("301")),
+        !seen.iter().any(|r| r.carries("301")),
         "the temperature over the limit never reached the server"
     );
 }
@@ -479,9 +485,7 @@ fn octoprint_over_a_socket() {
     assert!(seen
         .iter()
         .any(|r| r.line().starts_with("POST /api/files/local")));
-    assert!(!seen
-        .iter()
-        .any(|r| String::from_utf8_lossy(&r.body).contains("301")));
+    assert!(!seen.iter().any(|r| r.carries("301")));
 }
 
 #[test]
@@ -520,4 +524,15 @@ fn the_tries_of_the_suite_wrap_a_printer_that_comes_and_goes() {
     assert_eq!(d.status().unwrap().state, JobState::Idle);
     assert_eq!(d.transport().last_attempts, 3);
     flaky.finish();
+}
+
+#[test]
+fn a_port_with_the_digits_of_a_temperature_is_not_a_temperature_sent() {
+    let seen = |line: &str, body: &str| Seen {
+        head: format!("{line}\r\nHost: 127.0.0.1:53017"),
+        body: body.as_bytes().to_vec(),
+    };
+    assert!(!seen("GET /printer/info HTTP/1.1", "").carries("301"));
+    assert!(seen("POST /printer/gcode/script?script=M104%20S301 HTTP/1.1", "").carries("301"));
+    assert!(seen("POST /api/printer/tool HTTP/1.1", "{\"target\":301}").carries("301"));
 }

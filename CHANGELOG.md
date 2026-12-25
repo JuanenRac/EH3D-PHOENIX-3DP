@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A test of the printer link no longer fails on some ports:** the check that a temperature over the limit never reaches the server looks at the address and the body of each request, not at the headers, where the port of the server may hold the same digits.
+
 ### Changed
 
 - **A key that is not known in the settings or the printer profile of a project no longer refuses them:** the project opens, each such key is told and left out, and saving keeps it in the file. A bad value and every file of yours on disk are refused as before, and a profile of a project still only lowers limits. Nothing was tried on a printer.
