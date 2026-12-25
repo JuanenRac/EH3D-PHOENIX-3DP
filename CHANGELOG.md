@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+**No macOS binaries in this release:** GitHub does not assign macOS machines at present. They come back when it does.
+
+### Security
+
+- **`.eh3d` project files are read more strictly:** this version is built with EH3D-COMMON 0.5.3, so the checks of a project file and the reading of it always apply to the same content. Update to this version.
+
 ### Fixed
 
 - **A test of the printer link no longer fails on some ports:** the check that a temperature over the limit never reaches the server looks at the address and the body of each request, not at the headers, where the port of the server may hold the same digits.
