@@ -551,7 +551,9 @@ fn the_settings_of_the_list_are_checked_line_by_line() {
         "myprinter_33_name = a",
         "myprinter_1_family = cura",
         "myprinter_1_address = http://user:pass@host",
-        "myprinter_1_address = https://host",
+        "myprinter_1_address = https://user:pass@host",
+        "myprinter_1_address = https://host/path",
+        "myprinter_1_fingerprint = ab12",
         "myprinter_1_auth = none",
         "myprinter_1_password = x",
     ] {
@@ -561,7 +563,9 @@ fn the_settings_of_the_list_are_checked_line_by_line() {
     let order: Vec<u8> = c.mine.list.iter().map(|e| e.n).collect();
     assert_eq!(order, [1, 3]);
     assert_eq!(c.mine.find("c").unwrap().n, 3);
-    assert!(!c.mine.network && !c.mine.orders);
+    assert!(!c.mine.network && !c.mine.orders && !c.mine.tls);
+    // an https address may be written; it is not connected to until the switch and the fingerprint are there
+    assert!(AppConfig::from_text("myprinter_1_address = https://host").is_ok());
 }
 
 #[test]
