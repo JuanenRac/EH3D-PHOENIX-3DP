@@ -45,6 +45,7 @@ use p3dp_slicer::collide::{check_sequence as check_sequence_shapes, CollisionCon
 use p3dp_slicer::machine_check::{self, Held};
 use p3dp_slicer::{Machine, Placement, SliceConfig, UserGcode};
 use std::collections::HashMap;
+use std::io::IsTerminal;
 
 /// The room left between copies, over what the settings lay round each part, in millimetres.
 const COPY_GAP_MM: f64 = 5.0;
@@ -122,7 +123,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--filament-file PROFILE] [--process-file SETTINGS] [--name NAME] [--id ID]
   phoenix-3dp project layers FILE.eh3d [--layer N] [--printer ID]
   phoenix-3dp project import FILE.eh3d MODEL|FILE.gcode [--printer ID] [--name NAME] [--id ID]
-  phoenix-3dp project open FILE.eh3d [--into DIR] [--printer ID] | take FILE.eh3d BRANCH NAME [--printer ID] | extract FILE.eh3d BRANCH DIR
+  phoenix-3dp project open FILE.eh3d [--into DIR] [--printer ID] [--filament-choice database|project] [--no-ask] | take FILE.eh3d BRANCH NAME [--printer ID] | extract FILE.eh3d BRANCH DIR
   phoenix-3dp settings [--search TEXT] [--settings FILE]
   phoenix-3dp help [COMMAND]
   phoenix-3dp version
@@ -138,7 +139,7 @@ The models are STL, OBJ and 3MF; OUT is chosen by its extension (.stl, .obj, .3m
 `machines` and `machine` show the catalog of printers of the suite: what each maker publishes, with its pages, the filaments and processes to start from and, with --process,
 a settings file for `slice`. `import` brings the settings of a 3MF project or of a JSON or INI profile of yours, tells every key it applied, did not apply, did not use
 or did not read, and with --out writes the applied ones as a settings file. Nothing is sent to a printer.
-`project layers` lists the layers of the G-code of a project. A filament profile (--filament-file) and a process profile (--process-file) of yours are kept in the project; a filament the database does not have is added to the window when the project is opened and never replaces one of the database. A printer profile kept in a project (--printer-file) can only lower the limits and the volume of the same
+`project layers` lists the layers of the G-code of a project. A filament profile (--filament-file) and a process profile (--process-file) of yours are kept in the project; a filament the database does not have is added to the window when the project is opened. One with the identifier or the name of a filament of the database and other values is shown with the differences, and you choose: in the window, or in `project open` with --filament-choice or its question; with no question (--no-ask, or no terminal) the one of the database is used and it is said. The database itself is never changed. A printer profile kept in a project (--printer-file) can only lower the limits and the volume of the same
 printer, never raise them. The G-code of a project and of `check-profile --gcode` is checked for temperatures, for speeds past the top speed the maker states, for moves past the build volume and for commands that act on
 the machine itself.
 `project list`, `save`, `import`, `open`, `take` and `extract` work on a project of the suite (.eh3d), one file with a branch for each program, of which this program writes the
@@ -208,7 +209,16 @@ fn suite_project(args: &[String]) -> Outcome {
         Ok(c) => c,
         Err(e) => return Outcome::fail(e),
     };
-    let done = eh3dcli::run(&words, &settings.limits);
+    // a question is asked only of a person: both ends are a terminal (never in a script or a pipe)
+    let terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    let prompt = |text: &str| {
+        eprint!("{text}");
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).ok()?;
+        Some(line)
+    };
+    let ask: Option<eh3dcli::Ask> = if terminal { Some(&prompt) } else { None };
+    let done = eh3dcli::run_asking(&words, &settings.limits, ask);
     Outcome {
         code: done.code,
         out: done.out,

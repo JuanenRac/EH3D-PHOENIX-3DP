@@ -7,14 +7,15 @@ All notable changes to this project are documented here.
 ### Added
 
 - **Tests of the panels and windows drawn with no screen:** in the eight languages no panel cuts a word at the sides and no two widgets share an identity, with a sliced part and the made-up Bambu printer. Nothing is sent to any printer. Tests in `src/gui/paneltests.rs`.
-
 - **`https://` addresses for your own Moonraker, OctoPrint, PrusaLink and Duet printers:** off until `myprinters_tls = on`, and only to the certificate whose SHA-256 fingerprint is written in `myprinter_N_fingerprint`; another certificate, or none written, sends nothing, the API key included. `my-printers fingerprint PRINTER` shows the certificate and writes nothing. Tried only against servers made for tests on one computer.
 - **Keep following in the Device tab:** the secure WebSocket (`wss_link`, off by default) can follow the printer until you stop it or the printer closes; it only reads.
 - **The files of a Bambu printer in the window:** the direct link lists the `.3mf` and `.gcode` files and reads the plates of a package (`bambu_allow_files_read`, off by default); nothing is written to the printer. Tried only against a simulated printer.
 - **A paint file in the multi-material section of the window** gives the changes of tool, as `slice --paint` does.
-- **Your filament and process profiles in a project** (`project save --filament-file` and `--process-file`): a filament that the database does not have is added to the window when the project is opened and never replaces one of the database. Nothing here was tried on a printer or looked at on a screen.
+- **Your filament and process profiles in a project** (`project save --filament-file` and `--process-file`): a filament that the database does not have is added to the window when the project is opened; the database is never changed. Nothing here was tried on a printer or looked at on a screen.
 
 ### Changed
+
+- **A filament of a project with the name of one of the database and other values is now yours to choose (changes behaviour; not tried on a printer):** it used to be the one of the database always. The window shows the differences and two buttons; `project open` shows them and asks in a terminal, or takes `--filament-choice database|project`. With no question (`--no-ask`, a script or a pipe) and until you choose, the database is used and it is said. The database is never changed.
 
 - The third-party notices are made again from the crates that resolve now (two new ones, `adler32furious` and `sirocco`, and newer versions of others).
 
