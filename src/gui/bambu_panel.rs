@@ -25,6 +25,9 @@ use p3dp_link::bambu_orders::{Axis, Group, Order, MAX_PLATE};
 use p3dp_link::JobState;
 use std::time::Duration;
 
+/// The plates of one project on the printer: its name and their numbers.
+type PlatesRead = (String, Vec<u8>);
+
 /// What the window holds for the direct link.
 pub(super) struct LinkUi {
     pub link: Option<DirectLink>,
@@ -57,8 +60,8 @@ pub(super) struct LinkUi {
     /// The files on the printer, as they were last read, and the plates of the one that was looked at.
     list_job: Option<Job<Result<StorageList, String>>>,
     listed: Option<StorageList>,
-    plates_job: Option<Job<Result<(String, Vec<u8>), String>>>,
-    plates_read: Option<(String, Vec<u8>)>,
+    plates_job: Option<Job<Result<PlatesRead, String>>>,
+    plates_read: Option<PlatesRead>,
     list_note: Option<String>,
     camera_job: Option<Job<Result<Vec<u8>, String>>>,
     picture: Option<egui::TextureHandle>,
