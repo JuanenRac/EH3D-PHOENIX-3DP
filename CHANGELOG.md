@@ -18,6 +18,10 @@ All notable changes to this project are documented here.
 
 - The third-party notices are made again from the crates that resolve now (two new ones, `adler32furious` and `sirocco`, and newer versions of others).
 
+### Fixed
+
+- **Narrow panels:** the button that exports the G-code goes to the next line instead of running off the project panel, and the title of the several materials takes two lines instead of being cut.
+
 ## [0.2.2] - Stricter reading of .eh3d project files
 
 **No macOS binaries in this release:** GitHub does not assign macOS machines at present. They come back when it does.
