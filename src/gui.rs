@@ -61,6 +61,8 @@ use std::sync::{Arc, Mutex};
 
 mod bambu_panel;
 mod fleet;
+#[cfg(test)]
+mod paneltests;
 mod ribbonui;
 mod suite;
 mod wss_panel;
@@ -1744,7 +1746,14 @@ impl App {
     /// tools are empty.
     fn multi_section(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
-        egui::CollapsingHeader::new(Msg::MultiTitle.tr(lang))
+        // a header does not wrap its title by itself: it is laid out here, so on a narrow panel it takes two lines instead of being cut
+        let title = egui::WidgetText::from(Msg::MultiTitle.tr(lang)).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Wrap),
+            ui.available_width() - ui.spacing().indent,
+            egui::TextStyle::Button,
+        );
+        egui::CollapsingHeader::new(title)
             .id_salt("multi_materials")
             .default_open(self.preview.multi.is_on())
             .show(ui, |ui| {
@@ -2962,7 +2971,8 @@ impl App {
                 .small()
                 .color(col(self.look.dim)),
         );
-        ui.horizontal(|ui| {
+        // on a narrow panel the button goes to the next line: beside the narrowest field it would run off the panel and widen all that follows
+        ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.export_text)
                     .hint_text(Msg::ExportPathHint.tr(lang))
@@ -2972,7 +2982,9 @@ impl App {
                     )),
             );
             let can = self.preview.plan.is_some();
-            if can && ui.button(Msg::ExportGcode.tr(lang)).clicked() {
+            let export =
+                egui::Button::new(Msg::ExportGcode.tr(lang)).wrap_mode(egui::TextWrapMode::Extend);
+            if can && ui.add(export).clicked() {
                 self.export_gcode();
             }
         });
@@ -3288,6 +3300,13 @@ impl Shell {
 
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+}
+
+impl Shell {
+    /// One frame of the window: the keys and the links, the menu bar, the bars, the panels and last the windows.
+    fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let (lang, facts) = {
             let mut app = self.app.borrow_mut();
