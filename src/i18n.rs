@@ -435,7 +435,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 350] = [
+    pub const ALL: [Msg; 353] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
