@@ -11,6 +11,7 @@ use crate::bambu_view;
 use crate::calibration_guide::Say;
 use crate::config::AppConfig;
 use crate::eh3dcli;
+use crate::eh3dfile;
 use crate::held;
 use crate::i18n::{fill, Lang, Msg};
 use crate::import::{self, Word as ImportWord};
@@ -38,8 +39,8 @@ use p3dp_profiles::export::{
 };
 use p3dp_profiles::filament::{FilamentCatalog, Nozzle};
 use p3dp_profiles::{
-    motion_limits, suite_machines, MotionLimits, PrinterProfile, ResinCatalog, ResinKind,
-    Technology,
+    motion_limits, suite_machines, FilamentProfile, MotionLimits, PrinterProfile, ResinCatalog,
+    ResinKind, Technology,
 };
 use p3dp_slicer::collide::{check_sequence as check_sequence_shapes, CollisionConfig, Part};
 use p3dp_slicer::machine_check::{self, Held};
@@ -109,7 +110,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
   phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--gap MM] [--start-gcode FILE] [--end-gcode FILE]
-  phoenix-3dp slice MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--gap MM] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"] [--paint FILE]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
+  phoenix-3dp slice MODEL|FILE.eh3d --printer ID [--filament-choice database|project] [--no-ask] [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--gap MM] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"] [--paint FILE]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
   phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set \"key=value;key=value\"] [--gap MM] [--find-gap]
   phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
   phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
@@ -139,7 +140,7 @@ The models are STL, OBJ and 3MF; OUT is chosen by its extension (.stl, .obj, .3m
 `machines` and `machine` show the catalog of printers of the suite: what each maker publishes, with its pages, the filaments and processes to start from and, with --process,
 a settings file for `slice`. `import` brings the settings of a 3MF project or of a JSON or INI profile of yours, tells every key it applied, did not apply, did not use
 or did not read, and with --out writes the applied ones as a settings file. Nothing is sent to a printer.
-`project layers` lists the layers of the G-code of a project. A filament profile (--filament-file) and a process profile (--process-file) of yours are kept in the project; a filament the database does not have is added to the window when the project is opened. One with the identifier or the name of a filament of the database and other values is shown with the differences, and you choose: in the window, or in `project open` with --filament-choice or its question; with no question (--no-ask, or no terminal) the one of the database is used and it is said. The database itself is never changed. A printer profile kept in a project (--printer-file) can only lower the limits and the volume of the same
+`project layers` lists the layers of the G-code of a project. A filament profile (--filament-file) and a process profile (--process-file) of yours are kept in the project; a filament the database does not have is added to the window when the project is opened. One with the identifier or the name of a filament of the database and other values is shown with the differences, and you choose: in the window, or in `project open` and `slice` with --filament-choice or their question; with no question (--no-ask, or no terminal) the one of the database is used and it is said. Your choice is kept in the project and you are asked again only if the values change; a signed project is not written in the command line. The database itself is never changed. A printer profile kept in a project (--printer-file) can only lower the limits and the volume of the same
 printer, never raise them. The G-code of a project and of `check-profile --gcode` is checked for temperatures, for speeds past the top speed the maker states, for moves past the build volume and for commands that act on
 the machine itself.
 `project list`, `save`, `import`, `open`, `take` and `extract` work on a project of the suite (.eh3d), one file with a branch for each program, of which this program writes the
@@ -157,7 +158,9 @@ EH3D server over a WebSocket and keeps the queue of the Device tab from it; both
 `export-profile` writes a printer of the catalog as the settings file of another slicer (the shape and the height of the bed, the nozzle and the flavour of the G-code); --kind filament writes a filament of the catalog and --kind process the slicing settings of a file over the defaults. None has been opened in that program.
 `slice` makes the layers and the G-code of a closed model for a printer of the catalog and refuses, never cuts down, what does not fit or goes past a limit;
 without --out it only reports; with --process it starts from that process for the nozzle (the keys of --settings win over it); the highest speed, acceleration and flow
-the maker states are kept to. --start-gcode and --end-gcode add your own lines to the ones of the program, checked line by line against the limits and the volume. `fit` tells,
+the maker states are kept to. A project (.eh3d) is sliced in place of a model: its parts where they are on the bed, its settings (your flags go over them), its printer
+(--printer wins; with a project it may be left out when the project names one), its filament (--filament wins) and the printer profile it carries, which only lowers limits;
+its own start and end G-code are not used and --turn, --scale, --copies and --gap are refused. --start-gcode and --end-gcode add your own lines to the ones of the program, checked line by line against the limits and the volume. `fit` tells,
 without slicing, whether the job fits and keeps to the machine. --turn turns the part about the vertical, --scale sizes it and --copies lays several of it in rows on the bed
 (all of them or none); --set changes single settings over the settings file and --save-settings writes the ones the slice used. --tools slices with several materials: one filament of the
 catalog per tool (the first is T0) with its colour, --changes says from which layer, or from which height, another tool prints, --multi-settings and --multi-set give the purge tower and the purge, and --head-offsets
@@ -187,7 +190,7 @@ TLS: it needs `bambu_allow_upload = on` (off) and --yes, is refused while a job 
 certificate. `camera PICTURE.jpg [COUNT]` reads pictures of the camera into new files, read only. It has been tried only against a simulator, never against a real printer.";
 
 /// `project list|save|import|open|take|extract`: a project of the suite (`.eh3d`). `--config` gives the limits and `--lang` is taken like in every command.
-fn suite_project(args: &[String]) -> Outcome {
+fn suite_project(args: &[String], ask: Option<eh3dcli::Ask>) -> Outcome {
     let mut words = Vec::new();
     let mut flags = HashMap::new();
     let mut it = args.iter();
@@ -209,15 +212,6 @@ fn suite_project(args: &[String]) -> Outcome {
         Ok(c) => c,
         Err(e) => return Outcome::fail(e),
     };
-    // a question is asked only of a person: both ends are a terminal (never in a script or a pipe)
-    let terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
-    let prompt = |text: &str| {
-        eprint!("{text}");
-        let mut line = String::new();
-        std::io::stdin().read_line(&mut line).ok()?;
-        Some(line)
-    };
-    let ask: Option<eh3dcli::Ask> = if terminal { Some(&prompt) } else { None };
     let done = eh3dcli::run_asking(&words, &settings.limits, ask);
     Outcome {
         code: done.code,
@@ -288,6 +282,20 @@ fn state_of(p: &Parsed, env_lang: Option<&str>) -> Result<AppState, String> {
 
 /// Runs a command. `env_lang` is the language of the environment (`PHOENIX_3DP_LANG` or `LANG`).
 pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
+    // a question is asked only of a person: both ends are a terminal (never in a script or a pipe)
+    let terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    let prompt = |text: &str| {
+        eprint!("{text}");
+        let mut line = String::new();
+        // no line at all (the end of the input) is no answer
+        (std::io::stdin().read_line(&mut line).ok()? > 0).then_some(line)
+    };
+    let ask: Option<eh3dcli::Ask> = if terminal { Some(&prompt) } else { None };
+    run_asking(args, env_lang, ask)
+}
+
+/// The same with the person to ask given: nobody (`None`) in a script, or the one who answers the questions of `slice` and `project open`.
+pub fn run_asking(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> Outcome {
     let Some((cmd, rest)) = args.split_first() else {
         return Outcome::usage("no command given");
     };
@@ -323,7 +331,7 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
         "wss" => crate::wss_cli::run(rest, env_lang),
         "my-printers" => crate::mine_cli::run(rest, env_lang, crate::mine_cli::Deps::system()),
         "fit" => fit_job(rest, env_lang),
-        "slice" => slice(rest, env_lang),
+        "slice" => slice(rest, env_lang, ask),
         "check-sequence" => check_sequence(rest, env_lang),
         "link-state" => link_state(rest, env_lang),
         "server-events" => server_events(rest, env_lang),
@@ -332,7 +340,7 @@ pub fn run(args: &[String], env_lang: Option<&str>) -> Outcome {
                 .first()
                 .is_some_and(|w| eh3dcli::WORDS.contains(&w.as_str())) =>
         {
-            suite_project(rest)
+            suite_project(rest, ask)
         }
         "project" => project(rest, env_lang),
         other => {
@@ -1997,8 +2005,22 @@ fn read_text(path: &str) -> Result<String, String> {
 
 /// The settings of a job: the ones of the program, over them the process asked for, over that the settings file, then `--set`, and over that the filament.
 fn job_config(p: &Parsed, profile: &PrinterProfile, lang: Lang) -> Result<Job, Outcome> {
-    let mut config = SliceConfig::default();
-    let nozzle = nozzle_of(p, profile).map_err(|e| Outcome::usage(&e))?;
+    job_config_over(p, profile, lang, None, None)
+}
+
+/// The same for the work of a project: its settings stand where the ones of the program would (the rest goes over them) and, with no `--filament`, its filament is applied.
+fn job_config_over(
+    p: &Parsed,
+    profile: &PrinterProfile,
+    lang: Lang,
+    base: Option<&SliceConfig>,
+    of_project: Option<&FilamentProfile>,
+) -> Result<Job, Outcome> {
+    let mut config = base.cloned().unwrap_or_default();
+    let mut nozzle = nozzle_of(p, profile).map_err(|e| Outcome::usage(&e))?;
+    if let Some(base) = base.filter(|_| !p.flags.contains_key("nozzle")) {
+        nozzle.diameter_mm = base.nozzle_diameter_mm;
+    }
     if let Some(name) = p.flags.get("process") {
         let Some(level) = Level::from_name(name) else {
             return Err(Outcome::usage(
@@ -2039,13 +2061,19 @@ fn job_config(p: &Parsed, profile: &PrinterProfile, lang: Lang) -> Result<Job, O
     let mut notes = String::new();
     let mut density = report::DEFAULT_DENSITY_G_CM3;
     let mut material = String::new();
-    if let Some(fid) = p.flags.get("filament") {
-        let filaments = FilamentCatalog::builtin().map_err(|e| Outcome::fail(e.to_string()))?;
-        let Some(f) = filaments.find(fid) else {
-            return Err(Outcome::fail(format!(
-                "{fid}: no such filament (see `phoenix-3dp filaments`)"
-            )));
-        };
+    let named = match p.flags.get("filament") {
+        None => of_project.cloned(),
+        Some(fid) => {
+            let filaments = FilamentCatalog::builtin().map_err(|e| Outcome::fail(e.to_string()))?;
+            let Some(f) = filaments.find(fid) else {
+                return Err(Outcome::fail(format!(
+                    "{fid}: no such filament (see `phoenix-3dp filaments`)"
+                )));
+            };
+            Some(f.clone())
+        }
+    };
+    if let Some(f) = &named {
         density = f.density_g_cm3;
         material = f.material.as_str().to_uppercase();
         let told = held::filament_notes(&mut config, f, profile, nozzle).map_err(Outcome::fail)?;
@@ -2258,7 +2286,36 @@ fn fit_job(args: &[String], env_lang: Option<&str>) -> Outcome {
     }
 }
 
-fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
+/// The parts of a project on the bed as it keeps them, joined into the mesh to slice; parts that were never placed are laid in rows, as in the window.
+fn mesh_of_parts(
+    parts: &[eh3dfile::Part],
+    volume_mm: [f64; 3],
+    config: &AppConfig,
+) -> Result<Mesh, String> {
+    let bed = [volume_mm[0], volume_mm[1]];
+    let mut plate = Plate::new();
+    for part in parts {
+        let id = plate
+            .add(&part.name, part.mesh.clone(), bed)
+            .ok_or_else(|| "the bed takes no more parts".to_string())?;
+        if let Some(placed) = plate.get_mut(id) {
+            if let Some(pos) = part.pos {
+                placed.pos = pos;
+            }
+            placed.rot_deg = part.rot_deg;
+            placed.scale = part.scale;
+        }
+    }
+    if parts.len() > 1 && parts.iter().all(|p| p.pos.is_none()) {
+        let arranged = plate.arrange(bed, config.arrange_gap_mm, 2.0);
+        if !arranged.left_out.is_empty() {
+            return Err("the parts of the project do not all fit on the bed".to_string());
+        }
+    }
+    plate.merged()
+}
+
+fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> Outcome {
     let p = match parse(
         args,
         &[
@@ -2284,8 +2341,9 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
             "multi-set",
             "head-offsets",
             "paint",
+            "filament-choice",
         ],
-        &["force", "hardened", "report"],
+        &["force", "hardened", "report", "no-ask"],
     ) {
         Ok(p) => p,
         Err(e) => return Outcome::usage(&e),
@@ -2293,28 +2351,110 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
     let [model] = p.positional.as_slice() else {
         return Outcome::usage("slice takes one model file");
     };
+    let is_project = std::path::Path::new(model)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(eh3dfile::EXTENSION));
+    let choice = match p
+        .flags
+        .get("filament-choice")
+        .map(|w| eh3dcli::filament_side(w))
+    {
+        None => None,
+        Some(Ok(side)) => Some(side),
+        Some(Err(e)) => return Outcome::usage(&e),
+    };
+    if !is_project && (choice.is_some() || p.flags.contains_key("no-ask")) {
+        return Outcome::usage("--filament-choice and --no-ask belong to a project (.eh3d)");
+    }
+    if choice.is_some() && p.flags.contains_key("filament") {
+        return Outcome::usage("give --filament or --filament-choice, not both");
+    }
+    if is_project
+        && ["turn", "scale", "copies", "gap"]
+            .iter()
+            .any(|f| p.flags.contains_key(*f))
+    {
+        return Outcome::usage(
+            "the parts of a project keep their places: --turn, --scale, --copies and --gap are for a model file",
+        );
+    }
     let mut multi = match multi_spec(&p) {
         Ok(m) => m,
         Err(o) => return o,
     };
-    let Some(id) = p.flags.get("printer") else {
+    if !is_project && !p.flags.contains_key("printer") {
         return Outcome::usage("slice needs --printer ID (see `phoenix-3dp printers`)");
-    };
+    }
     let mut state = match state_of(&p, env_lang) {
         Ok(s) => s,
         Err(e) => return Outcome::fail(e),
     };
-    if !state.select_printer(id) {
+    let project = if is_project {
+        match eh3dfile::held(std::path::Path::new(model), &state.config.limits) {
+            Ok(held) if held.parts.is_empty() => {
+                return Outcome::fail(format!("{model}: the project has no parts to slice"))
+            }
+            Ok(held) => Some(held),
+            Err(e) => return Outcome::fail(e),
+        }
+    } else {
+        None
+    };
+    let Some(id) = p
+        .flags
+        .get("printer")
+        .cloned()
+        .or_else(|| project.as_ref().and_then(|h| h.printer.clone()))
+    else {
+        return Outcome::usage("the project names no printer: give --printer ID");
+    };
+    if !state.select_printer(&id) {
         return Outcome::fail(state.status.text(state.lang));
     }
-    let Some(profile) = state.printer().cloned() else {
+    let Some(mut profile) = state.printer().cloned() else {
         return Outcome::fail(format!("{id}: no such printer in the catalog"));
     };
+    // what is told about a project before the lines of the slice
+    let mut told = eh3dcli::Done::default();
+    if let Some(held) = &project {
+        for warning in held.warnings.iter().chain(&held.notes) {
+            told.err.push_str(&format!("note: {warning}\n"));
+        }
+        profile = eh3dcli::with_profile(&mut told, profile, held.profile.as_ref());
+        let flagged = p.flags.contains_key("start-gcode") || p.flags.contains_key("end-gcode");
+        if !flagged && (held.blocks.start.is_some() || held.blocks.end.is_some()) {
+            told.err.push_str(
+                "note: the start and end G-code of the project are not used; --start-gcode and --end-gcode add your own\n",
+            );
+        }
+    }
     let machine = match Machine::from_profile(&profile) {
         Ok(m) => m,
         Err(e) => return Outcome::fail(e.to_string()),
     };
-    let job = match job_config(&p, &profile, state.lang) {
+    // the settings of the project, with the most layers, points and lines of the person
+    let base = project
+        .as_ref()
+        .and_then(|h| h.settings.clone())
+        .map(|mut s| {
+            let own = SliceConfig::default();
+            s.max_layers = own.max_layers;
+            s.max_points_per_layer = own.max_points_per_layer;
+            s.max_gcode_lines = own.max_gcode_lines;
+            s.max_support_samples = own.max_support_samples;
+            s
+        });
+    let (filament, chosen) = match &project {
+        Some(held) if !p.flags.contains_key("filament") => {
+            let ask = ask.filter(|_| !p.flags.contains_key("no-ask"));
+            match eh3dcli::slice_filament(&mut told, held, choice, ask) {
+                Ok(found) => found,
+                Err(e) => return Outcome::fail(e),
+            }
+        }
+        _ => (None, None),
+    };
+    let job = match job_config_over(&p, &profile, state.lang, base.as_ref(), filament.as_ref()) {
         Ok(j) => j,
         Err(e) => return e,
     };
@@ -2390,13 +2530,20 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
             _ => {}
         }
     }
-    if !state.load_model_file(model) {
-        return Outcome::fail(state.status.text(state.lang));
-    }
-    let Some(mesh) = state.model.as_ref() else {
-        return Outcome::fail("no model".to_string());
+    let laid = match &project {
+        Some(held) => mesh_of_parts(&held.parts, machine.volume_mm, &state.config)
+            .map(|mesh| (mesh, Some(Placement::Origin))),
+        None => {
+            if !state.load_model_file(model) {
+                return Outcome::fail(state.status.text(state.lang));
+            }
+            let Some(mesh) = state.model.as_ref() else {
+                return Outcome::fail("no model".to_string());
+            };
+            bed.lay(mesh, machine.volume_mm, &config, state.lang)
+        }
     };
-    let (mesh, placement) = match bed.lay(mesh, machine.volume_mm, &config, state.lang) {
+    let (mesh, placement) = match laid {
         Ok(l) => l,
         Err(e) => return Outcome::fail(e),
     };
@@ -2535,7 +2682,20 @@ fn slice(args: &[String], env_lang: Option<&str>) -> Outcome {
         }
         out.push_str(&format!("{target}\n"));
     }
-    Outcome::ok(out)
+    // only a slice that was made keeps the choice in the project
+    if let Some(chosen) = &chosen {
+        eh3dcli::keep_filament_choice(
+            &mut told,
+            std::path::Path::new(model),
+            chosen,
+            &state.config.limits,
+        );
+    }
+    Outcome {
+        code: 0,
+        out: format!("{}{out}", told.out),
+        err: told.err,
+    }
 }
 
 /// The lines that tell a state: its name and a line for each heater and for the job.

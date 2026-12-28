@@ -12,10 +12,12 @@ use eh3d_project::appbranch::read_bounded;
 use p3dp_core::Limits;
 use p3dp_gcode::read_motion;
 use p3dp_profiles::filament::FilamentCatalog;
-use p3dp_profiles::{suite_overlay, Bound, PrinterProfile};
+use p3dp_profiles::{suite_overlay, Bound, FilamentProfile, PrinterProfile};
 use p3dp_slicer::SliceConfig;
 
-use crate::eh3dfile::{self, Accels, Contents, Heat, Held, Identity, Part, Speeds, BRANCH};
+use crate::eh3dfile::{
+    self, Accels, Contents, FilamentSide, Heat, Held, Identity, Kept, Part, Speeds, BRANCH,
+};
 
 /// The words that make `project` work on a project of the suite and not read a file of another program.
 pub const WORDS: [&str; 7] = [
@@ -84,7 +86,7 @@ fn bounds_text(list: &[Bound]) -> String {
 
 /// Says what the printer profile of a project does to the one of the person, and gives the printer to check against: the one of the person, lowered where the project's is
 /// lower. A profile of a printer that is not the one checked against changes nothing.
-fn with_profile(
+pub fn with_profile(
     done: &mut Done,
     own: PrinterProfile,
     theirs: Option<&PrinterProfile>,
@@ -352,15 +354,38 @@ fn layers_of(
     Ok(())
 }
 
-/// Which of two filaments of the same name a run takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Choice {
-    Database,
-    Project,
+/// The question of `open` and `slice`, when there is somebody to answer it: it is given the text to show and gives the line that was typed (nothing when no line came).
+pub type Ask<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+/// The value of `--filament-choice`.
+pub fn filament_side(word: &str) -> Result<FilamentSide, String> {
+    match word {
+        "database" => Ok(FilamentSide::Database),
+        "project" => Ok(FilamentSide::Project),
+        other => Err(format!(
+            "--filament-choice {other}: it is database or project"
+        )),
+    }
 }
 
-/// The question of `open`, when there is somebody to answer it: it is given the text to show and gives the line that was typed.
-pub type Ask<'a> = &'a dyn Fn(&str) -> Option<String>;
+/// The filament a run takes out of two of the same name.
+#[derive(Debug, Clone)]
+pub struct Chosen {
+    pub clash: eh3dfile::FilamentClash,
+    pub side: FilamentSide,
+    /// Whether the person chose it now and the project does not keep it yet.
+    pub keep: bool,
+}
+
+impl Chosen {
+    /// The profile of the side that was taken.
+    pub fn profile(&self) -> FilamentProfile {
+        match self.side {
+            FilamentSide::Database => self.clash.known.clone(),
+            FilamentSide::Project => eh3dfile::filament_in_place(&self.clash),
+        }
+    }
+}
 
 fn differences_text(clash: &eh3dfile::FilamentClash) -> String {
     let mut text = format!(
@@ -379,45 +404,117 @@ fn differences_text(clash: &eh3dfile::FilamentClash) -> String {
     text
 }
 
-/// Shows what the filament of a project says differently and which one is taken: the one asked for, the one answered or, with nobody to ask, the one of the database.
+/// Which of the two filaments is taken when the one of a project differs from the database: the one asked for, the one the project keeps (while the values are the ones it was chosen on),
+/// the one answered or, with nobody to ask, the one of the database. Nothing when there is nothing to choose.
 fn choose_filament(
     done: &mut Done,
-    own: &p3dp_profiles::FilamentProfile,
-    asked: Option<Choice>,
+    own: &FilamentProfile,
+    kept: Option<&str>,
+    asked: Option<FilamentSide>,
     ask: Option<Ask>,
-) -> Result<(), String> {
+) -> Result<Option<Chosen>, String> {
     let catalog = FilamentCatalog::builtin().map_err(|e| e.to_string())?;
     let Some(clash) = eh3dfile::filament_clash(&catalog, own) else {
-        return Ok(());
+        return Ok(None);
     };
     let table = differences_text(&clash);
-    let choice = match (asked, ask) {
-        (Some(choice), _) => {
+    let before = eh3dfile::kept_choice(kept, &clash);
+    if kept.is_some() && before.is_none() {
+        done.out
+            .push_str("the values changed since the filament was chosen: it is chosen again\n");
+    }
+    let (side, keep) = match (asked, before, ask) {
+        (Some(side), _, _) => {
             done.out.push_str(&table);
-            choice
+            (side, before != Some(side))
         }
-        (None, Some(ask)) => {
+        (None, Some(side), _) => (side, false),
+        (None, None, Some(ask)) => {
             let answer = ask(&format!(
                 "{table}use the one of the project? [y/N, N takes the one of the database] "
             ));
+            // only an answer that is understood is kept
             match answer.as_deref().map(str::trim) {
-                Some("y" | "Y" | "yes") => Choice::Project,
-                _ => Choice::Database,
+                Some("y" | "Y" | "yes") => (FilamentSide::Project, true),
+                Some("" | "n" | "N" | "no") => (FilamentSide::Database, true),
+                _ => (FilamentSide::Database, false),
             }
         }
-        (None, None) => {
+        (None, None, None) => {
             done.out.push_str(&table);
             done.err.push_str(
                 "note: the one of the database is used; --filament-choice project takes the one of the project\n",
             );
-            Choice::Database
+            (FilamentSide::Database, false)
         }
     };
-    done.out.push_str(match choice {
-        Choice::Database => "filament used: the one of the database\n",
-        Choice::Project => "filament used: the one of the project\n",
+    done.out.push_str(match side {
+        FilamentSide::Database => "filament used: the one of the database",
+        FilamentSide::Project => "filament used: the one of the project",
     });
-    Ok(())
+    if asked.is_none() && before.is_some() {
+        done.out.push_str(" (the choice the project keeps)");
+    }
+    done.out.push('\n');
+    Ok(Some(Chosen { clash, side, keep }))
+}
+
+/// Writes into the project the choice that was made now. A choice that cannot be kept is told and does not stop the run.
+pub fn keep_filament_choice(done: &mut Done, path: &Path, chosen: &Chosen, limits: &Limits) {
+    if !chosen.keep {
+        return;
+    }
+    match eh3dfile::keep_choice(path, &chosen.clash, chosen.side, false, limits) {
+        Ok(Kept::Written(said)) => {
+            done.out.push_str("the choice is kept in the project\n");
+            notes(done, &said);
+        }
+        Ok(Kept::Signed) => done.err.push_str(
+            "note: the choice is not kept: the project is signed and writing it would remove the signature\n",
+        ),
+        Ok(Kept::NotHere) => {}
+        Err(why) => done
+            .err
+            .push_str(&format!("note: the choice is not kept: {why}\n")),
+    }
+}
+
+/// The filament a slice of a project takes: the one of the work, with the choice made when the project has its own profile of it that differs from the database. A filament the
+/// database does not have comes from the project; one that neither has is refused, so that nothing is sliced with other figures in silence.
+pub fn slice_filament(
+    done: &mut Done,
+    opened: &eh3dfile::Opened,
+    asked: Option<FilamentSide>,
+    ask: Option<Ask>,
+) -> Result<(Option<FilamentProfile>, Option<Chosen>), String> {
+    let catalog = FilamentCatalog::builtin().map_err(|e| e.to_string())?;
+    let work = opened.filament.as_deref();
+    if let Some(own) = &opened.filament_profile {
+        let twin = eh3dfile::filament_twin(&catalog, own);
+        if work.is_none_or(|w| w == own.id || twin.is_some_and(|t| t.id == w)) {
+            let Some(known) = twin else {
+                done.out.push_str(&format!(
+                    "the filament {} comes from the project and is not in the database: check its temperatures before printing\n",
+                    own.id
+                ));
+                return Ok((Some(own.clone()), None));
+            };
+            let kept = opened.filament_choice.as_deref();
+            return Ok(match choose_filament(done, own, kept, asked, ask)? {
+                Some(chosen) => (Some(chosen.profile()), Some(chosen)),
+                None => (Some(known.clone()), None),
+            });
+        }
+    }
+    let Some(id) = work else {
+        return Ok((None, None));
+    };
+    match catalog.find(id) {
+        Some(found) => Ok((Some(found.clone()), None)),
+        None => Err(format!(
+            "the filament {id} of the project is not known: give --filament ID"
+        )),
+    }
 }
 
 /// What `save` puts into the branch, every file read and checked before anything is written.
@@ -624,16 +721,9 @@ fn job(mut args: Vec<String>, limits: &Limits, ask: Option<Ask>) -> Result<Done,
             let asked = flag(&mut args, "--printer")?
                 .map(|id| printer_of(&id))
                 .transpose()?;
-            let choice = match flag(&mut args, "--filament-choice")?.as_deref() {
-                None => None,
-                Some("database") => Some(Choice::Database),
-                Some("project") => Some(Choice::Project),
-                Some(other) => {
-                    return Err(format!(
-                        "--filament-choice {other}: it is database or project"
-                    ))
-                }
-            };
+            let choice = flag(&mut args, "--filament-choice")?
+                .map(|w| filament_side(&w))
+                .transpose()?;
             let ask = match args.iter().position(|a| a == "--no-ask") {
                 Some(i) => {
                     args.remove(i);
@@ -681,7 +771,10 @@ fn job(mut args: Vec<String>, limits: &Limits, ask: Option<Ask>) -> Result<Done,
             if let Some(profile) = &opened.filament_profile {
                 done.out
                     .push_str(&format!("filament profile {}\n", profile.id));
-                choose_filament(&mut done, profile, choice, ask)?;
+                let kept = opened.filament_choice.as_deref();
+                if let Some(chosen) = choose_filament(&mut done, profile, kept, choice, ask)? {
+                    keep_filament_choice(&mut done, Path::new(&file), &chosen, limits);
+                }
             }
             if let Some(text) = &opened.process_profile_text {
                 done.out.push_str(&format!(

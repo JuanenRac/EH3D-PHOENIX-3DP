@@ -60,6 +60,8 @@ const PROCESS: (&str, &str) = ("process_profile", "profiles/process.txt");
 /// Where the start and the end G-code of the person are kept, and the names of the record that say so.
 const START_BLOCK: (&str, &str) = ("start_gcode", "blocks/start.gcode");
 const END_BLOCK: (&str, &str) = ("end_gcode", "blocks/end.gcode");
+/// The key of the record that keeps which of two filaments of the same name the person chose and the values it was chosen on. A version that does not know it keeps it as it is.
+const FILAMENT_CHOICE: &str = "filament_choice";
 /// The largest start or end G-code that goes into a project or is read from one.
 pub const MAX_BLOCK_BYTES: usize = 256 << 10;
 /// The farthest a part may be placed from the corner of the bed, in millimetres.
@@ -154,6 +156,8 @@ pub struct Opened {
     /// The filament profile the project carries, not verified by anybody.
     pub filament_profile: Option<FilamentProfile>,
     pub filament_profile_text: Option<String>,
+    /// The choice between the two filaments as it is kept; [`kept_choice`] says whether it still holds.
+    pub filament_choice: Option<String>,
     /// The process profile the project carries, as it is kept.
     pub process_profile_text: Option<String>,
     /// The report of the last import.
@@ -499,6 +503,89 @@ pub fn filament_clash(catalog: &FilamentCatalog, own: &FilamentProfile) -> Optio
     })
 }
 
+/// Which of two filaments of the same name is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilamentSide {
+    Database,
+    Project,
+}
+
+impl FilamentSide {
+    fn word(self) -> &'static str {
+        match self {
+            FilamentSide::Database => "database",
+            FilamentSide::Project => "project",
+        }
+    }
+}
+
+/// The filament of the project in the place of the one of the database: its values under the identifier of the database.
+pub fn filament_in_place(clash: &FilamentClash) -> FilamentProfile {
+    FilamentProfile {
+        id: clash.known.id.clone(),
+        ..clash.own.clone()
+    }
+}
+
+/// What a choice was made on: the filament of the database and every value the two give differently.
+fn choice_values(clash: &FilamentClash) -> String {
+    let mut text = format!("{}\n", clash.known.id);
+    for d in &clash.differences {
+        text.push_str(&format!("{}\t{}\t{}\n", d.key, d.database, d.project));
+    }
+    text
+}
+
+/// The choice the project keeps for these two filaments: nothing when none is kept or when the values are not the ones it was made on, so that the person is asked again.
+pub fn kept_choice(kept: Option<&str>, clash: &FilamentClash) -> Option<FilamentSide> {
+    let (word, values) = kept?.split_once('\n')?;
+    if values != choice_values(clash) {
+        return None;
+    }
+    match word {
+        "database" => Some(FilamentSide::Database),
+        "project" => Some(FilamentSide::Project),
+        _ => None,
+    }
+}
+
+/// How keeping a choice ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kept {
+    /// The project holds it, with what there is to tell about the write.
+    Written(Vec<String>),
+    /// Nothing was written: the project or its branch is signed and the write would remove the signature.
+    Signed,
+    /// Nothing was written: the project does not carry that filament.
+    NotHere,
+}
+
+/// Keeps the choice of the person in the branch `3dp/`. Nothing else of the branch changes (the G-code of the work stays). A signed project is written only with `unsign`, which is for a person
+/// who has agreed to lose the signature.
+pub fn keep_choice(
+    path: &Path,
+    clash: &FilamentClash,
+    side: FilamentSide,
+    unsign: bool,
+    limits: &Limits,
+) -> Result<Kept, String> {
+    if held(path, limits)?.filament_profile.as_ref() != Some(&clash.own) {
+        return Ok(Kept::NotHere);
+    }
+    let view = eh3d_project::suiteview::view(path, BRANCH)?;
+    if !unsign && (view.project_signed || view.branch(BRANCH).is_some_and(|b| b.signed)) {
+        return Ok(Kept::Signed);
+    }
+    let text = format!("{}\n{}", side.word(), choice_values(clash));
+    let (_, notices) = KIT
+        .update(path, &Identity::default(), |_, copy| {
+            copy.set(FILAMENT_CHOICE, &text);
+            Ok(())
+        })
+        .map_err(describe)?;
+    Ok(Kept::Written(said(notices)))
+}
+
 /// Checks a process profile of the person: a settings file of the slicer with nothing else in it.
 pub fn check_process(text: &str) -> Result<(), String> {
     if text.len() > MAX_PROFILE_BYTES {
@@ -829,6 +916,7 @@ fn opened_of(copy: &WorkingCopy, limits: &Limits) -> Result<Opened, String> {
     Ok(Opened {
         filament_profile,
         filament_profile_text,
+        filament_choice: copy.text(FILAMENT_CHOICE),
         process_profile_text,
         profile,
         profile_text,

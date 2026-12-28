@@ -6,18 +6,21 @@
 //! The branch `3dp/` of an `.eh3d` project: what is saved comes back as it was, every other branch (known or not) keeps its bytes, a copy taken from another branch is told as out of date
 //! when its source changes, an imported file is kept with a report, and a damaged file is an error and never a crash. Every project here is made up.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use eh3d_container::AtomicOptions;
-use eh3d_phoenix_3dp::cli;
-use eh3d_phoenix_3dp::eh3dfile::{self, Contents, Held, Identity, Part, BRANCH, PLATE};
+use eh3d_phoenix_3dp::eh3dfile::{
+    self, Contents, FilamentSide, Held, Identity, Kept, Part, BRANCH, PLATE,
+};
+use eh3d_phoenix_3dp::{cli, eh3dcli};
 use eh3d_project::{BranchUpdate, NewProject, OpenOptions, Project, SaveOptions, Writer};
 use p3dp_core::mesh::cube;
 use p3dp_core::{Limits, Mesh};
 use p3dp_formats::{read_mesh, write_mesh, Format};
-use p3dp_profiles::FilamentCatalog;
+use p3dp_profiles::{FilamentCatalog, FilamentProfile};
 use p3dp_slicer::SliceConfig;
 
 /// A folder of its own for one test.
@@ -1032,6 +1035,263 @@ fn own_profiles_of_filament_and_process_come_back_and_a_bad_one_writes_nothing()
         .unwrap();
     let held = eh3dfile::held(&path, &limits).unwrap();
     assert!(held.filament_profile.is_none() && held.process_profile_text.is_none());
+}
+
+/// The generic PLA of the database under another identifier, `more` degrees hotter.
+fn own_pla(more: f64) -> FilamentProfile {
+    let mut own = FilamentCatalog::builtin()
+        .unwrap()
+        .find("generic-pla")
+        .unwrap()
+        .clone();
+    own.id = "mine/pla".to_string();
+    own.nozzle_c.highest += more;
+    own.nozzle_c.best += more;
+    own
+}
+
+/// A project with one part, its printer, its G-code and its own profile of the filament.
+fn with_own_pla(path: &Path, own: &FilamentProfile) {
+    let contents = Contents {
+        parts: Some(vec![Part::loaded("cube.stl", cube(10.0))]),
+        printer: Some("bambu-lab-a1".into()),
+        filament: Some(own.id.clone()),
+        filament_profile: Some(own.to_text()),
+        program: Some(Held {
+            name: "plate.gcode".into(),
+            bytes: b"G28\n".to_vec(),
+        }),
+        ..Contents::default()
+    };
+    save(path, &contents).unwrap();
+}
+
+fn open_with(
+    path: &Path,
+    more: &[&str],
+    answer: Option<&str>,
+) -> (eh3d_phoenix_3dp::eh3dcli::Done, usize) {
+    let mut args = vec!["open".to_string(), text(path)];
+    args.extend(more.iter().map(ToString::to_string));
+    let asked = Cell::new(0);
+    let ask = |_: &str| {
+        asked.set(asked.get() + 1);
+        answer.map(ToString::to_string)
+    };
+    let done = eh3dcli::run_asking(&args, &Limits::default(), Some(&ask));
+    (done, asked.get())
+}
+
+fn kept_word(path: &Path) -> Option<String> {
+    let held = eh3dfile::held(path, &Limits::default()).unwrap();
+    held.filament_choice
+        .map(|c| c.lines().next().unwrap_or_default().to_string())
+}
+
+#[test]
+fn the_answer_to_the_question_is_kept_and_asked_again_only_when_the_values_change() {
+    let dir = folder("choice_asked");
+    let path = dir.join("job.eh3d");
+    with_own_pla(&path, &own_pla(2.0));
+    assert_eq!(kept_word(&path), None);
+    // an answer that is not understood and no answer at all take the database and keep nothing
+    for answer in [Some("perhaps\n"), None] {
+        let (done, asked) = open_with(&path, &[], answer);
+        assert_eq!(asked, 1);
+        assert!(
+            done.out.contains("filament used: the one of the database"),
+            "{}",
+            done.out
+        );
+        assert_eq!(kept_word(&path), None);
+    }
+    let (done, asked) = open_with(&path, &[], Some("y\n"));
+    assert_eq!(asked, 1);
+    assert!(
+        done.out.contains("the choice is kept in the project"),
+        "{}",
+        done.out
+    );
+    assert_eq!(kept_word(&path).as_deref(), Some("project"));
+    // the G-code of the work stays
+    assert!(eh3dfile::held(&path, &Limits::default())
+        .unwrap()
+        .program
+        .is_some());
+    let bytes = fs::read(&path).unwrap();
+    let (done, asked) = open_with(&path, &[], Some("n\n"));
+    assert_eq!(asked, 0);
+    assert!(
+        done.out
+            .contains("filament used: the one of the project (the choice the project keeps)"),
+        "{}",
+        done.out
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    // saving other things keeps it
+    let mut settings = SliceConfig::default();
+    settings.set("perimeters", "3").unwrap();
+    save(
+        &path,
+        &Contents {
+            settings: Some(settings),
+            ..Contents::default()
+        },
+    );
+    assert_eq!(kept_word(&path).as_deref(), Some("project"));
+    // other values: asked again
+    let changed = own_pla(3.0);
+    save(
+        &path,
+        &Contents {
+            filament_profile: Some(changed.to_text()),
+            ..Contents::default()
+        },
+    );
+    let (done, asked) = open_with(&path, &[], Some("\n"));
+    assert_eq!(asked, 1);
+    assert!(done.out.contains("the values changed"), "{}", done.out);
+    assert_eq!(kept_word(&path).as_deref(), Some("database"));
+    assert_eq!(open_with(&path, &[], None).1, 0);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn filament_choice_says_which_one_and_no_ask_keeps_nothing() {
+    let dir = folder("choice_flag");
+    let path = dir.join("job.eh3d");
+    with_own_pla(&path, &own_pla(2.0));
+    let (done, asked) = open_with(&path, &["--no-ask"], Some("y\n"));
+    assert_eq!(asked, 0);
+    assert!(
+        done.err.contains("the one of the database is used"),
+        "{}",
+        done.err
+    );
+    assert_eq!(kept_word(&path), None);
+    for word in ["project", "database"] {
+        let (done, asked) = open_with(&path, &["--filament-choice", word], None);
+        assert_eq!(asked, 0);
+        assert!(
+            done.out
+                .contains(&format!("filament used: the one of the {word}")),
+            "{}",
+            done.out
+        );
+        assert_eq!(kept_word(&path).as_deref(), Some(word));
+    }
+    let (done, _) = open_with(&path, &["--filament-choice", "both"], None);
+    assert_eq!(done.code, 2);
+    assert!(
+        done.err.contains("it is database or project"),
+        "{}",
+        done.err
+    );
+    // a choice is not written for a filament the project does not carry
+    let other = dir.join("other.eh3d");
+    with_own_pla(&other, &own_pla(4.0));
+    let catalog = FilamentCatalog::builtin().unwrap();
+    let clash = eh3dfile::filament_clash(&catalog, &own_pla(2.0)).unwrap();
+    let kept = eh3dfile::keep_choice(
+        &other,
+        &clash,
+        FilamentSide::Project,
+        false,
+        &Limits::default(),
+    );
+    assert_eq!(kept.unwrap(), Kept::NotHere);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn slice_takes_a_project_and_the_filament_chosen_in_it() {
+    let dir = folder("slice_project");
+    let path = dir.join("job.eh3d");
+    let own = own_pla(2.0);
+    with_own_pla(&path, &own);
+    let database = own_pla(0.0).nozzle_c.best;
+    let settings = dir.join("used.txt");
+    let slice = |more: &[&str], answer: Option<&str>| {
+        let mut args = vec!["slice".to_string(), text(&path)];
+        args.extend([
+            "--save-settings".to_string(),
+            text(&settings),
+            "--force".to_string(),
+        ]);
+        args.extend(more.iter().map(ToString::to_string));
+        let ask = |_: &str| answer.map(ToString::to_string);
+        cli::run_asking(&args, Some("en"), Some(&ask))
+    };
+    let nozzle = || {
+        SliceConfig::from_text(&fs::read_to_string(&settings).unwrap())
+            .unwrap()
+            .nozzle_c
+    };
+    let done = slice(&["--no-ask"], Some("y\n"));
+    assert_eq!(done.code, 0, "{} {}", done.out, done.err);
+    assert!(
+        done.err.contains("the one of the database is used"),
+        "{}",
+        done.err
+    );
+    assert!(done.out.contains("for Bambu Lab"), "{}", done.out);
+    assert_eq!(nozzle(), database);
+    assert_eq!(kept_word(&path), None);
+
+    let done = slice(&[], Some("y\n"));
+    assert_eq!(done.code, 0, "{} {}", done.out, done.err);
+    assert!(
+        done.out.contains("filament used: the one of the project"),
+        "{}",
+        done.out
+    );
+    assert_eq!(nozzle(), own.nozzle_c.best);
+    assert_eq!(kept_word(&path).as_deref(), Some("project"));
+    // kept: not asked again
+    let done = slice(&["--no-ask"], None);
+    assert_eq!(done.code, 0, "{} {}", done.out, done.err);
+    assert_eq!(nozzle(), own.nozzle_c.best);
+
+    let done = slice(&["--filament-choice", "database"], None);
+    assert_eq!(done.code, 0, "{} {}", done.out, done.err);
+    assert_eq!(nozzle(), database);
+    assert_eq!(kept_word(&path).as_deref(), Some("database"));
+    // a filament that is named wins over the project's
+    let done = slice(&["--filament", "generic-petg"], None);
+    assert_eq!(done.code, 0, "{} {}", done.out, done.err);
+    assert!(!done.out.contains("filament used:"), "{}", done.out);
+
+    for more in [
+        &["--filament", "generic-pla", "--filament-choice", "project"][..],
+        &["--copies", "2"][..],
+        &["--filament-choice", "both"][..],
+    ] {
+        assert_eq!(slice(more, None).code, 2, "{more:?}");
+    }
+    let model = file(&dir, "cube.stl", &stl(10.0));
+    let args = [
+        "slice",
+        &text(&model),
+        "--printer",
+        "bambu-lab-a1",
+        "--no-ask",
+    ]
+    .map(String::from);
+    assert_eq!(cli::run(&args, Some("en")).code, 2);
+    // a project with nothing on the bed is refused
+    let empty = dir.join("empty.eh3d");
+    save(
+        &empty,
+        &Contents {
+            printer: Some("bambu-lab-a1".into()),
+            ..Contents::default()
+        },
+    );
+    let args = ["slice", &text(&empty)].map(String::from);
+    let done = cli::run(&args, Some("en"));
+    assert_eq!(done.code, 1);
+    assert!(done.err.contains("no parts to slice"), "{}", done.err);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
