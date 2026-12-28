@@ -442,7 +442,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 353] = [
+    pub const ALL: [Msg; 360] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -1397,7 +1397,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 353);
+        assert_eq!(Msg::ALL.len(), 360);
     }
 
     #[test]
