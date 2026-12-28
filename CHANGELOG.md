@@ -12,6 +12,10 @@ All notable changes to this project are documented here.
 - **A paint file in the multi-material section of the window** gives the changes of tool, as `slice --paint` does.
 - **Your filament and process profiles in a project** (`project save --filament-file` and `--process-file`): a filament that the database does not have is added to the window when the project is opened and never replaces one of the database. Nothing here was tried on a printer or looked at on a screen.
 
+### Changed
+
+- The third-party notices are made again from the crates that resolve now (two new ones, `adler32furious` and `sirocco`, and newer versions of others).
+
 ## [0.2.2] - Stricter reading of .eh3d project files
 
 **No macOS binaries in this release:** GitHub does not assign macOS machines at present. They come back when it does.
