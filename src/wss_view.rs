@@ -113,8 +113,7 @@ impl Session {
         std::thread::spawn(move || {
             let key = (!key.is_empty()).then(|| key.expose());
             let ended = config.follow_while(&mut config.network_connector(), key, &mut |state| {
-                let heard =
-                    state.map_or(true, |s| tx.send(Told::State(Box::new(s.clone()))).is_ok());
+                let heard = state.is_none_or(|s| tx.send(Told::State(Box::new(s.clone()))).is_ok());
                 heard && !asked.load(Ordering::Relaxed)
             });
             // nobody may be left to hear it
