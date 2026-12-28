@@ -16,7 +16,7 @@ use p3dp_core::kv;
 use p3dp_link::pin::Fingerprint;
 use p3dp_link::tls::{connect_first_use, TlsConnector};
 use p3dp_link::{live, sockjs, PrinterState};
-use p3dp_tls::wss::{connect_wss, WssLimits};
+use p3dp_tls::wss::{connect_wss, WssLimits, WssSocket};
 use p3dp_tls::RustlsConnector;
 use std::fmt;
 use std::time::Duration;
@@ -277,6 +277,44 @@ impl WssConfig {
         }
     }
 
+    /// Like [`WssConfig::follow`] with no end of its own: it follows while `go` says so or until the server closes. `go` is asked after every message.
+    pub fn follow_while(
+        &self,
+        connector: &mut dyn TlsConnector,
+        api_key: Option<&str>,
+        go: &mut dyn FnMut(Option<&PrinterState>) -> bool,
+    ) -> Result<(), String> {
+        let mut ws = self.open_socket(connector, api_key)?;
+        match self.family {
+            WssFamily::Moonraker => live::follow_moonraker_while(&mut ws, go),
+            WssFamily::OctoPrint => sockjs::follow_while(&mut ws, None, go),
+        }
+        .map_err(|e| e.to_string())
+    }
+
+    fn open_socket(
+        &self,
+        connector: &mut dyn TlsConnector,
+        api_key: Option<&str>,
+    ) -> Result<WssSocket, String> {
+        let pinned = self.pinned().map_err(|p| p.to_string())?;
+        let headers: Vec<(&str, &str)> = api_key.map(|k| ("X-Api-Key", k)).into_iter().collect();
+        let limits = WssLimits {
+            idle: Duration::from_secs(self.timeout_s),
+            ..WssLimits::default()
+        };
+        connect_wss(
+            connector,
+            &self.host,
+            self.port,
+            self.path(),
+            &headers,
+            &pinned,
+            limits,
+        )
+        .map_err(|e| e.to_string())
+    }
+
     /// Opens the secure WebSocket and follows the printer until `updates` states were read or the server closes. `api_key` goes in the header `X-Api-Key` of the handshake, after the
     /// certificate was accepted; `login` is the user and the session of OctoPrint (a guest session sends none). Nothing is sent to a computer whose certificate is not the pinned one.
     pub fn follow(
@@ -286,22 +324,7 @@ impl WssConfig {
         login: Option<(&str, &str)>,
         updates: usize,
     ) -> Result<Vec<PrinterState>, String> {
-        let pinned = self.pinned().map_err(|p| p.to_string())?;
-        let headers: Vec<(&str, &str)> = api_key.map(|k| ("X-Api-Key", k)).into_iter().collect();
-        let limits = WssLimits {
-            idle: Duration::from_secs(self.timeout_s),
-            ..WssLimits::default()
-        };
-        let mut ws = connect_wss(
-            connector,
-            &self.host,
-            self.port,
-            self.path(),
-            &headers,
-            &pinned,
-            limits,
-        )
-        .map_err(|e| e.to_string())?;
+        let mut ws = self.open_socket(connector, api_key)?;
         match self.family {
             WssFamily::Moonraker => live::follow_moonraker(&mut ws, updates),
             WssFamily::OctoPrint => sockjs::follow(&mut ws, login, updates),

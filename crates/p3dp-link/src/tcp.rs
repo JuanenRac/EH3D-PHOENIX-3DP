@@ -357,7 +357,11 @@ impl HttpTransport for TcpTransport {
 }
 
 /// Writes all the bytes, or gives up once `limit` has passed: a peer that takes them a few at a time cannot hold the call.
-fn write_within<W: Write>(stream: &mut W, bytes: &[u8], limit: Duration) -> Result<(), LinkError> {
+pub(crate) fn write_within<W: Write>(
+    stream: &mut W,
+    bytes: &[u8],
+    limit: Duration,
+) -> Result<(), LinkError> {
     let started = Instant::now();
     let mut rest = bytes;
     while !rest.is_empty() {
@@ -378,7 +382,10 @@ fn write_within<W: Write>(stream: &mut W, bytes: &[u8], limit: Duration) -> Resu
 const MAX_CONTINUES: u32 = 3;
 
 /// Reads an answer from a stream within the limits.
-fn read_answer<R: Read>(stream: &mut R, limits: &TcpLimits) -> Result<HttpResponse, LinkError> {
+pub(crate) fn read_answer<R: Read>(
+    stream: &mut R,
+    limits: &TcpLimits,
+) -> Result<HttpResponse, LinkError> {
     let mut raw: Vec<u8> = Vec::new();
     let mut buf = [0u8; 8192];
     let started = Instant::now();

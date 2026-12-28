@@ -3,17 +3,18 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! The upload of a file and the picture of the camera for the window: each runs in a thread of its own, so the window keeps answering while it lasts, and goes through the same gate
+//! The upload of a file, the list of the files of the printer with their plates and the picture of the camera for the window: each runs in a thread of its own, so the window keeps answering while it lasts, and goes through the same gate
 //! as the command `bambu-direct` (the switch, the pinned certificate, the limits and the state of the printer). There is no window in this file. Tried only against a simulated
 //! printer.
 
 use crate::bambu_direct::{Connectors, DirectConfig, Problem};
-use crate::bambu_directcli::upload_file;
+use crate::bambu_directcli::{files_gate, upload_file};
 use crate::bambu_words::D;
 use crate::i18n::{fill, Lang};
 use p3dp_core::{Limits, Secret};
 use p3dp_formats::gcode3mf;
 use p3dp_link::bambu_camera;
+use p3dp_link::bambu_ftps::{self, StorageList};
 use p3dp_link::bambu_orders::MAX_PLATE;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
@@ -102,6 +103,60 @@ pub fn start_upload(
                 .to_string()),
         },
     )
+}
+
+/// The error of a read of the storage as the line to show.
+fn files_failed(e: &p3dp_link::LinkError, lang: Lang) -> String {
+    fill(
+        D::FilesFailed.tr(lang),
+        &[bambu_ftps::error_code(e), &e.to_string()],
+    )
+}
+
+/// The gate and the address of a read of the storage: the switch `bambu_allow_files_read` first, before the network is touched.
+fn files_target(
+    config: &DirectConfig,
+    code: Option<Secret>,
+    lang: Lang,
+) -> Result<bambu_ftps::UploadTarget, String> {
+    // the person asked by pressing the button, which is the yes of the gate
+    files_gate(config, "files", true, lang)
+        .map_err(|o| o.err.trim_start_matches("error: ").trim_end().to_string())?;
+    config.upload_target(code).map_err(|p| p.text(lang))
+}
+
+/// The `.3mf` and `.gcode` files on the printer. Only reads: nothing is written to the printer.
+pub fn start_list(
+    config: DirectConfig,
+    code: Option<Secret>,
+    connectors: Connectors,
+    lang: Lang,
+) -> Job<Result<StorageList, String>> {
+    Job::start(move || {
+        let target = files_target(&config, code, lang)?;
+        bambu_ftps::list(&mut *connectors(), &target, &config.read_limits())
+            .map_err(|e| files_failed(&e, lang))
+    })
+}
+
+/// The plates of a `.3mf` on the printer that carry G-code. The file is brought into memory, looked at and forgotten: nothing is written on either side.
+pub fn start_plates(
+    config: DirectConfig,
+    name: String,
+    code: Option<Secret>,
+    connectors: Connectors,
+    limits: Limits,
+    lang: Lang,
+) -> Job<Result<(String, Vec<u8>), String>> {
+    Job::start(move || {
+        let target = files_target(&config, code, lang)?;
+        let (data, _) =
+            bambu_ftps::download(&mut *connectors(), &target, &name, &config.read_limits())
+                .map_err(|e| files_failed(&e, lang))?;
+        // a file that is not a readable package has no plate to offer
+        let plates = plates_of(&name, &data, &limits).unwrap_or_default();
+        Ok((name, plates))
+    })
 }
 
 /// Takes one picture of the camera (the bytes of a JPEG). Only reads: nothing is written to the printer after the greeting.

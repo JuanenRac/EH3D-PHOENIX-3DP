@@ -11,7 +11,9 @@ use crate::config::AppConfig;
 use crate::fleet_view;
 use crate::i18n::{fill, Lang, Msg};
 use crate::mine_words::W;
-use crate::my_printers::{self, Keys, Order, MAX_UPLOAD_BYTES};
+use crate::my_printers::{self, Entry, Keys, Order, MAX_UPLOAD_BYTES};
+use p3dp_link::https::https_authority_of;
+use p3dp_link::tls::connect_first_use;
 
 /// What the command takes from the system.
 pub struct Deps {
@@ -48,7 +50,32 @@ fn failed(code: i32, why: String) -> Outcome {
     }
 }
 
-const WORDS: &str = "my-printers takes list, status, set-key PRINTER, forget-key PRINTER, pause PRINTER, resume PRINTER, cancel PRINTER, stop PRINTER, start PRINTER FILE or upload PRINTER FILE";
+const WORDS: &str = "my-printers takes list, status, set-key PRINTER, forget-key PRINTER, fingerprint PRINTER, pause PRINTER, resume PRINTER, cancel PRINTER, stop PRINTER, start PRINTER FILE or upload PRINTER FILE";
+
+/// The fingerprint of the certificate at the `https://` address of a printer: the TLS handshake and nothing else, no byte of the program or of a key is written, and nothing is
+/// remembered.
+fn certificate_of(entry: &Entry, network: bool, tls: bool) -> Result<String, W> {
+    if !network {
+        return Err(W::NetworkOff);
+    }
+    if !entry.https() {
+        return Err(W::PlainAddress);
+    }
+    if !tls {
+        return Err(W::TlsOff);
+    }
+    let authority = https_authority_of(&entry.address).map_err(|_| W::Incomplete)?;
+    let (host, port) = authority
+        .rsplit_once(':')
+        .and_then(|(h, p)| p.parse::<u16>().ok().map(|p| (h, p)))
+        .ok_or(W::Incomplete)?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let mut channel =
+        connect_first_use(&mut my_printers::connector(), host, port).map_err(|_| W::NoTlsAnswer)?;
+    let print = channel.fingerprint().to_hex();
+    channel.close();
+    Ok(print)
+}
 
 /// Runs `my-printers`.
 pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
@@ -147,6 +174,21 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
             return match result {
                 Ok(w) => done(format!("{}\n", w.tr(lang))),
                 Err(e) => failed(1, e),
+            };
+        }
+        ("fingerprint", [which]) => {
+            let Some(entry) = mine.find(which) else {
+                return failed(1, fill(W::Unknown.tr(lang), &[which]));
+            };
+            return match certificate_of(entry, mine.network, mine.tls) {
+                Ok(print) => done(format!(
+                    "{}\n",
+                    fill(
+                        W::CertificateShown.tr(lang),
+                        &[&entry.label(), &print, &entry.n.to_string()],
+                    )
+                )),
+                Err(why) => failed(1, why.tr(lang).to_string()),
             };
         }
         ("pause", [_]) => Order::Pause,

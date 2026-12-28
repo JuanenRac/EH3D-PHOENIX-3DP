@@ -422,6 +422,10 @@ words! {
         "未读取：读取打印机上的文件需要您的确认。请添加 --yes 确认。",
         "Não lido: ler os ficheiros da impressora precisa da sua confirmação. Acrescente --yes para confirmar.",
     ],
+    FilesTitle => ["Files on the printer", "Archivos de la impresora", "Dateien auf dem Drucker", "Fichiers de l'imprimante", "File sulla stampante", "プリンター内のファイル", "打印机上的文件", "Ficheiros na impressora"],
+    ReadFiles => ["Read the list of files", "Leer la lista de archivos", "Dateiliste lesen", "Lire la liste des fichiers", "Leggi l'elenco dei file", "ファイル一覧を読み取る", "读取文件列表", "Ler a lista de ficheiros"],
+    ReadPlates => ["Read its plates", "Leer sus placas", "Seine Platten lesen", "Lire ses plaques", "Leggi i suoi piatti", "プレートを読み取る", "读取其打印盘", "Ler as suas placas"],
+    ReadingFiles => ["Reading...", "Leyendo...", "Wird gelesen...", "Lecture...", "Lettura...", "読み取り中...", "正在读取...", "A ler..."],
     FilesSwitchedOff => [
         "Reading the files of the printer is switched off (bambu_allow_files_read = on switches it on).",
         "La lectura de los archivos de la impresora está apagada (bambu_allow_files_read = on la enciende).",

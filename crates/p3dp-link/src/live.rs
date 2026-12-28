@@ -105,25 +105,41 @@ pub fn follow_moonraker<W: TextSocket + ?Sized>(
     ws: &mut W,
     max_updates: usize,
 ) -> Result<Vec<PrinterState>, LinkError> {
+    let mut states = Vec::new();
+    if max_updates == 0 {
+        return Ok(states);
+    }
+    follow_moonraker_while(ws, &mut |state| {
+        states.extend(state.cloned());
+        states.len() < max_updates
+    })?;
+    Ok(states)
+}
+
+/// Subscribes and follows Moonraker while `go` says so. `go` is asked after every message: with the new state, or with `None` for a message that changes nothing, so that a
+/// person who asked to stop does not wait for the printer to change. It ends when the server closes too.
+pub fn follow_moonraker_while<W: TextSocket + ?Sized>(
+    ws: &mut W,
+    go: &mut dyn FnMut(Option<&PrinterState>) -> bool,
+) -> Result<(), LinkError> {
     ws.send_text(&moonraker_subscribe(SUBSCRIBE_ID))?;
     let mut live = LiveStatus::new();
-    let mut states = Vec::new();
-    let mut server_done = false;
-    while states.len() < max_updates {
+    loop {
         let Some(text) = ws.read_text()? else {
-            server_done = true;
-            break;
+            return Ok(());
         };
         let delta = subscribed_status(&text, SUBSCRIBE_ID).or_else(|| moonraker_status(&text));
-        if let Some(d) = delta {
-            live.apply(&d)?;
-            states.push(live.state());
+        let state = match delta {
+            Some(d) => {
+                live.apply(&d)?;
+                Some(live.state())
+            }
+            None => None,
+        };
+        if !go(state.as_ref()) {
+            return ws.close();
         }
     }
-    if !server_done {
-        ws.close()?;
-    }
-    Ok(states)
 }
 
 #[cfg(test)]

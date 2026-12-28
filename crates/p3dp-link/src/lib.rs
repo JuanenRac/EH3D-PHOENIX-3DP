@@ -21,6 +21,7 @@ pub mod driver;
 pub mod duet;
 pub mod error;
 pub mod ftps;
+pub mod https;
 pub mod live;
 pub mod moonraker;
 pub mod mqtt;

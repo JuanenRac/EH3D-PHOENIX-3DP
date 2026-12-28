@@ -15,9 +15,12 @@ use eh3d_phoenix_3dp::my_printers::{self, Keys, Order, Session};
 use eh3d_serverclient::keychain::{MemoryVault, Vault};
 use p3dp_core::Secret;
 use p3dp_formats::md5::md5;
+use p3dp_link::pin::Fingerprint;
 use p3dp_link::sim::{SimCore, SimMoonraker, SimOctoPrint};
 use p3dp_link::sim_other::{SimDuet, SimPrusaLink};
 use p3dp_link::{HttpRequest, HttpTransport, Method};
+use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -61,7 +64,7 @@ impl Server {
     }
 }
 
-fn read_request(stream: &mut TcpStream) -> Option<HttpRequest> {
+fn read_request<S: Read>(stream: &mut S) -> Option<HttpRequest> {
     let mut raw = Vec::new();
     let mut buf = [0u8; 4096];
     let end = loop {
@@ -134,6 +137,32 @@ fn signed_in(req: &HttpRequest) -> bool {
 }
 
 fn serve(kind: Kind, start: Start) -> Server {
+    serve_over(kind, start, None)
+}
+
+/// A server over TLS with a certificate it makes for itself, and the fingerprint of that certificate.
+fn serve_tls(kind: Kind) -> (Server, String) {
+    let made = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    let der = made.cert.der().clone();
+    let key = PrivateKeyDer::from(PrivatePkcs8KeyDer::from(made.key_pair.serialize_der()));
+    let fingerprint = Fingerprint::of_der(der.as_ref()).to_hex();
+    let config =
+        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![der], key)
+            .unwrap();
+    (
+        serve_over(kind, Start::Idle, Some(Arc::new(config))),
+        fingerprint,
+    )
+}
+
+trait Wire: Read + Write {}
+impl<T: Read + Write> Wire for T {}
+
+fn serve_over(kind: Kind, start: Start, tls: Option<Arc<ServerConfig>>) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -160,8 +189,15 @@ fn serve(kind: Kind, start: Start) -> Server {
             Kind::Duet => Box::new(duet),
         };
         for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
+            let Ok(stream) = stream else { continue };
             let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut stream: Box<dyn Wire> = match &tls {
+                Some(config) => Box::new(StreamOwned::new(
+                    ServerConnection::new(config.clone()).unwrap(),
+                    stream,
+                )),
+                None => Box::new(stream),
+            };
             let Some(req) = read_request(&mut stream) else {
                 continue;
             };
@@ -187,6 +223,7 @@ fn serve(kind: Kind, start: Start) -> Server {
                 .as_bytes(),
             );
             let _ = stream.write_all(&body);
+            let _ = stream.flush();
         }
     });
     Server { address, log }
@@ -559,4 +596,61 @@ fn every_word_of_my_printers_exists_in_the_eight_languages_with_the_same_places(
             assert_eq!(t.matches("{}").count(), places, "{w:?} {lang:?}");
         }
     }
+}
+
+fn https_line(family: &str, server: &Server, fingerprint: &str) -> String {
+    format!(
+        "myprinter_1_name = p1\nmyprinter_1_family = {family}\nmyprinter_1_address = https://{}\nmyprinter_1_fingerprint = {fingerprint}\n",
+        server.address
+    )
+}
+
+#[test]
+fn an_https_printer_is_read_only_with_the_switch_on_and_the_pinned_certificate() {
+    let (server, fingerprint) = serve_tls(Kind::Moonraker);
+    let plain = format!("{ON}{}", https_line("moonraker", &server, &fingerprint));
+    // the switch is off by default: nothing is connected to
+    let off = config(&plain);
+    assert!(!off.mine.tls);
+    let readings = my_printers::read_all(&off.mine, &keys(KEY));
+    assert_eq!(readings[0].blocked, Some(W::TlsOff));
+    assert!(readings[0].outcome.is_none());
+    // switched on with no fingerprint: refused, never any certificate
+    let unpinned = config(&format!(
+        "{ON}myprinters_tls = on\n{}",
+        https_line("moonraker", &server, "")
+    ));
+    let readings = my_printers::read_all(&unpinned.mine, &keys(KEY));
+    assert_eq!(readings[0].blocked, Some(W::NoPin));
+    // another certificate: nothing of the request, the key included, reaches the server
+    let other = config(&format!(
+        "{ON}myprinters_tls = on\n{}",
+        https_line("moonraker", &server, &"a".repeat(64))
+    ));
+    let readings = my_printers::read_all(&other.mine, &keys(KEY));
+    assert!(matches!(readings[0].outcome, Some(Err(_))));
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    // the pinned one
+    let on = config(&format!("myprinters_tls = on\n{plain}"));
+    let readings = my_printers::read_all(&on.mine, &keys(KEY));
+    assert!(matches!(readings[0].outcome, Some(Ok(_))), "{readings:?}");
+    assert!(!server.requests().is_empty());
+    assert!(server.changes().is_empty(), "{:?}", server.changes());
+}
+
+#[test]
+fn the_fingerprint_command_shows_the_certificate_and_sends_nothing() {
+    let (server, fingerprint) = serve_tls(Kind::OctoPrint);
+    let text = format!(
+        "myprinters_network = on\nmyprinters_tls = on\n{}",
+        https_line("octoprint", &server, "")
+    );
+    let file = settings_file("fingerprint", &text);
+    let vault = SharedVault::default();
+    let (code, out, err) = run(&["fingerprint", "1"], &file, &vault);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains(&fingerprint), "{out}");
+    assert!(server.requests().is_empty());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    let _ = std::fs::remove_file(&file);
 }

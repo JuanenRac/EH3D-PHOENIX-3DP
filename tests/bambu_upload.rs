@@ -9,7 +9,9 @@
 
 use eh3d_phoenix_3dp::bambu_direct::{keep_code, network_connectors, with_line, DirectConfig};
 use eh3d_phoenix_3dp::bambu_directcli::{self, Deps};
-use eh3d_phoenix_3dp::bambu_files::{start_picture, start_upload, Job, Progress};
+use eh3d_phoenix_3dp::bambu_files::{
+    start_list, start_picture, start_plates, start_upload, Job, Progress,
+};
 use eh3d_phoenix_3dp::config::AppConfig;
 use eh3d_phoenix_3dp::i18n::Lang;
 use eh3d_serverclient::keychain::{MemoryVault, Vault};
@@ -1026,4 +1028,36 @@ fn another_certificate_gets_neither_the_code_nor_a_request_to_read() {
     let log = printer.log();
     assert!(log.ftp_commands.is_empty(), "{:?}", log.ftp_commands);
     clean(&dir);
+}
+
+#[test]
+fn the_window_lists_the_files_and_reads_the_plates_of_one_only_with_the_switch_on() {
+    let printer = Printer::start();
+    let code = || Some(Secret::new(CODE));
+    let list = |config: DirectConfig| {
+        let connectors = network_connectors(config.timeout_s);
+        finished(start_list(config, code(), connectors, Lang::En))
+    };
+    // the upload switch does not open the reading, and nothing is opened
+    let why = list(link_of(&printer.settings("bambu_allow_upload = on\n"))).unwrap_err();
+    assert!(why.contains("bambu_allow_files_read"), "{why}");
+    assert!(printer.untouched(), "{:?}", printer.log());
+    let on = || link_of(&printer.settings("bambu_allow_files_read = on\n"));
+    let found = list(on()).unwrap();
+    assert_eq!((found.files.len(), found.skipped), (2, 2));
+    // a program that is not a package has no plate to offer
+    let config = on();
+    let connectors = network_connectors(config.timeout_s);
+    let (name, plates) = finished(start_plates(
+        config,
+        "old.gcode".to_string(),
+        code(),
+        connectors,
+        Limits::default(),
+        Lang::En,
+    ))
+    .unwrap();
+    assert_eq!((name.as_str(), plates), ("old.gcode", Vec::new()));
+    let log = printer.log();
+    assert!(log.stored.is_empty() && log.orders.is_empty() && log.mqtt_connections == 0);
 }

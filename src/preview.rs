@@ -268,9 +268,10 @@ impl PreviewState {
             .and_then(|mut plan| {
                 if self.multi.is_on() {
                     let catalog = FilamentCatalog::builtin().map_err(|e| e.to_string())?;
+                    let asked = multi_job::painted(&self.multi, &plan, mesh)?;
                     let done = multi_job::apply_spec(
                         &mut plan,
-                        &self.multi,
+                        &asked,
                         printer,
                         &catalog,
                         self.offset_limit_mm,

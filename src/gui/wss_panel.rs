@@ -78,14 +78,28 @@ impl App {
         if !pinned.is_empty() {
             ui.label(egui::RichText::new(W::ApiKey.tr(lang)).small());
             ui.add(egui::TextEdit::singleline(&mut self.wss.api_key).password(true));
-            if ui
-                .add_enabled(idle, egui::Button::new(W::ReadState.tr(lang)))
-                .clicked()
-            {
-                self.wss.read_state(&self.state.config.wss, lang);
-            }
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(idle, egui::Button::new(W::ReadState.tr(lang)))
+                    .clicked()
+                {
+                    self.wss.read_state(&self.state.config.wss, lang);
+                }
+                if self.wss.following() {
+                    if ui.button(W::StopFollowing.tr(lang)).clicked() {
+                        self.wss.stop_following();
+                    }
+                } else if ui
+                    .add_enabled(idle, egui::Button::new(W::Follow.tr(lang)))
+                    .clicked()
+                {
+                    self.wss.follow(&self.state.config.wss, lang);
+                }
+            });
         }
-        if !idle {
+        if self.wss.following() {
+            ui.label(W::Following.tr(lang));
+        } else if !idle {
             ui.label(W::Working.tr(lang));
         }
         if let Some(st) = &self.wss.state {

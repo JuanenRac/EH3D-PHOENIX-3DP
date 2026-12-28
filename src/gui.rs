@@ -1755,6 +1755,7 @@ impl App {
                     (&mut m.changes, Msg::MultiChangesHint),
                     (&mut m.settings_pairs, Msg::MultiSettingsHint),
                     (&mut m.offsets, Msg::MultiOffsetsHint),
+                    (&mut m.paint, Msg::MultiPaintHint),
                 ] {
                     ui.add(
                         egui::TextEdit::singleline(text)

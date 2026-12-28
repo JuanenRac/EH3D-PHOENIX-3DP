@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`https://` addresses for your own Moonraker, OctoPrint, PrusaLink and Duet printers:** off until `myprinters_tls = on`, and only to the certificate whose SHA-256 fingerprint is written in `myprinter_N_fingerprint`; another certificate, or none written, sends nothing, the API key included. `my-printers fingerprint PRINTER` shows the certificate and writes nothing. Tried only against servers made for tests on one computer.
+- **Keep following in the Device tab:** the secure WebSocket (`wss_link`, off by default) can follow the printer until you stop it or the printer closes; it only reads.
+- **The files of a Bambu printer in the window:** the direct link lists the `.3mf` and `.gcode` files and reads the plates of a package (`bambu_allow_files_read`, off by default); nothing is written to the printer. Tried only against a simulated printer.
+- **A paint file in the multi-material section of the window** gives the changes of tool, as `slice --paint` does.
+- **Your filament and process profiles in a project** (`project save --filament-file` and `--process-file`): a filament that the database does not have is added to the window when the project is opened and never replaces one of the database. Nothing here was tried on a printer or looked at on a screen.
+
 ## [0.2.2] - Stricter reading of .eh3d project files
 
 **No macOS binaries in this release:** GitHub does not assign macOS machines at present. They come back when it does.

@@ -11,13 +11,16 @@ use crate::bambu_direct::{
     forget_code, keep_code, network_connectors, refusal_text, stored_code, switch_key, valid_code,
     DirectLink, Phase, Snapshot,
 };
-use crate::bambu_files::{decode_picture, start_picture, start_upload, Job, Progress, Uploaded};
+use crate::bambu_files::{
+    decode_picture, start_list, start_picture, start_plates, start_upload, Job, Progress, Uploaded,
+};
 use crate::bambu_words::D;
 use crate::i18n::Lang;
 use crate::panels::{self, id as pid};
 use crate::ribbon::{self, BambuAct};
 use eframe::egui;
 use p3dp_core::Secret;
+use p3dp_link::bambu_ftps::StorageList;
 use p3dp_link::bambu_orders::{Axis, Group, Order, MAX_PLATE};
 use p3dp_link::JobState;
 use std::time::Duration;
@@ -51,6 +54,12 @@ pub(super) struct LinkUi {
     /// The last file that was uploaded in this run.
     uploaded: Option<Uploaded>,
     upload_note: Option<String>,
+    /// The files on the printer, as they were last read, and the plates of the one that was looked at.
+    list_job: Option<Job<Result<StorageList, String>>>,
+    listed: Option<StorageList>,
+    plates_job: Option<Job<Result<(String, Vec<u8>), String>>>,
+    plates_read: Option<(String, Vec<u8>)>,
+    list_note: Option<String>,
     camera_job: Option<Job<Result<Vec<u8>, String>>>,
     picture: Option<egui::TextureHandle>,
     camera_note: Option<String>,
@@ -78,6 +87,11 @@ impl Default for LinkUi {
             upload_job: None,
             uploaded: None,
             upload_note: None,
+            list_job: None,
+            listed: None,
+            plates_job: None,
+            plates_read: None,
+            list_note: None,
             camera_job: None,
             picture: None,
             camera_note: None,
@@ -91,6 +105,11 @@ impl LinkUi {
         self.upload_ask = None;
         self.uploaded = None;
         self.upload_note = None;
+        self.list_job = None;
+        self.listed = None;
+        self.plates_job = None;
+        self.plates_read = None;
+        self.list_note = None;
         self.picture = None;
         self.camera_note = None;
     }
@@ -153,6 +172,36 @@ impl App {
                     self.direct.upload_note = Some(why);
                 }
                 Progress::Lost => self.direct.upload_job = None,
+            }
+        }
+        if let Some(job) = &self.direct.list_job {
+            match job.poll() {
+                Progress::Running => ctx.request_repaint_after(Duration::from_millis(200)),
+                Progress::Done(read) => {
+                    self.direct.list_job = None;
+                    match read {
+                        Ok(list) => self.direct.listed = Some(list),
+                        Err(why) => self.direct.list_note = Some(why),
+                    }
+                }
+                Progress::Lost => self.direct.list_job = None,
+            }
+        }
+        if let Some(job) = &self.direct.plates_job {
+            match job.poll() {
+                Progress::Running => ctx.request_repaint_after(Duration::from_millis(200)),
+                Progress::Done(read) => {
+                    self.direct.plates_job = None;
+                    match read {
+                        Ok((name, plates)) => {
+                            self.direct.project = name.clone();
+                            self.direct.plate = plates.first().copied().unwrap_or(1);
+                            self.direct.plates_read = Some((name, plates));
+                        }
+                        Err(why) => self.direct.list_note = Some(why),
+                    }
+                }
+                Progress::Lost => self.direct.plates_job = None,
             }
         }
         if let Some(job) = &self.direct.camera_job {
@@ -398,6 +447,7 @@ impl App {
                     a.link_switches(ui, lang);
                     a.link_orders(ui, lang);
                     a.link_upload(ui, lang);
+                    a.link_files(ui, lang);
                     a.link_camera(ui, lang);
                 });
         });
@@ -726,13 +776,21 @@ impl App {
             }
             ui.label(D::ProjectOnPrinter.tr(lang));
             ui.add(egui::TextEdit::singleline(&mut self.direct.project).desired_width(width));
-            // the plates of the package that was uploaded, when the name is still that one
+            // the plates of the package that was uploaded or read from the printer, when the name is still that one
+            let name = self.direct.project.trim();
             let plates = self
                 .direct
-                .uploaded
+                .plates_read
                 .as_ref()
-                .filter(|u| u.name == self.direct.project.trim())
-                .and_then(|u| u.plates.clone());
+                .filter(|(n, _)| n == name)
+                .map(|(_, p)| p.clone())
+                .or_else(|| {
+                    self.direct
+                        .uploaded
+                        .as_ref()
+                        .filter(|u| u.name == name)
+                        .and_then(|u| u.plates.clone())
+                });
             let nothing_to_start = plates.as_ref().is_some_and(Vec::is_empty);
             if nothing_to_start {
                 ui.add(egui::Label::new(D::NoPlateGcode.tr(lang)).wrap());
@@ -832,6 +890,91 @@ impl App {
                 crate::i18n::fill(D::PlatesWithGcode.tr(lang), &[&list.join(", ")])
             };
             ui.add(egui::Label::new(told).wrap());
+        }
+    }
+
+    /// The files on the printer, read when the person asks for it (`bambu_allow_files_read`, off by default). Choosing one only fills in the fields of the orders.
+    fn link_files(&mut self, ui: &mut egui::Ui, lang: Lang) {
+        ui.separator();
+        ui.label(egui::RichText::new(D::FilesTitle.tr(lang)).strong());
+        let problem = if self.state.config.bambu.files_read {
+            self.files_problem(lang)
+        } else {
+            Some(D::FilesSwitchedOff.tr(lang).to_string())
+        };
+        let busy = self.direct.list_job.is_some() || self.direct.plates_job.is_some();
+        let ready = problem.is_none() && !busy;
+        ui.horizontal_wrapped(|ui| {
+            let button = egui::Button::new(D::ReadFiles.tr(lang));
+            if ui.add_enabled(ready, button).clicked() {
+                let config = self.state.config.bambu.clone();
+                let connectors = network_connectors(config.timeout_s);
+                self.direct.listed = None;
+                self.direct.list_note = None;
+                self.direct.list_job = Some(start_list(config, self.link_code(), connectors, lang));
+            }
+            if busy {
+                ui.spinner();
+                ui.label(D::ReadingFiles.tr(lang));
+            }
+        });
+        if let Some(why) = problem {
+            ui.add(egui::Label::new(egui::RichText::new(why).small()).wrap());
+        }
+        if let Some(note) = &self.direct.list_note {
+            ui.add(egui::Label::new(note.as_str()).wrap());
+        }
+        let Some(list) = self.direct.listed.clone() else {
+            return;
+        };
+        ui.label(crate::i18n::fill(
+            D::FilesListed.tr(lang),
+            &[&list.files.len().to_string(), &list.skipped.to_string()],
+        ));
+        egui::ScrollArea::vertical()
+            .id_salt("bambu_files")
+            .max_height(160.0)
+            .show(ui, |ui| {
+                for f in &list.files {
+                    let chosen = self.direct.project == f.name || self.direct.file == f.name;
+                    let text = format!("{}  ({})", f.name, f.bytes);
+                    if ui.selectable_label(chosen, text).clicked() {
+                        if f.name.to_ascii_lowercase().ends_with(".3mf") {
+                            self.direct.project = f.name.clone();
+                        } else {
+                            self.direct.file = f.name.clone();
+                        }
+                    }
+                }
+            });
+        let project = self.direct.project.trim().to_string();
+        if list.files.iter().any(|f| f.name == project)
+            && project.to_ascii_lowercase().ends_with(".3mf")
+        {
+            let button = egui::Button::new(D::ReadPlates.tr(lang));
+            if ui.add_enabled(ready, button).clicked() {
+                let config = self.state.config.bambu.clone();
+                let connectors = network_connectors(config.timeout_s);
+                let limits = self.state.config.limits.clone();
+                self.direct.list_note = None;
+                self.direct.plates_job = Some(start_plates(
+                    config,
+                    project.clone(),
+                    self.link_code(),
+                    connectors,
+                    limits,
+                    lang,
+                ));
+            }
+        }
+        if let Some((name, plates)) = &self.direct.plates_read {
+            let told = if plates.is_empty() {
+                D::NoPlateGcode.tr(lang).to_string()
+            } else {
+                let list: Vec<String> = plates.iter().map(u8::to_string).collect();
+                crate::i18n::fill(D::PlatesWithGcode.tr(lang), &[&list.join(", ")])
+            };
+            ui.add(egui::Label::new(format!("{name}: {told}")).wrap());
         }
     }
 

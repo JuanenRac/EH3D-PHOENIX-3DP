@@ -30,7 +30,7 @@ use p3dp_gcode::{
     risky_commands, AccelViolation, ExtrusionLimits, ExtrusionViolation, Outside, Pause, Risk,
     SpeedViolation, Violation,
 };
-use p3dp_profiles::{motion_limits, PrinterProfile};
+use p3dp_profiles::{motion_limits, FilamentProfile, PrinterProfile};
 use p3dp_slicer::{SliceConfig, UserGcode};
 use serde_json::{json, Value};
 
@@ -51,8 +51,11 @@ const PROGRAM_DIR: &str = "programs/";
 const SETTINGS: &str = "settings/slice.txt";
 /// Where the printer profile of the person is kept, and the name of the record that says so.
 const PROFILE: (&str, &str) = ("printer_profile", "profiles/printer.txt");
-/// The largest printer profile that goes into a project or is read from one.
+/// The largest profile of the person (printer, filament or process) that goes into a project or is read from one.
 pub const MAX_PROFILE_BYTES: usize = 16 << 10;
+/// Where the filament profile and the process profile of the person are kept, and the names of the record that say so.
+const FILAMENT: (&str, &str) = ("filament_profile", "profiles/filament.txt");
+const PROCESS: (&str, &str) = ("process_profile", "profiles/process.txt");
 /// Where the start and the end G-code of the person are kept, and the names of the record that say so.
 const START_BLOCK: (&str, &str) = ("start_gcode", "blocks/start.gcode");
 const END_BLOCK: (&str, &str) = ("end_gcode", "blocks/end.gcode");
@@ -110,6 +113,10 @@ pub struct Contents {
     pub end_gcode: Option<String>,
     /// The printer profile of the person, as the text of a profile file; an empty text takes it out of the branch.
     pub printer_profile: Option<String>,
+    /// The filament profile of the person, as the text of a filament file; an empty text takes it out of the branch.
+    pub filament_profile: Option<String>,
+    /// The process profile of the person (a settings file of the slicer kept as a profile, apart from the settings of the job); an empty text takes it out of the branch.
+    pub process_profile: Option<String>,
 }
 
 impl Contents {
@@ -123,6 +130,8 @@ impl Contents {
             && self.start_gcode.is_none()
             && self.end_gcode.is_none()
             && self.printer_profile.is_none()
+            && self.filament_profile.is_none()
+            && self.process_profile.is_none()
     }
 }
 
@@ -141,6 +150,11 @@ pub struct Opened {
     pub profile: Option<PrinterProfile>,
     /// The text of that profile, as it is kept.
     pub profile_text: Option<String>,
+    /// The filament profile the project carries, not verified by anybody.
+    pub filament_profile: Option<FilamentProfile>,
+    pub filament_profile_text: Option<String>,
+    /// The process profile the project carries, as it is kept.
+    pub process_profile_text: Option<String>,
     /// The report of the last import.
     pub report: Option<ConversionReport>,
     /// What is out of date or wrong.
@@ -391,6 +405,28 @@ pub fn profile_of(text: &str) -> Result<PrinterProfile, String> {
         .validate()
         .map_err(|e| format!("printer profile: {e}"))?;
     Ok(profile)
+}
+
+/// The filament profile of a file of the person: read whole and checked, or refused.
+pub fn filament_of(text: &str) -> Result<FilamentProfile, String> {
+    if text.len() > MAX_PROFILE_BYTES {
+        return Err("the filament profile is too large".to_string());
+    }
+    let profile = FilamentProfile::from_text(text).map_err(|e| format!("filament profile: {e}"))?;
+    profile
+        .validate()
+        .map_err(|e| format!("filament profile: {e}"))?;
+    Ok(profile)
+}
+
+/// Checks a process profile of the person: a settings file of the slicer with nothing else in it.
+pub fn check_process(text: &str) -> Result<(), String> {
+    if text.len() > MAX_PROFILE_BYTES {
+        return Err("the process profile is too large".to_string());
+    }
+    SliceConfig::from_text(text)
+        .map(|_| ())
+        .map_err(|e| format!("process profile: {e}"))
 }
 
 /// [`profile_of`] for the profile carried by a project: keys that are not known are told, not refused.
@@ -677,7 +713,43 @@ fn opened_of(copy: &WorkingCopy, limits: &Limits) -> Result<Opened, String> {
             Err(e) => warnings.push(format!("{BRANCH}/{}: {e}", PROFILE.1)),
         }
     }
+    let kept = |(key, _): (&str, &str)| {
+        copy.text(key)
+            .and_then(|rel| files.get(&rel))
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+    };
+    let mut filament_profile = None;
+    let mut filament_profile_text = None;
+    if let Some(text) = kept(FILAMENT) {
+        match filament_of(&text) {
+            Ok(found) => {
+                filament_profile = Some(found);
+                filament_profile_text = Some(text);
+            }
+            Err(e) => warnings.push(format!("{BRANCH}/{}: {e}", FILAMENT.1)),
+        }
+    }
+    let mut process_profile_text = None;
+    if let Some(text) = kept(PROCESS) {
+        if text.len() > MAX_PROFILE_BYTES {
+            warnings.push(format!(
+                "{BRANCH}/{}: the process profile is too large",
+                PROCESS.1
+            ));
+        } else {
+            match SliceConfig::from_project_text(&text) {
+                Ok((_, told)) => {
+                    tell(PROCESS.1, told);
+                    process_profile_text = Some(text);
+                }
+                Err(e) => warnings.push(format!("{BRANCH}/{}: {e}", PROCESS.1)),
+            }
+        }
+    }
     Ok(Opened {
+        filament_profile,
+        filament_profile_text,
+        process_profile_text,
         profile,
         profile_text,
         blocks,
@@ -747,6 +819,15 @@ pub fn changes(mut contents: Contents, held: &Opened) -> Contents {
     {
         contents.printer_profile = None;
     }
+    let same = |new: &Option<String>, held: &Option<String>| {
+        new.as_deref() == Some(held.as_deref().unwrap_or_default())
+    };
+    if same(&contents.filament_profile, &held.filament_profile_text) {
+        contents.filament_profile = None;
+    }
+    if same(&contents.process_profile, &held.process_profile_text) {
+        contents.process_profile = None;
+    }
     contents
 }
 
@@ -777,6 +858,20 @@ pub fn save_contents(
     {
         profile_of(text)?;
     }
+    if let Some(text) = contents
+        .filament_profile
+        .as_deref()
+        .filter(|t| !t.is_empty())
+    {
+        filament_of(text)?;
+    }
+    if let Some(text) = contents
+        .process_profile
+        .as_deref()
+        .filter(|t| !t.is_empty())
+    {
+        check_process(text)?;
+    }
     if contents
         .parts
         .as_ref()
@@ -802,6 +897,7 @@ pub fn save_contents(
                 || new.settings.is_some()
                 || new.printer.is_some()
                 || new.filament.is_some()
+                || new.filament_profile.is_some()
                 || new.start_gcode.is_some()
                 || new.end_gcode.is_some();
             for ((key, rel), text) in [(START_BLOCK, &new.start_gcode), (END_BLOCK, &new.end_gcode)]
@@ -828,6 +924,20 @@ pub fn save_contents(
                         !PrinterProfile::is_known_key(k)
                     });
                     copy.put(rel, text.into_bytes())?;
+                    copy.set(key, rel);
+                }
+            }
+            for ((key, rel), text) in [
+                (FILAMENT, &new.filament_profile),
+                (PROCESS, &new.process_profile),
+            ] {
+                let Some(text) = text else { continue };
+                copy.remove(rel);
+                if text.is_empty() {
+                    copy.set(key, rel);
+                    copy.forget_missing(&[key]);
+                } else {
+                    copy.put(rel, text.clone().into_bytes())?;
                     copy.set(key, rel);
                 }
             }
