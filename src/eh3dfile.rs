@@ -30,6 +30,7 @@ use p3dp_gcode::{
     risky_commands, AccelViolation, ExtrusionLimits, ExtrusionViolation, Outside, Pause, Risk,
     SpeedViolation, Violation,
 };
+use p3dp_profiles::filament::FilamentCatalog;
 use p3dp_profiles::{motion_limits, FilamentProfile, PrinterProfile};
 use p3dp_slicer::{SliceConfig, UserGcode};
 use serde_json::{json, Value};
@@ -417,6 +418,85 @@ pub fn filament_of(text: &str) -> Result<FilamentProfile, String> {
         .validate()
         .map_err(|e| format!("filament profile: {e}"))?;
     Ok(profile)
+}
+
+/// One thing a filament of a project says differently from the one of the database: the key of the profile file and the two values (empty for a key that one of them does not have).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilamentDifference {
+    pub key: String,
+    pub database: String,
+    pub project: String,
+}
+
+/// A filament of a project that goes by the identifier or the name of one of the database and says something else: the person chooses which of the two is used.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilamentClash {
+    pub known: FilamentProfile,
+    pub own: FilamentProfile,
+    pub differences: Vec<FilamentDifference>,
+}
+
+/// The filament of the database that a filament of a project stands for: the one with its identifier or, without one, the one with its name (any case).
+pub fn filament_twin<'a>(
+    catalog: &'a FilamentCatalog,
+    own: &FilamentProfile,
+) -> Option<&'a FilamentProfile> {
+    catalog.find(&own.id).or_else(|| {
+        let name = own.name.trim().to_lowercase();
+        catalog
+            .profiles
+            .iter()
+            .find(|p| p.name.trim().to_lowercase() == name)
+    })
+}
+
+/// The values that two filament profiles give differently, in the order of the profile file. The identifier is not a value.
+pub fn filament_differences(
+    known: &FilamentProfile,
+    own: &FilamentProfile,
+) -> Vec<FilamentDifference> {
+    let values = |p: &FilamentProfile| -> Vec<(String, String)> {
+        p.to_text()
+            .lines()
+            .filter_map(|l| l.split_once(" = "))
+            .filter(|(key, _)| *key != "id")
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect()
+    };
+    let (theirs, ours) = (values(own), values(known));
+    let of = |list: &[(String, String)], key: &str| {
+        list.iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default()
+    };
+    let mut keys: Vec<&str> = ours.iter().map(|(k, _)| k.as_str()).collect();
+    for (key, _) in &theirs {
+        if !keys.contains(&key.as_str()) {
+            keys.push(key);
+        }
+    }
+    keys.into_iter()
+        .filter_map(|key| {
+            let (database, project) = (of(&ours, key), of(&theirs, key));
+            (database != project).then(|| FilamentDifference {
+                key: key.to_string(),
+                database,
+                project,
+            })
+        })
+        .collect()
+}
+
+/// The choice a project asks for, if it asks for one: it has a filament that the database knows, with other values.
+pub fn filament_clash(catalog: &FilamentCatalog, own: &FilamentProfile) -> Option<FilamentClash> {
+    let known = filament_twin(catalog, own)?;
+    let differences = filament_differences(known, own);
+    (!differences.is_empty()).then(|| FilamentClash {
+        known: known.clone(),
+        own: own.clone(),
+        differences,
+    })
 }
 
 /// Checks a process profile of the person: a settings file of the slicer with nothing else in it.

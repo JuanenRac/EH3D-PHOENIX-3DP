@@ -352,6 +352,74 @@ fn layers_of(
     Ok(())
 }
 
+/// Which of two filaments of the same name a run takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    Database,
+    Project,
+}
+
+/// The question of `open`, when there is somebody to answer it: it is given the text to show and gives the line that was typed.
+pub type Ask<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+fn differences_text(clash: &eh3dfile::FilamentClash) -> String {
+    let mut text = format!(
+        "the filament {} of the project has other values than {} of the database:\n",
+        clash.own.id, clash.known.id
+    );
+    for d in &clash.differences {
+        let shown = |v: &str| if v.is_empty() { "-" } else { v }.to_string();
+        text.push_str(&format!(
+            "  {}: database {}, project {}\n",
+            d.key,
+            shown(&d.database),
+            shown(&d.project)
+        ));
+    }
+    text
+}
+
+/// Shows what the filament of a project says differently and which one is taken: the one asked for, the one answered or, with nobody to ask, the one of the database.
+fn choose_filament(
+    done: &mut Done,
+    own: &p3dp_profiles::FilamentProfile,
+    asked: Option<Choice>,
+    ask: Option<Ask>,
+) -> Result<(), String> {
+    let catalog = FilamentCatalog::builtin().map_err(|e| e.to_string())?;
+    let Some(clash) = eh3dfile::filament_clash(&catalog, own) else {
+        return Ok(());
+    };
+    let table = differences_text(&clash);
+    let choice = match (asked, ask) {
+        (Some(choice), _) => {
+            done.out.push_str(&table);
+            choice
+        }
+        (None, Some(ask)) => {
+            let answer = ask(&format!(
+                "{table}use the one of the project? [y/N, N takes the one of the database] "
+            ));
+            match answer.as_deref().map(str::trim) {
+                Some("y" | "Y" | "yes") => Choice::Project,
+                _ => Choice::Database,
+            }
+        }
+        (None, None) => {
+            done.out.push_str(&table);
+            done.err.push_str(
+                "note: the one of the database is used; --filament-choice project takes the one of the project\n",
+            );
+            Choice::Database
+        }
+    };
+    done.out.push_str(match choice {
+        Choice::Database => "filament used: the one of the database\n",
+        Choice::Project => "filament used: the one of the project\n",
+    });
+    Ok(())
+}
+
 /// What `save` puts into the branch, every file read and checked before anything is written.
 fn contents_of(args: &mut Vec<String>, limits: &Limits) -> Result<Contents, String> {
     let model = flag(args, "--model")?;
@@ -451,7 +519,7 @@ fn contents_of(args: &mut Vec<String>, limits: &Limits) -> Result<Contents, Stri
     Ok(contents)
 }
 
-fn job(mut args: Vec<String>, limits: &Limits) -> Result<Done, String> {
+fn job(mut args: Vec<String>, limits: &Limits, ask: Option<Ask>) -> Result<Done, String> {
     if args.is_empty() {
         return Err("project needs list, save, import, open, take, extract or layers".into());
     }
@@ -556,6 +624,23 @@ fn job(mut args: Vec<String>, limits: &Limits) -> Result<Done, String> {
             let asked = flag(&mut args, "--printer")?
                 .map(|id| printer_of(&id))
                 .transpose()?;
+            let choice = match flag(&mut args, "--filament-choice")?.as_deref() {
+                None => None,
+                Some("database") => Some(Choice::Database),
+                Some("project") => Some(Choice::Project),
+                Some(other) => {
+                    return Err(format!(
+                        "--filament-choice {other}: it is database or project"
+                    ))
+                }
+            };
+            let ask = match args.iter().position(|a| a == "--no-ask") {
+                Some(i) => {
+                    args.remove(i);
+                    None
+                }
+                None => ask,
+            };
             let [file] = words::<1>(&args, "open needs FILE.eh3d")?;
             let opened = eh3dfile::open(Path::new(&file), into.as_deref(), limits)?;
             done.out
@@ -596,6 +681,7 @@ fn job(mut args: Vec<String>, limits: &Limits) -> Result<Done, String> {
             if let Some(profile) = &opened.filament_profile {
                 done.out
                     .push_str(&format!("filament profile {}\n", profile.id));
+                choose_filament(&mut done, profile, choice, ask)?;
             }
             if let Some(text) = &opened.process_profile_text {
                 done.out.push_str(&format!(
@@ -661,9 +747,14 @@ fn job(mut args: Vec<String>, limits: &Limits) -> Result<Done, String> {
     Ok(done)
 }
 
-/// Runs the words after `project`, with the limits of the settings of the program.
+/// Runs the words after `project`, with the limits of the settings of the program and nobody to ask.
 pub fn run(args: &[String], limits: &Limits) -> Done {
-    job(args.to_vec(), limits).unwrap_or_else(|why| Done {
+    run_asking(args, limits, None)
+}
+
+/// The same with a person to ask, when there is one.
+pub fn run_asking(args: &[String], limits: &Limits, ask: Option<Ask>) -> Done {
+    job(args.to_vec(), limits, ask).unwrap_or_else(|why| Done {
         out: String::new(),
         err: format!("phoenix-3dp: {why}\n"),
         code: 2,

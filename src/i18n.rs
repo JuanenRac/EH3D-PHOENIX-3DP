@@ -337,6 +337,13 @@ pub enum Msg {
     MultiPaintHint,
     SuiteFilamentFromProject,
     SuiteFilamentKept,
+    SuiteFilamentProjectUsed,
+    SuiteFilamentChooseTitle,
+    SuiteFilamentColSetting,
+    SuiteFilamentColDatabase,
+    SuiteFilamentColProject,
+    SuiteFilamentUseDatabase,
+    SuiteFilamentUseProject,
     SeqOrder,
     SeqClear,
     SeqHit,
@@ -435,7 +442,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 353] = [
+    pub const ALL: [Msg; 360] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -694,6 +701,13 @@ impl Msg {
         Msg::MultiPaintHint,
         Msg::SuiteFilamentFromProject,
         Msg::SuiteFilamentKept,
+        Msg::SuiteFilamentProjectUsed,
+        Msg::SuiteFilamentChooseTitle,
+        Msg::SuiteFilamentColSetting,
+        Msg::SuiteFilamentColDatabase,
+        Msg::SuiteFilamentColProject,
+        Msg::SuiteFilamentUseDatabase,
+        Msg::SuiteFilamentUseProject,
         Msg::SeqOrder,
         Msg::SeqClear,
         Msg::SeqHit,
@@ -1067,6 +1081,13 @@ impl Msg {
             Msg::MultiPaintHint => ["paint file of the model (COUNT:TOOL), instead of the changes", "archivo de pintura del modelo (CUENTA:HERRAMIENTA), en vez de los cambios", "Bemalungsdatei des Modells (ANZAHL:WERKZEUG), statt der Wechsel", "fichier de peinture du modèle (NOMBRE:OUTIL), à la place des changements", "file di pittura del modello (NUMERO:UTENSILE), al posto dei cambi", "モデルの塗装ファイル（個数:ツール）。切り替えの代わりに指定", "模型的涂色文件（数量:工具），用于代替换料设置", "ficheiro de pintura do modelo (CONTAGEM:FERRAMENTA), em vez das trocas"],
             Msg::SuiteFilamentFromProject => ["The filament {} comes from the project and is not in the database: check its temperatures before printing", "El filamento {} viene del proyecto y no está en la base de datos: compruebe sus temperaturas antes de imprimir", "Das Filament {} stammt aus dem Projekt und steht nicht in der Datenbank: prüfen Sie vor dem Druck seine Temperaturen", "Le filament {} vient du projet et n'est pas dans la base de données : vérifiez ses températures avant d'imprimer", "Il filamento {} viene dal progetto e non è nella base di dati: controlli le sue temperature prima di stampare", "フィラメント {} はプロジェクト由来で、データベースにありません。印刷前に温度を確認してください", "耗材 {} 来自项目，数据库中没有：打印前请核对其温度", "O filamento {} vem do projeto e não está na base de dados: verifique as suas temperaturas antes de imprimir"],
             Msg::SuiteFilamentKept => ["The project has its own profile of the filament {} that differs from the database: the one of the database is used", "El proyecto trae su propio perfil del filamento {}, distinto del de la base de datos: se usa el de la base de datos", "Das Projekt hat ein eigenes Profil des Filaments {}, das von der Datenbank abweicht: Es gilt das der Datenbank", "Le projet a son propre profil du filament {}, différent de la base de données : celui de la base est utilisé", "Il progetto ha un proprio profilo del filamento {} diverso dalla base di dati: si usa quello della base", "プロジェクトのフィラメント {} の設定はデータベースと異なります。データベースの方を使います", "项目中耗材 {} 的配置与数据库不同：使用数据库中的配置", "O projeto traz um perfil próprio do filamento {}, diferente da base de dados: usa-se o da base de dados"],
+            Msg::SuiteFilamentProjectUsed => ["The profile of the project of the filament {} is used in this window: the database is not changed", "En esta ventana se usa el perfil del proyecto del filamento {}: la base de datos no cambia", "In diesem Fenster gilt das Profil des Projekts für das Filament {}: Die Datenbank bleibt unverändert", "Cette fenêtre utilise le profil du projet pour le filament {} : la base de données ne change pas", "In questa finestra si usa il profilo del progetto per il filamento {}: la base di dati non cambia", "このウィンドウではフィラメント {} にプロジェクトの設定を使います。データベースは変わりません", "此窗口中耗材 {} 使用项目的配置：数据库不会改变", "Nesta janela usa-se o perfil do projeto para o filamento {}: a base de dados não muda"],
+            Msg::SuiteFilamentChooseTitle => ["Which filament is used", "Qué filamento se usa", "Welches Filament gilt", "Quel filament utiliser", "Quale filamento usare", "どのフィラメントを使うか", "使用哪一个耗材", "Que filamento se usa"],
+            Msg::SuiteFilamentColSetting => ["Setting", "Ajuste", "Einstellung", "Réglage", "Impostazione", "設定項目", "参数", "Definição"],
+            Msg::SuiteFilamentColDatabase => ["Database", "Base de datos", "Datenbank", "Base de données", "Base di dati", "データベース", "数据库", "Base de dados"],
+            Msg::SuiteFilamentColProject => ["Project", "Proyecto", "Projekt", "Projet", "Progetto", "プロジェクト", "项目", "Projeto"],
+            Msg::SuiteFilamentUseDatabase => ["Use the database's", "Usar el de la base de datos", "Das der Datenbank verwenden", "Utiliser celui de la base", "Usare quello della base", "データベースの方を使う", "使用数据库的", "Usar o da base de dados"],
+            Msg::SuiteFilamentUseProject => ["Use the project's", "Usar el del proyecto", "Das des Projekts verwenden", "Utiliser celui du projet", "Usare quello del progetto", "プロジェクトの方を使う", "使用项目的", "Usar o do projeto"],
             Msg::SeqOrder => ["printing order, the lowest first: parts {}", "orden de impresión, de la más baja a la más alta: piezas {}", "Druckreihenfolge, die niedrigste zuerst: Teile {}", "ordre d'impression, de la plus basse à la plus haute : pièces {}", "ordine di stampa, dalla più bassa: pezzi {}", "印刷順（低いものから）：パーツ {}", "打印顺序（从低到高）：零件 {}", "ordem de impressão, da mais baixa para a mais alta: peças {}"],
             Msg::SeqClear => ["no collision between the parts, by shape (the moves between lines are not looked at)", "ninguna colisión entre las piezas, por forma (no se miran los desplazamientos entre líneas)", "keine Kollision zwischen den Teilen, nach Form (die Fahrten zwischen den Linien werden nicht geprüft)", "aucune collision entre les pièces, d'après leur forme (les déplacements entre les lignes ne sont pas examinés)", "nessuna collisione tra i pezzi, in base alla forma (gli spostamenti tra le linee non sono esaminati)", "形状によるパーツ間の衝突はありません（線と線の間の移動は調べていません）", "按形状判断，零件之间没有碰撞（线与线之间的移动未检查）", "nenhuma colisão entre as peças, pela forma (os movimentos entre linhas não são examinados)"],
             Msg::SeqHit => ["part {} would hit part {}: layer {}, nozzle at z {} mm, at ({}, {}) mm; the finished part reaches {} mm over {}", "la pieza {} chocaría con la pieza {}: capa {}, boquilla a z {} mm, en ({}, {}) mm; la pieza terminada llega a {} mm sobre {}", "Teil {} würde Teil {} treffen: Schicht {}, Düse bei z {} mm, an ({}, {}) mm; das fertige Teil reicht {} mm hoch über {}", "la pièce {} heurterait la pièce {} : couche {}, buse à z {} mm, en ({}, {}) mm ; la pièce terminée monte à {} mm au-dessus de {}", "il pezzo {} urterebbe il pezzo {}: strato {}, ugello a z {} mm, in ({}, {}) mm; il pezzo finito arriva a {} mm sopra {}", "パーツ {} がパーツ {} に衝突します：レイヤー {}、ノズル z {} mm、({}, {}) mm。完成済みのパーツは {} mm の高さで、当たる部分は {}", "零件 {} 会撞到零件 {}：第 {} 层，喷嘴 z {} mm，位于 ({}, {}) mm；已完成的零件高 {} mm，撞到 {}", "a peça {} chocaria com a peça {}: camada {}, bico a z {} mm, em ({}, {}) mm; a peça terminada chega a {} mm sobre {}"],
@@ -1376,7 +1397,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 353);
+        assert_eq!(Msg::ALL.len(), 360);
     }
 
     #[test]
@@ -1701,7 +1722,7 @@ mod tests {
 
     #[test]
     fn the_texts_of_the_live_device_and_of_the_check_of_the_order_have_their_places() {
-        let new = &Msg::ALL[340..346];
+        let new = &Msg::ALL[347..353];
         assert_eq!(new.len(), 6);
         for m in new {
             let en = m.tr(Lang::En);
