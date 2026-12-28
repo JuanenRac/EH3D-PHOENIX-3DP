@@ -334,6 +334,9 @@ pub enum Msg {
     MultiChangesHint,
     MultiSettingsHint,
     MultiOffsetsHint,
+    MultiPaintHint,
+    SuiteFilamentFromProject,
+    SuiteFilamentKept,
     SeqOrder,
     SeqClear,
     SeqHit,
@@ -432,7 +435,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 350] = [
+    pub const ALL: [Msg; 353] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -688,6 +691,9 @@ impl Msg {
         Msg::MultiChangesHint,
         Msg::MultiSettingsHint,
         Msg::MultiOffsetsHint,
+        Msg::MultiPaintHint,
+        Msg::SuiteFilamentFromProject,
+        Msg::SuiteFilamentKept,
         Msg::SeqOrder,
         Msg::SeqClear,
         Msg::SeqHit,
@@ -1058,6 +1064,9 @@ impl Msg {
             Msg::MultiChangesHint => ["changes: layer:tool or heightmm:tool, ...", "cambios: capa:herramienta o alturamm:herramienta, ...", "Wechsel: Schicht:Werkzeug oder Höhemm:Werkzeug, ...", "changements : couche:outil ou hauteurmm:outil, ...", "cambi: strato:utensile o altezzamm:utensile, ...", "交換：レイヤー:ツール または 高さmm:ツール, ...", "换料：层:工具 或 高度mm:工具, ...", "mudanças: camada:ferramenta ou alturamm:ferramenta, ..."],
             Msg::MultiSettingsHint => ["tower and purge: key=value; key=value", "torre y purga: clave=valor; clave=valor", "Turm und Spülung: Schlüssel=Wert; Schlüssel=Wert", "tour et purge : clé=valeur ; clé=valeur", "torre e spurgo: chiave=valore; chiave=valore", "タワーとパージ：キー=値; キー=値", "擦料塔与冲洗：键=值; 键=值", "torre e purga: chave=valor; chave=valor"],
             Msg::MultiOffsetsHint => ["head offsets: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "desplazamientos de cabezales: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "Kopfversätze: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "décalages des têtes : tool_1 = X, Y, Z ; tool_2 = X, Y, Z", "scostamenti delle teste: tool_1 = X, Y, Z; tool_2 = X, Y, Z", "ヘッドのオフセット：tool_1 = X, Y, Z; tool_2 = X, Y, Z", "喷头偏移：tool_1 = X, Y, Z; tool_2 = X, Y, Z", "deslocamentos das cabeças: tool_1 = X, Y, Z; tool_2 = X, Y, Z"],
+            Msg::MultiPaintHint => ["paint file of the model (COUNT:TOOL), instead of the changes", "archivo de pintura del modelo (CUENTA:HERRAMIENTA), en vez de los cambios", "Bemalungsdatei des Modells (ANZAHL:WERKZEUG), statt der Wechsel", "fichier de peinture du modèle (NOMBRE:OUTIL), à la place des changements", "file di pittura del modello (NUMERO:UTENSILE), al posto dei cambi", "モデルの塗装ファイル（個数:ツール）。切り替えの代わりに指定", "模型的涂色文件（数量:工具），用于代替换料设置", "ficheiro de pintura do modelo (CONTAGEM:FERRAMENTA), em vez das trocas"],
+            Msg::SuiteFilamentFromProject => ["The filament {} comes from the project and is not in the database: check its temperatures before printing", "El filamento {} viene del proyecto y no está en la base de datos: compruebe sus temperaturas antes de imprimir", "Das Filament {} stammt aus dem Projekt und steht nicht in der Datenbank: prüfen Sie vor dem Druck seine Temperaturen", "Le filament {} vient du projet et n'est pas dans la base de données : vérifiez ses températures avant d'imprimer", "Il filamento {} viene dal progetto e non è nella base di dati: controlli le sue temperature prima di stampare", "フィラメント {} はプロジェクト由来で、データベースにありません。印刷前に温度を確認してください", "耗材 {} 来自项目，数据库中没有：打印前请核对其温度", "O filamento {} vem do projeto e não está na base de dados: verifique as suas temperaturas antes de imprimir"],
+            Msg::SuiteFilamentKept => ["The project has its own profile of the filament {} that differs from the database: the one of the database is used", "El proyecto trae su propio perfil del filamento {}, distinto del de la base de datos: se usa el de la base de datos", "Das Projekt hat ein eigenes Profil des Filaments {}, das von der Datenbank abweicht: Es gilt das der Datenbank", "Le projet a son propre profil du filament {}, différent de la base de données : celui de la base est utilisé", "Il progetto ha un proprio profilo del filamento {} diverso dalla base di dati: si usa quello della base", "プロジェクトのフィラメント {} の設定はデータベースと異なります。データベースの方を使います", "项目中耗材 {} 的配置与数据库不同：使用数据库中的配置", "O projeto traz um perfil próprio do filamento {}, diferente da base de dados: usa-se o da base de dados"],
             Msg::SeqOrder => ["printing order, the lowest first: parts {}", "orden de impresión, de la más baja a la más alta: piezas {}", "Druckreihenfolge, die niedrigste zuerst: Teile {}", "ordre d'impression, de la plus basse à la plus haute : pièces {}", "ordine di stampa, dalla più bassa: pezzi {}", "印刷順（低いものから）：パーツ {}", "打印顺序（从低到高）：零件 {}", "ordem de impressão, da mais baixa para a mais alta: peças {}"],
             Msg::SeqClear => ["no collision between the parts, by shape (the moves between lines are not looked at)", "ninguna colisión entre las piezas, por forma (no se miran los desplazamientos entre líneas)", "keine Kollision zwischen den Teilen, nach Form (die Fahrten zwischen den Linien werden nicht geprüft)", "aucune collision entre les pièces, d'après leur forme (les déplacements entre les lignes ne sont pas examinés)", "nessuna collisione tra i pezzi, in base alla forma (gli spostamenti tra le linee non sono esaminati)", "形状によるパーツ間の衝突はありません（線と線の間の移動は調べていません）", "按形状判断，零件之间没有碰撞（线与线之间的移动未检查）", "nenhuma colisão entre as peças, pela forma (os movimentos entre linhas não são examinados)"],
             Msg::SeqHit => ["part {} would hit part {}: layer {}, nozzle at z {} mm, at ({}, {}) mm; the finished part reaches {} mm over {}", "la pieza {} chocaría con la pieza {}: capa {}, boquilla a z {} mm, en ({}, {}) mm; la pieza terminada llega a {} mm sobre {}", "Teil {} würde Teil {} treffen: Schicht {}, Düse bei z {} mm, an ({}, {}) mm; das fertige Teil reicht {} mm hoch über {}", "la pièce {} heurterait la pièce {} : couche {}, buse à z {} mm, en ({}, {}) mm ; la pièce terminée monte à {} mm au-dessus de {}", "il pezzo {} urterebbe il pezzo {}: strato {}, ugello a z {} mm, in ({}, {}) mm; il pezzo finito arriva a {} mm sopra {}", "パーツ {} がパーツ {} に衝突します：レイヤー {}、ノズル z {} mm、({}, {}) mm。完成済みのパーツは {} mm の高さで、当たる部分は {}", "零件 {} 会撞到零件 {}：第 {} 层，喷嘴 z {} mm，位于 ({}, {}) mm；已完成的零件高 {} mm，撞到 {}", "a peça {} chocaria com a peça {}: camada {}, bico a z {} mm, em ({}, {}) mm; a peça terminada chega a {} mm sobre {}"],
@@ -1367,7 +1376,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 350);
+        assert_eq!(Msg::ALL.len(), 353);
     }
 
     #[test]
@@ -1692,7 +1701,7 @@ mod tests {
 
     #[test]
     fn the_texts_of_the_live_device_and_of_the_check_of_the_order_have_their_places() {
-        let new = &Msg::ALL[337..343];
+        let new = &Msg::ALL[340..346];
         assert_eq!(new.len(), 6);
         for m in new {
             let en = m.tr(Lang::En);

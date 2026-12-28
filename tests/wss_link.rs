@@ -365,3 +365,26 @@ fn the_window_remembers_only_after_the_box_is_ticked_and_does_nothing_while_off(
     session.forget(&mut c, Lang::En);
     assert!(c.fingerprint.is_empty() && session.state.is_none());
 }
+
+#[test]
+fn the_window_follows_the_printer_until_it_closes_and_keeps_the_last_state() {
+    let server = start();
+    let c = settings(&server, &server.fingerprint);
+    let mut session = Session::new();
+    session.follow(&c.wss, Lang::En);
+    assert!(session.busy() && session.following());
+    settle(&mut session);
+    assert!(!session.following());
+    assert_eq!(session.state.as_ref().unwrap().state, JobState::Printing);
+    assert!(session
+        .note
+        .as_deref()
+        .unwrap()
+        .contains("closed the connection"));
+    // with the switch off nothing is opened
+    let mut off = c.wss.clone();
+    off.enabled = false;
+    session.follow(&off, Lang::En);
+    assert!(!session.following() && session.state.is_none());
+    assert_eq!(server.seen.lock().unwrap().upgrades, 1);
+}

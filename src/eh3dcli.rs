@@ -362,6 +362,8 @@ fn contents_of(args: &mut Vec<String>, limits: &Limits) -> Result<Contents, Stri
     let start = flag(args, "--start-gcode")?;
     let end = flag(args, "--end-gcode")?;
     let profile = flag(args, "--printer-file")?;
+    let own_filament = flag(args, "--filament-file")?;
+    let own_process = flag(args, "--process-file")?;
     let read =
         |file: &str, limit: u64| read_bounded(Path::new(file), limit).map_err(|e| e.to_string());
     let name_of =
@@ -423,6 +425,28 @@ fn contents_of(args: &mut Vec<String>, limits: &Limits) -> Result<Contents, Stri
             contents.printer.get_or_insert(id);
         }
         contents.printer_profile = Some(text);
+    }
+    // an empty file takes the profile out
+    let text_of = |file: &str| -> Result<String, String> {
+        String::from_utf8(read(file, eh3dfile::MAX_PROFILE_BYTES as u64)?)
+            .map_err(|_| format!("{file}: it is not text"))
+    };
+    if let Some(file) = &own_filament {
+        let text = text_of(file)?;
+        if !text.is_empty() {
+            let id = eh3dfile::filament_of(&text)
+                .map_err(|e| format!("{file}: {e}"))?
+                .id;
+            contents.filament.get_or_insert(id);
+        }
+        contents.filament_profile = Some(text);
+    }
+    if let Some(file) = &own_process {
+        let text = text_of(file)?;
+        if !text.is_empty() {
+            eh3dfile::check_process(&text).map_err(|e| format!("{file}: {e}"))?;
+        }
+        contents.process_profile = Some(text);
     }
     Ok(contents)
 }
@@ -568,6 +592,16 @@ fn job(mut args: Vec<String>, limits: &Limits) -> Result<Done, String> {
             if let Some(profile) = &opened.profile {
                 done.out
                     .push_str(&format!("printer profile {}\n", profile.id));
+            }
+            if let Some(profile) = &opened.filament_profile {
+                done.out
+                    .push_str(&format!("filament profile {}\n", profile.id));
+            }
+            if let Some(text) = &opened.process_profile_text {
+                done.out.push_str(&format!(
+                    "process profile {} line(s)\n",
+                    text.lines().count()
+                ));
             }
             if let Some(report) = &opened.report {
                 done.out.push_str(&format!(

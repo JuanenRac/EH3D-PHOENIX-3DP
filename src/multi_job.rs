@@ -34,6 +34,8 @@ pub struct MultiSpec {
     pub offsets: String,
     /// The tool the print starts with (0 unless the layers painted from the first are painted with another).
     pub first_tool: u8,
+    /// The paint file of the model (see [`parse_paint`]) for the window; empty when the changes are written by hand. The command line reads its own.
+    pub paint: String,
 }
 
 impl MultiSpec {
@@ -54,6 +56,7 @@ impl MultiSpec {
             self.settings_pairs.trim(),
             self.offsets.trim(),
             &self.first_tool.to_string(),
+            self.paint.trim(),
         ]
         .join("\u{1f}")
     }
@@ -350,6 +353,43 @@ fn settings_of(spec: &MultiSpec) -> Result<MultiConfig, String> {
     Ok(config)
 }
 
+/// The largest paint file that is read.
+pub const MAX_PAINT_BYTES: u64 = 8 << 20;
+
+/// What is asked for, with the changes of tool that the paint file of the model gives for this plan. The paint is of the triangles of one model, so it is refused when the
+/// count does not agree (a bed with several parts) and together with changes written by hand.
+pub fn painted(spec: &MultiSpec, plan: &Plan, mesh: &Mesh) -> Result<MultiSpec, String> {
+    let path = spec.paint.trim();
+    if path.is_empty() {
+        return Ok(spec.clone());
+    }
+    if !spec.changes.trim().is_empty() {
+        return Err(
+            "the paint file gives the changes of tool: leave the changes empty".to_string(),
+        );
+    }
+    let tools = spec
+        .tools
+        .split(',')
+        .filter(|w| !w.trim().is_empty())
+        .count();
+    let bytes = eh3d_project::appbranch::read_bounded(std::path::Path::new(path), MAX_PAINT_BYTES)
+        .map_err(|e| format!("{path}: {e}"))?;
+    let text = String::from_utf8(bytes).map_err(|_| format!("{path}: it is not text"))?;
+    let paint =
+        parse_paint(&text, mesh.triangles.len(), tools).map_err(|e| format!("{path}: {e}"))?;
+    let (first, changes) = paint_changes(plan, mesh, &paint)?;
+    Ok(MultiSpec {
+        first_tool: first,
+        changes: changes
+            .iter()
+            .map(|(l, t)| format!("{l}:{t}"))
+            .collect::<Vec<_>>()
+            .join(","),
+        ..spec.clone()
+    })
+}
+
 /// Puts the job in the plan. The plan is changed only when everything is allowed; the error says what is wrong. `offset_limit_mm` is the farthest a head may be from the first.
 pub fn apply_spec(
     plan: &mut Plan,
@@ -588,5 +628,31 @@ mod tests {
         let mut q = plan();
         s.first_tool = 5;
         assert!(apply_spec(&mut q, &s, &printer(), &catalog, 40.0).is_err());
+    }
+
+    #[test]
+    fn a_paint_file_gives_the_changes_of_tool_and_never_both() {
+        let mesh = cube(20.0);
+        let path = std::env::temp_dir().join(format!("p3dp_paint_{}.txt", std::process::id()));
+        std::fs::write(
+            &path,
+            format!("{}:1 # all of the cube\n", mesh.triangles.len()),
+        )
+        .unwrap();
+        let mut asked = spec();
+        asked.changes.clear();
+        asked.paint = path.display().to_string();
+        let done = painted(&asked, &plan(), &mesh).unwrap();
+        assert_eq!(done.first_tool, 1);
+        assert!(done.changes.is_empty(), "{}", done.changes);
+        assert_ne!(asked.key(), spec().key());
+        asked.changes = "10:1".to_string();
+        assert!(painted(&asked, &plan(), &mesh).is_err());
+        asked.changes.clear();
+        // the paint of another model
+        std::fs::write(&path, "5:1").unwrap();
+        assert!(painted(&asked, &plan(), &mesh).is_err());
+        std::fs::remove_file(&path).unwrap();
+        assert!(painted(&asked, &plan(), &mesh).is_err());
     }
 }

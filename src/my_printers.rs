@@ -6,6 +6,8 @@
 //! The person's own Moonraker, OctoPrint, PrusaLink and Duet printers, read by the program itself over the local network, with no server in between: their settings, their keys
 //! (the keychain of the system or a variable of the environment, never a file), the one view of all of them and the few orders that may be given.
 //!
+//! An `https://` address is spoken to only with `myprinters_tls = on` (off by default) and only to the certificate whose fingerprint is written for that printer.
+//!
 //! Everything that connects is off until `myprinters_network = on`. Every order is off until `myprinters_orders = on` and needs a confirmation of its own. No order sets a
 //! temperature, moves an axis or runs a line of G-code. Tried only against servers made for tests, never against a real printer.
 
@@ -19,13 +21,18 @@ use p3dp_core::{Secret, TempLimits};
 use p3dp_gcode::check_program;
 use p3dp_link::digest::DigestTransport;
 use p3dp_link::duet::DuetDriver;
+use p3dp_link::https::{https_authority_of, is_https, TlsTransport};
 use p3dp_link::moonraker::MoonrakerDriver;
 use p3dp_link::octoprint::OctoPrintDriver;
+use p3dp_link::pin::Fingerprint;
 use p3dp_link::prusalink::PrusaLinkDriver;
 use p3dp_link::tcp::authority_of;
 use p3dp_link::{
-    Command, Family, JobState, LinkError, PrinterDriver, PrinterState, TcpLimits, TcpTransport,
+    Command, Family, HttpTransport, JobState, LinkError, PrinterDriver, PrinterState, TcpLimits,
+    TcpTransport,
 };
+use p3dp_tls::RustlsConnector;
+use std::time::Duration;
 
 /// The prefix of the keys of these settings.
 pub const KEY_PREFIX: &str = "myprinter";
@@ -52,6 +59,8 @@ pub struct Entry {
     pub auth: String,
     /// The printer of the catalog it is: its limits are the ones a file is checked against. Needed to send files.
     pub profile: String,
+    /// The SHA-256 of the certificate of an `https://` address (the program writes nothing here; the person does).
+    pub fingerprint: String,
 }
 
 /// The settings of the list.
@@ -61,6 +70,8 @@ pub struct MyPrinters {
     pub network: bool,
     /// `myprinters_orders`: whether an order may be given.
     pub orders: bool,
+    /// `myprinters_tls`: whether an `https://` address may be connected to. Off by default.
+    pub tls: bool,
     pub list: Vec<Entry>,
 }
 
@@ -85,6 +96,7 @@ impl MyPrinters {
         match key {
             "myprinters_network" => self.network = on_off(key, value)?,
             "myprinters_orders" => self.orders = on_off(key, value)?,
+            "myprinters_tls" => self.tls = on_off(key, value)?,
             _ => {
                 let Some((number, field)) = key
                     .strip_prefix("myprinter_")
@@ -99,7 +111,16 @@ impl MyPrinters {
                     .ok_or_else(|| {
                         format!("{key}: the printers are numbered 1 to {MAX_PRINTERS}")
                     })?;
-                if !["name", "family", "address", "user", "auth", "profile"].contains(&field) {
+                const FIELDS: [&str; 7] = [
+                    "name",
+                    "family",
+                    "address",
+                    "user",
+                    "auth",
+                    "profile",
+                    "fingerprint",
+                ];
+                if !FIELDS.contains(&field) {
                     return Ok(false);
                 }
                 let value = value.trim();
@@ -112,7 +133,10 @@ impl MyPrinters {
                     }
                     // an address with a user or a password in it is refused, so none can be written here
                     "address" => {
-                        authority_of(value).map_err(|e| format!("{key}: {e}"))?;
+                        authority(value).map_err(|e| format!("{key}: {e}"))?;
+                    }
+                    "fingerprint" if !value.is_empty() => {
+                        Fingerprint::parse(value).map_err(|e| format!("{key}: {e}"))?;
                     }
                     "auth" if !["digest", "key"].contains(&value) => {
                         return Err(format!("{key}: digest or key"));
@@ -140,6 +164,7 @@ impl MyPrinters {
                     "address" => &mut e.address,
                     "user" => &mut e.user,
                     "auth" => &mut e.auth,
+                    "fingerprint" => &mut e.fingerprint,
                     _ => &mut e.profile,
                 };
                 *slot = value.to_string();
@@ -175,14 +200,51 @@ impl Entry {
         self.family().is_some() && !self.address.is_empty()
     }
 
-    /// Where its key is kept: tied to the family and the address, so that a changed address is not handed the key of another machine.
+    /// Whether the address is an `https://` one.
+    pub fn https(&self) -> bool {
+        is_https(&self.address)
+    }
+
+    /// What keeps an `https://` address from being connected to: the switch, or a certificate that was never confirmed. Nothing for a plain address.
+    pub fn blocked(&self, tls: bool) -> Option<W> {
+        if !self.https() {
+            None
+        } else if !tls {
+            Some(W::TlsOff)
+        } else if Fingerprint::parse(&self.fingerprint).is_err() {
+            Some(W::NoPin)
+        } else {
+            None
+        }
+    }
+
+    /// Where its key is kept: tied to the family and the address, so that a changed address is not handed the key of another machine. A key kept for an `https://` address is
+    /// not handed to the plain one of the same machine.
     fn account(&self) -> Option<String> {
-        let authority = authority_of(&self.address).ok()?;
+        let authority = authority(&self.address).ok()?;
+        let kind = if self.https() { "tls_" } else { "" };
         Some(format!(
-            "printer_key_{}_{}",
+            "printer_key_{kind}{}_{}",
             self.family()?.name(),
             authority.to_ascii_lowercase()
         ))
+    }
+}
+
+/// The `host:port` of an address of either kind.
+fn authority(address: &str) -> Result<String, LinkError> {
+    if is_https(address) {
+        https_authority_of(address)
+    } else {
+        authority_of(address)
+    }
+}
+
+/// The connector that opens the TLS of an `https://` address, with the time of a connection of the list.
+pub fn connector() -> RustlsConnector {
+    RustlsConnector {
+        connect_timeout: Duration::from_millis(link_limits().connect_timeout_ms),
+        ..RustlsConnector::default()
     }
 }
 
@@ -271,16 +333,36 @@ const NO_HEAT: TempLimits = TempLimits {
     chamber_c: None,
 };
 
-/// The driver of a printer of the list, over TCP. Nothing is connected until it is asked something.
+/// The driver of a printer of the list, over TCP or, for an `https://` address with `tls` on, over TLS to its pinned certificate. Nothing is connected until it is asked
+/// something.
 pub fn open(
     entry: &Entry,
+    key: Secret,
+    limits: TempLimits,
+    tls: bool,
+) -> Result<Box<dyn PrinterDriver>, LinkError> {
+    if let Some(why) = entry.blocked(tls) {
+        return Err(LinkError::Invalid(why.tr(Lang::En).to_string()));
+    }
+    if entry.https() {
+        let pinned = Fingerprint::parse(&entry.fingerprint)?;
+        let transport = TlsTransport::new(&entry.address, pinned, link_limits(), connector())?;
+        driver_over(entry, transport, key, limits)
+    } else {
+        let transport = TcpTransport::new(&entry.address, link_limits())?;
+        driver_over(entry, transport, key, limits)
+    }
+}
+
+fn driver_over<T: HttpTransport + 'static>(
+    entry: &Entry,
+    tcp: T,
     key: Secret,
     limits: TempLimits,
 ) -> Result<Box<dyn PrinterDriver>, LinkError> {
     let family = entry
         .family()
         .ok_or_else(|| LinkError::Invalid("the printer has no family".to_string()))?;
-    let tcp = TcpTransport::new(&entry.address, link_limits())?;
     Ok(match family {
         Family::Moonraker => Box::new(MoonrakerDriver::new(tcp, key, limits, false)),
         Family::OctoPrint => Box::new(OctoPrintDriver::new(tcp, key, limits, false)),
@@ -316,13 +398,16 @@ pub struct Reading {
     pub n: u8,
     pub label: String,
     pub family: String,
-    /// `None`: the printer is not complete in the settings file.
+    /// `None`: the printer was not asked (see `blocked`, else it is not complete in the settings file).
     pub outcome: Option<Result<PrinterState, LinkError>>,
+    /// Why an `https://` printer was not asked.
+    pub blocked: Option<W>,
 }
 
-fn read_one(entry: &Entry, key: Secret) -> Reading {
-    let outcome = entry.complete().then(|| {
-        let mut driver = open(entry, key, NO_HEAT)?;
+fn read_one(entry: &Entry, key: Secret, tls: bool) -> Reading {
+    let blocked = entry.blocked(tls).filter(|_| entry.complete());
+    let outcome = (entry.complete() && blocked.is_none()).then(|| {
+        let mut driver = open(entry, key, NO_HEAT, tls)?;
         let state = driver.status();
         driver.close();
         state
@@ -332,6 +417,7 @@ fn read_one(entry: &Entry, key: Secret) -> Reading {
         label: entry.label(),
         family: entry.family.clone(),
         outcome,
+        blocked,
     }
 }
 
@@ -344,7 +430,7 @@ pub fn read_all(mine: &MyPrinters, keys: &Keys) -> Vec<Reading> {
     std::thread::scope(|scope| {
         let handles: Vec<_> = jobs
             .iter()
-            .map(|(e, k)| scope.spawn(move || read_one(e, k.clone())))
+            .map(|(e, k)| scope.spawn(move || read_one(e, k.clone(), mine.tls)))
             .collect();
         handles.into_iter().filter_map(|h| h.join().ok()).collect()
     })
@@ -359,7 +445,7 @@ pub fn rows(readings: &[Reading], lang: Lang) -> Vec<FleetRow> {
                 None => (
                     FleetStatus::Offline,
                     None,
-                    Some(W::Incomplete.tr(lang).to_string()),
+                    Some(r.blocked.unwrap_or(W::Incomplete).tr(lang).to_string()),
                 ),
                 Some(Err(e)) => (FleetStatus::Attention, None, Some(e.to_string())),
                 Some(Ok(s)) => {
@@ -469,6 +555,9 @@ pub fn give(
     if !entry.complete() {
         return word(W::Incomplete);
     }
+    if let Some(why) = entry.blocked(mine.tls) {
+        return word(why);
+    }
     if !confirmed {
         return word(W::Confirm);
     }
@@ -491,7 +580,7 @@ pub fn give(
         NO_HEAT
     };
     let told = |e: LinkError| e.to_string();
-    let mut driver = open(entry, keys.of(entry), limits).map_err(told)?;
+    let mut driver = open(entry, keys.of(entry), limits, mine.tls).map_err(told)?;
     // an emergency stop does not wait for a question to be answered
     let result = if *order == Order::Stop {
         driver.command(&Command::EmergencyStop).map_err(told)

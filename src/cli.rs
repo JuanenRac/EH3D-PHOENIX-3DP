@@ -113,13 +113,13 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
   phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
   phoenix-3dp my-printers list|status --config FILE [--lang CODE]
-  phoenix-3dp my-printers set-key|forget-key PRINTER --config FILE [--lang CODE]
+  phoenix-3dp my-printers set-key|forget-key|fingerprint PRINTER --config FILE [--lang CODE]
   phoenix-3dp my-printers pause|resume|cancel|stop PRINTER --config FILE [--yes]
   phoenix-3dp my-printers start PRINTER FILE --config FILE [--yes]
   phoenix-3dp my-printers upload PRINTER FILE.gcode [--start] --config FILE [--yes]
   phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddlp|FILE.ctb [--thumbnail FILE] [--extract-gcode FILE] [--paint FILE [--plate N]] [--force] [--bottom-layers N] [--lift MM] [--light-power MW]
   phoenix-3dp project list FILE.eh3d [--json]
-  phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--name NAME] [--id ID]
+  phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--filament-file PROFILE] [--process-file SETTINGS] [--name NAME] [--id ID]
   phoenix-3dp project layers FILE.eh3d [--layer N] [--printer ID]
   phoenix-3dp project import FILE.eh3d MODEL|FILE.gcode [--printer ID] [--name NAME] [--id ID]
   phoenix-3dp project open FILE.eh3d [--into DIR] [--printer ID] | take FILE.eh3d BRANCH NAME [--printer ID] | extract FILE.eh3d BRANCH DIR
@@ -138,7 +138,7 @@ The models are STL, OBJ and 3MF; OUT is chosen by its extension (.stl, .obj, .3m
 `machines` and `machine` show the catalog of printers of the suite: what each maker publishes, with its pages, the filaments and processes to start from and, with --process,
 a settings file for `slice`. `import` brings the settings of a 3MF project or of a JSON or INI profile of yours, tells every key it applied, did not apply, did not use
 or did not read, and with --out writes the applied ones as a settings file. Nothing is sent to a printer.
-`project layers` lists the layers of the G-code of a project. A printer profile kept in a project (--printer-file) can only lower the limits and the volume of the same
+`project layers` lists the layers of the G-code of a project. A filament profile (--filament-file) and a process profile (--process-file) of yours are kept in the project; a filament the database does not have is added to the window when the project is opened and never replaces one of the database. A printer profile kept in a project (--printer-file) can only lower the limits and the volume of the same
 printer, never raise them. The G-code of a project and of `check-profile --gcode` is checked for temperatures, for speeds past the top speed the maker states, for moves past the build volume and for commands that act on
 the machine itself.
 `project list`, `save`, `import`, `open`, `take` and `extract` work on a project of the suite (.eh3d), one file with a branch for each program, of which this program writes the
@@ -150,7 +150,7 @@ branch 3dp only; their exit code is 1 when there is something to read and 2 when
 level of a first layer, the acceleration or the speed of the part fan), for the dialect, the temperature limits and the volume of the printer; without --out it only lists the steps. The figures it starts from are the `calibration_*` keys of the settings file, careful ones for a 0.4 mm nozzle and PLA; a step past a limit of the printer is refused, never cut down, and nothing has been printed on a real printer. It also says what to look at in the piece; --pick STEP, with the same
 --start, --end and --steps as the piece that was printed, gives the setting of the step you chose, and --save writes it into a settings file for `slice`, keeping its other lines.
 `link-state` reads a printer in memory with the driver of Moonraker, OctoPrint, PrusaLink or Duet, by asking and, with --live, pushed over the WebSocket of Moonraker or the SockJS socket of OctoPrint; `server-events` follows the stream of events of the
-`my-printers` reads your own Moonraker, OctoPrint, PrusaLink and Duet printers over the local network and shows them in one list; the settings file names each one (`myprinter_1_name`, `myprinter_1_family`, `myprinter_1_address`, and `myprinter_1_profile` to send orders). It is off until `myprinters_network = on`. Orders (pause, resume, cancel, stop, start, upload) are off until `myprinters_orders = on` and each one needs `--yes`. A key or a password is never written in a file: `set-key` keeps it in the keychain of the system, or `EH3D_PRINTER_KEY_1` gives it. Plain HTTP only. Tried only against servers made for tests, never against a real printer.
+`my-printers` reads your own Moonraker, OctoPrint, PrusaLink and Duet printers over the local network and shows them in one list; the settings file names each one (`myprinter_1_name`, `myprinter_1_family`, `myprinter_1_address`, and `myprinter_1_profile` to send orders). It is off until `myprinters_network = on`. Orders (pause, resume, cancel, stop, start, upload) are off until `myprinters_orders = on` and each one needs `--yes`. A key or a password is never written in a file: `set-key` keeps it in the keychain of the system, or `EH3D_PRINTER_KEY_1` gives it. An `https://` address needs `myprinters_tls = on` (off by default) and `myprinter_1_fingerprint`, which `fingerprint` shows for you to compare. Tried only against servers made for tests, never against a real printer.
 EH3D server over a WebSocket and keeps the queue of the Device tab from it; both read only what is in memory, nothing is asked of a network or a printer.
 `export-project` writes a model with the settings of its job (printer, filament, process) as a 3MF project of another slicer, the settings in the file that program keeps them in; it has not been opened there.
 `export-profile` writes a printer of the catalog as the settings file of another slicer (the shape and the height of the bed, the nozzle and the flavour of the G-code); --kind filament writes a filament of the catalog and --kind process the slicing settings of a file over the defaults. None has been opened in that program.
@@ -2924,6 +2924,7 @@ fn multi_spec(p: &Parsed) -> Result<multi_job::MultiSpec, Outcome> {
         },
         settings_pairs: flag("multi-set"),
         offsets: flag("head-offsets"),
+        paint: String::new(),
         first_tool: 0,
     };
     if !spec.is_on() {

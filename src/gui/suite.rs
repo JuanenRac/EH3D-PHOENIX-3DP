@@ -317,6 +317,8 @@ impl App {
             printer_profile: (self.state.limits_are_mine() && self.suite.untightened.is_none())
                 .then(|| self.state.printer().map(PrinterProfile::to_text))
                 .flatten(),
+            // the profiles of filament and process of the project stay as they are
+            ..Contents::default()
         }
     }
 
@@ -441,6 +443,20 @@ impl App {
         }
         if let Some(profile) = &held.profile {
             self.suite_tighten(profile);
+        }
+        // a filament profile of the project is added to the list only when the database does not have it: the database is never replaced by a project
+        if let Some(own) = &held.filament_profile {
+            let note = match self.filaments.find(&own.id) {
+                None => {
+                    self.filaments.profiles.push(own.clone());
+                    Some(Msg::SuiteFilamentFromProject)
+                }
+                Some(known) if known != own => Some(Msg::SuiteFilamentKept),
+                Some(_) => None,
+            };
+            if let Some(note) = note {
+                self.suite.own_notes.push(fill(note.tr(lang), &[&own.id]));
+            }
         }
         if let Some(id) = &held.filament {
             self.filament_id = self.filaments.find(id).map(|f| f.id.clone());

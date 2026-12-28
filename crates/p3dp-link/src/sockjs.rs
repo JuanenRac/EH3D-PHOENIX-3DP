@@ -178,13 +178,29 @@ pub fn follow<W: TextSocket + ?Sized>(
     max_updates: usize,
 ) -> Result<Vec<PrinterState>, LinkError> {
     let mut states: Vec<PrinterState> = Vec::new();
+    if max_updates == 0 {
+        return Ok(states);
+    }
+    follow_while(ws, login, &mut |state| {
+        states.extend(state.cloned());
+        states.len() < max_updates
+    })?;
+    Ok(states)
+}
+
+/// Like [`follow`], while `go` says so: it is asked after every state and after every frame that holds none (with `None`).
+pub fn follow_while<W: TextSocket + ?Sized>(
+    ws: &mut W,
+    login: Option<(&str, &str)>,
+    go: &mut dyn FnMut(Option<&PrinterState>) -> bool,
+) -> Result<(), LinkError> {
+    let mut last: Option<PrinterState> = None;
     let mut opened = false;
-    let mut server_done = false;
-    while states.len() < max_updates {
+    loop {
         let Some(text) = ws.read_text()? else {
-            server_done = true;
-            break;
+            return Ok(());
         };
+        let mut told = false;
         match decode(&text)? {
             Frame::Open => {
                 opened = true;
@@ -193,28 +209,29 @@ pub fn follow<W: TextSocket + ?Sized>(
                 }
             }
             Frame::Heartbeat => {}
-            Frame::Close { .. } => {
-                server_done = true;
-                break;
-            }
+            Frame::Close { .. } => return Ok(()),
             Frame::Messages(list) => {
                 if !opened {
                     return Err(bad("a message before the session was opened"));
                 }
                 for m in list {
                     if let Some(s) =
-                        current_of(&m).and_then(|c| state_from_current(&c, states.last()))
+                        current_of(&m).and_then(|c| state_from_current(&c, last.as_ref()))
                     {
-                        states.push(s);
+                        told = true;
+                        let more = go(Some(&s));
+                        last = Some(s);
+                        if !more {
+                            return ws.close();
+                        }
                     }
                 }
             }
         }
+        if !told && !go(None) {
+            return ws.close();
+        }
     }
-    if !server_done {
-        ws.close()?;
-    }
-    Ok(states)
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use eh3d_project::{BranchUpdate, NewProject, OpenOptions, Project, SaveOptions, 
 use p3dp_core::mesh::cube;
 use p3dp_core::{Limits, Mesh};
 use p3dp_formats::{read_mesh, write_mesh, Format};
+use p3dp_profiles::FilamentCatalog;
 use p3dp_slicer::SliceConfig;
 
 /// A folder of its own for one test.
@@ -985,4 +986,50 @@ fn check_profile_tells_the_filament_and_the_pauses_of_a_program() {
         .err
         .contains("1 line(s) push or pull an absurd length of filament"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn own_profiles_of_filament_and_process_come_back_and_a_bad_one_writes_nothing() {
+    let dir = folder("own_profiles");
+    let path = dir.join("p.eh3d");
+    let limits = Limits::default();
+    let mut own = FilamentCatalog::builtin()
+        .unwrap()
+        .find("generic-pla")
+        .unwrap()
+        .clone();
+    own.id = "mine/my-pla".to_string();
+    let contents = Contents {
+        filament: Some(own.id.clone()),
+        filament_profile: Some(own.to_text()),
+        process_profile: Some(SliceConfig::default().to_text()),
+        ..Contents::default()
+    };
+    let bad = Contents {
+        process_profile: Some("layer_height_mm = nonsense".to_string()),
+        ..contents.clone()
+    };
+    assert!(eh3dfile::save_contents(&path, &bad, &Identity::default(), &limits).is_err());
+    assert!(!path.exists());
+    eh3dfile::save_contents(&path, &contents, &Identity::default(), &limits)
+        .unwrap()
+        .unwrap();
+    let held = eh3dfile::held(&path, &limits).unwrap();
+    assert!(held.warnings.is_empty(), "{:?}", held.warnings);
+    assert_eq!(held.filament_profile.as_ref().unwrap().id, "mine/my-pla");
+    assert_eq!(held.process_profile_text, contents.process_profile);
+    // the same again writes nothing
+    let again = eh3dfile::save_contents(&path, &contents, &Identity::default(), &limits).unwrap();
+    assert!(again.is_none());
+    // an empty text takes a profile out
+    let out = Contents {
+        filament_profile: Some(String::new()),
+        process_profile: Some(String::new()),
+        ..Contents::default()
+    };
+    eh3dfile::save_contents(&path, &out, &Identity::default(), &limits)
+        .unwrap()
+        .unwrap();
+    let held = eh3dfile::held(&path, &limits).unwrap();
+    assert!(held.filament_profile.is_none() && held.process_profile_text.is_none());
 }
