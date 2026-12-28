@@ -1722,7 +1722,7 @@ mod tests {
 
     #[test]
     fn the_texts_of_the_live_device_and_of_the_check_of_the_order_have_their_places() {
-        let new = &Msg::ALL[340..346];
+        let new = &Msg::ALL[347..353];
         assert_eq!(new.len(), 6);
         for m in new {
             let en = m.tr(Lang::En);
