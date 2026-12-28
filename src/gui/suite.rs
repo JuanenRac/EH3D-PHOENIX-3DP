@@ -13,8 +13,8 @@
 
 use super::*;
 use crate::eh3dfile::{
-    self, Accels, Contents, FilamentClash, Heat, Held, Identity, Opened, Part, Review, Speeds,
-    BRANCH,
+    self, Accels, Contents, FilamentClash, FilamentSide, Heat, Held, Identity, Kept, Opened, Part,
+    Review, Speeds, BRANCH,
 };
 use crate::suitecore::{self, name_of, ProjectView};
 use crate::suitetext::{Said, S};
@@ -104,6 +104,8 @@ pub(super) struct SuiteState {
     untightened: Option<PrinterProfile>,
     /// A filament of the project that differs from the one of the database, until the person chooses.
     pub clash: Option<FilamentClash>,
+    /// A choice of the person that the project does not hold yet, to be written by the next save.
+    unkept: Option<(FilamentClash, FilamentSide)>,
     /// What the project changed in the list of filaments of the window, to be put back: an identifier and what it was (nothing when the project added it).
     filament_undo: Vec<(String, Option<FilamentProfile>)>,
 }
@@ -284,14 +286,56 @@ impl App {
         }
     }
 
-    /// The person chose between the two filaments of the same name. The one of the project takes the place of the other in this window only; the database is not changed.
+    /// The person chose between the two filaments of the same name: the choice is taken and kept in the project.
     pub(super) fn suite_choose_filament(&mut self, project: bool) {
         let Some(clash) = self.suite.clash.take() else {
             return;
         };
-        if !project {
+        let side = if project {
+            self.suite_use_project_filament(&clash);
+            FilamentSide::Project
+        } else {
+            FilamentSide::Database
+        };
+        self.suite_keep_choice(clash, side);
+    }
+
+    /// Writes a choice into the project. A project that a write would unsign, or that another program saved, is not written now: the next save does it, after asking.
+    fn suite_keep_choice(&mut self, clash: FilamentClash, side: FilamentSide) {
+        let Some(file) = self.suite.file.clone() else {
             return;
+        };
+        let lang = self.lang();
+        let unchanged = self
+            .suite
+            .seen
+            .as_deref()
+            .is_some_and(|seen| suitecore::check_unchanged(&file, seen).is_ok());
+        let limits = self.state.config.limits.clone();
+        let done = unchanged.then(|| eh3dfile::keep_choice(&file, &clash, side, false, &limits));
+        match done {
+            None | Some(Ok(Kept::Signed)) => {
+                self.suite.unkept = Some((clash, side));
+                self.suite
+                    .own_notes
+                    .push(Msg::SuiteFilamentChoiceLater.tr(lang).to_string());
+            }
+            Some(Ok(Kept::Written(_))) => {
+                self.suite.view = suitecore::view(&file, BRANCH).ok();
+                self.suite.seen = self.suite.view.as_ref().and_then(|v| v.own_hash.clone());
+                self.suite
+                    .own_notes
+                    .push(Msg::SuiteFilamentChoiceKept.tr(lang).to_string());
+            }
+            Some(Ok(Kept::NotHere)) => {}
+            Some(Err(e)) => {
+                self.suite_fail(e);
+            }
         }
+    }
+
+    /// The filament of the project takes the place of the one of the database in this window only; the database is not changed.
+    fn suite_use_project_filament(&mut self, clash: &FilamentClash) {
         let lang = self.lang();
         let id = clash.known.id.clone();
         let Some(slot) = self.filaments.profiles.iter_mut().find(|p| p.id == id) else {
@@ -300,10 +344,7 @@ impl App {
         self.suite
             .filament_undo
             .push((id.clone(), Some(slot.clone())));
-        *slot = FilamentProfile {
-            id,
-            ..clash.own.clone()
-        };
+        *slot = eh3dfile::filament_in_place(clash);
         let kept = fill(Msg::SuiteFilamentKept.tr(lang), &[&clash.own.id]);
         self.suite.own_notes.retain(|n| *n != kept);
         self.suite.own_notes.push(fill(
@@ -315,7 +356,7 @@ impl App {
         self.sliced_with = None;
     }
 
-    /// The differences between the two filaments and the two answers; closing it with Escape keeps the one of the database.
+    /// The differences between the two filaments and the two answers; closing it with Escape uses the one of the database and keeps nothing, so it is asked again.
     fn suite_filament_window(&mut self, ctx: &egui::Context) {
         let Some(clash) = &self.suite.clash else {
             return;
@@ -358,7 +399,8 @@ impl App {
                 });
             });
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            answer = Some(false);
+            self.suite.clash = None;
+            return;
         }
         if let Some(project) = answer {
             self.suite_choose_filament(project);
@@ -549,8 +591,10 @@ impl App {
         if let Some(profile) = &held.profile {
             self.suite_tighten(profile);
         }
-        // a filament profile of the project is added to the list when the database does not have it; one that the database has with other values is chosen by the person, and until then the database is used
+        // a filament profile of the project is added to the list when the database does not have it; one that the database has with other values is chosen by the person (once: the project keeps
+        // the choice while the values are the same), and until then the database is used
         self.suite_restore_filaments();
+        self.suite.unkept = None;
         let mut stands_for = None;
         if let Some(own) = &held.filament_profile {
             match eh3dfile::filament_twin(&self.filaments, own).map(|f| f.id.clone()) {
@@ -563,11 +607,15 @@ impl App {
                 }
                 Some(known) => {
                     stands_for = Some((own.id.clone(), known));
-                    self.suite.clash = eh3dfile::filament_clash(&self.filaments, own);
-                    if self.suite.clash.is_some() {
+                    if let Some(clash) = eh3dfile::filament_clash(&self.filaments, own) {
                         self.suite
                             .own_notes
                             .push(fill(Msg::SuiteFilamentKept.tr(lang), &[&own.id]));
+                        match eh3dfile::kept_choice(held.filament_choice.as_deref(), &clash) {
+                            Some(FilamentSide::Project) => self.suite_use_project_filament(&clash),
+                            Some(FilamentSide::Database) => {}
+                            None => self.suite.clash = Some(clash),
+                        }
                     }
                 }
             }
@@ -1176,7 +1224,10 @@ impl App {
                 }
             }
         }
-        if contents.is_empty() && copy_from.is_none() {
+        // a choice of filament that the project does not hold yet is written with this save
+        let keep = self.suite.unkept.clone();
+        let writes = !contents.is_empty() || keep.is_some();
+        if !writes && copy_from.is_none() {
             if !same {
                 return self.suite_refuse(S::NothingToSave);
             }
@@ -1184,12 +1235,12 @@ impl App {
             self.suite_tell(&Said::plain(S::NothingNew));
             return Step::Done;
         }
-        if !contents.is_empty() && !agreed {
+        if writes && !agreed {
             if let Some(step) = self.suite_ask(target, action) {
                 return step;
             }
         }
-        if !contents.is_empty() {
+        if writes {
             if let Err(step) = self.suite_unchanged(target) {
                 return step;
             }
@@ -1199,7 +1250,7 @@ impl App {
                 return self.suite_fail(e);
             }
         }
-        let said = if contents.is_empty() {
+        let mut said = if contents.is_empty() {
             Vec::new()
         } else {
             let limits = self.state.config.limits.clone();
@@ -1214,6 +1265,16 @@ impl App {
                 }
             }
         };
+        if let Some((clash, side)) = keep {
+            let limits = self.state.config.limits.clone();
+            // the person has agreed to what there was to agree to
+            match eh3dfile::keep_choice(target, &clash, side, true, &limits) {
+                Ok(Kept::Written(more)) => said.extend(more),
+                Ok(Kept::Signed | Kept::NotHere) => {}
+                Err(e) => return self.suite_fail(e),
+            }
+            self.suite.unkept = None;
+        }
         let (words, other) = suitecore::notices(&said);
         self.suite.file = Some(target.to_path_buf());
         self.suite.view = suitecore::view(target, BRANCH).ok();
@@ -2050,6 +2111,94 @@ mod tests {
         assert_eq!(a.suite_save(), Step::Asked);
         assert_eq!(a.suite_confirm(), Step::Done);
         assert_ne!(fs::read(&project).unwrap(), bytes);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A project with a part and its own profile of a filament of the database, two degrees apart from it.
+    fn with_own_filament(dir: &Path) -> (PathBuf, FilamentProfile) {
+        let project = dir.join("job.eh3d");
+        let mut a = with_part(dir, "part.stl");
+        assert_eq!(a.suite_save_as(&project), Step::Done);
+        let mut own = a.filaments.find("generic-pla").unwrap().clone();
+        own.id = "mine/pla".into();
+        own.nozzle_c.highest += 2.0;
+        own.nozzle_c.best += 2.0;
+        let contents = Contents {
+            filament: Some(own.id.clone()),
+            filament_profile: Some(own.to_text()),
+            ..Contents::default()
+        };
+        let limits = a.state.config.limits.clone();
+        eh3dfile::save_contents(&project, &contents, &Identity::default(), &limits)
+            .unwrap()
+            .unwrap();
+        (project, own)
+    }
+
+    fn nozzle_in_window(a: &App) -> f64 {
+        a.filaments.find("generic-pla").unwrap().nozzle_c.best
+    }
+
+    #[test]
+    fn the_choice_of_filament_is_kept_in_the_project_and_not_asked_again() {
+        let d = folder("choice");
+        let (project, own) = with_own_filament(&d);
+        let ctx = egui::Context::default();
+        let mut a = window();
+        assert!(a.suite_open(&project));
+        assert!(a.suite.clash.is_some());
+        // closing the question keeps nothing
+        let before = fs::read(&project).unwrap();
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..egui::RawInput::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| a.suite_windows(ui.ctx()));
+        out.textures_delta.clear();
+        assert!(a.suite.clash.is_none());
+        assert_eq!(fs::read(&project).unwrap(), before);
+
+        assert!(a.suite_open(&project));
+        a.suite_choose_filament(true);
+        assert_eq!(nozzle_in_window(&a), own.nozzle_c.best);
+        assert_ne!(fs::read(&project).unwrap(), before);
+        // writing the choice is a write of this program: the next save is not refused
+        assert_eq!(a.suite_save(), Step::Done, "{:?}", a.state.status);
+
+        let mut b = window();
+        assert!(b.suite_open(&project));
+        assert!(b.suite.clash.is_none());
+        assert_eq!(nozzle_in_window(&b), own.nozzle_c.best);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_choice_that_would_unsign_the_project_waits_for_the_save_that_is_agreed_to() {
+        let d = folder("choice_signed");
+        let (project, _) = with_own_filament(&d);
+        let key = Ed25519Signer::from_seed(&[5; 32]);
+        Project::open(&project, &OpenOptions::default())
+            .unwrap()
+            .sign_branch(BRANCH, &key, &SaveOptions::default())
+            .unwrap();
+        let mut a = window();
+        assert!(a.suite_open(&project));
+        let before = fs::read(&project).unwrap();
+        a.suite_choose_filament(false);
+        assert_eq!(fs::read(&project).unwrap(), before);
+        assert_eq!(a.suite_save(), Step::Asked);
+        assert_eq!(a.suite_confirm(), Step::Done, "{:?}", a.state.status);
+        let held = eh3dfile::held(&project, &a.state.config.limits).unwrap();
+        assert!(held.filament_choice.unwrap().starts_with("database\n"));
+        let mut b = window();
+        assert!(b.suite_open(&project));
+        assert!(b.suite.clash.is_none());
         let _ = fs::remove_dir_all(&d);
     }
 

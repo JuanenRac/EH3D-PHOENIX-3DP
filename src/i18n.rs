@@ -439,10 +439,12 @@ pub enum Msg {
     FleetOffline,
     FleetLatched,
     FleetPrinting,
+    SuiteFilamentChoiceKept,
+    SuiteFilamentChoiceLater,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 360] = [
+    pub const ALL: [Msg; 362] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -803,6 +805,8 @@ impl Msg {
         Msg::FleetOffline,
         Msg::FleetLatched,
         Msg::FleetPrinting,
+        Msg::SuiteFilamentChoiceKept,
+        Msg::SuiteFilamentChoiceLater,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1082,6 +1086,8 @@ impl Msg {
             Msg::SuiteFilamentFromProject => ["The filament {} comes from the project and is not in the database: check its temperatures before printing", "El filamento {} viene del proyecto y no está en la base de datos: compruebe sus temperaturas antes de imprimir", "Das Filament {} stammt aus dem Projekt und steht nicht in der Datenbank: prüfen Sie vor dem Druck seine Temperaturen", "Le filament {} vient du projet et n'est pas dans la base de données : vérifiez ses températures avant d'imprimer", "Il filamento {} viene dal progetto e non è nella base di dati: controlli le sue temperature prima di stampare", "フィラメント {} はプロジェクト由来で、データベースにありません。印刷前に温度を確認してください", "耗材 {} 来自项目，数据库中没有：打印前请核对其温度", "O filamento {} vem do projeto e não está na base de dados: verifique as suas temperaturas antes de imprimir"],
             Msg::SuiteFilamentKept => ["The project has its own profile of the filament {} that differs from the database: the one of the database is used", "El proyecto trae su propio perfil del filamento {}, distinto del de la base de datos: se usa el de la base de datos", "Das Projekt hat ein eigenes Profil des Filaments {}, das von der Datenbank abweicht: Es gilt das der Datenbank", "Le projet a son propre profil du filament {}, différent de la base de données : celui de la base est utilisé", "Il progetto ha un proprio profilo del filamento {} diverso dalla base di dati: si usa quello della base", "プロジェクトのフィラメント {} の設定はデータベースと異なります。データベースの方を使います", "项目中耗材 {} 的配置与数据库不同：使用数据库中的配置", "O projeto traz um perfil próprio do filamento {}, diferente da base de dados: usa-se o da base de dados"],
             Msg::SuiteFilamentProjectUsed => ["The profile of the project of the filament {} is used in this window: the database is not changed", "En esta ventana se usa el perfil del proyecto del filamento {}: la base de datos no cambia", "In diesem Fenster gilt das Profil des Projekts für das Filament {}: Die Datenbank bleibt unverändert", "Cette fenêtre utilise le profil du projet pour le filament {} : la base de données ne change pas", "In questa finestra si usa il profilo del progetto per il filamento {}: la base di dati non cambia", "このウィンドウではフィラメント {} にプロジェクトの設定を使います。データベースは変わりません", "此窗口中耗材 {} 使用项目的配置：数据库不会改变", "Nesta janela usa-se o perfil do projeto para o filamento {}: a base de dados não muda"],
+            Msg::SuiteFilamentChoiceKept => ["Your choice of filament is kept in the project: you are asked again only if the values change", "Su elección de filamento queda guardada en el proyecto: solo se le vuelve a preguntar si los valores cambian", "Ihre Filamentwahl ist im Projekt gespeichert: Gefragt wird nur wieder, wenn sich die Werte ändern", "Votre choix de filament est enregistré dans le projet : la question ne revient que si les valeurs changent", "La sua scelta del filamento è salvata nel progetto: la domanda torna solo se i valori cambiano", "フィラメントの選択はプロジェクトに保存されました。値が変わらない限り再び尋ねません", "您的耗材选择已保存到项目中：只有数值改变时才会再次询问", "A sua escolha de filamento fica guardada no projeto: só volta a ser perguntada se os valores mudarem"],
+            Msg::SuiteFilamentChoiceLater => ["Your choice of filament is not in the project yet: it is written with the next save", "Su elección de filamento aún no está en el proyecto: se escribe al guardar", "Ihre Filamentwahl ist noch nicht im Projekt: Sie wird beim nächsten Speichern geschrieben", "Votre choix de filament n'est pas encore dans le projet : il sera écrit au prochain enregistrement", "La sua scelta del filamento non è ancora nel progetto: viene scritta al prossimo salvataggio", "フィラメントの選択はまだプロジェクトにありません。次の保存で書き込みます", "您的耗材选择尚未写入项目：下次保存时写入", "A sua escolha de filamento ainda não está no projeto: é escrita na próxima gravação"],
             Msg::SuiteFilamentChooseTitle => ["Which filament is used", "Qué filamento se usa", "Welches Filament gilt", "Quel filament utiliser", "Quale filamento usare", "どのフィラメントを使うか", "使用哪一个耗材", "Que filamento se usa"],
             Msg::SuiteFilamentColSetting => ["Setting", "Ajuste", "Einstellung", "Réglage", "Impostazione", "設定項目", "参数", "Definição"],
             Msg::SuiteFilamentColDatabase => ["Database", "Base de datos", "Datenbank", "Base de données", "Base di dati", "データベース", "数据库", "Base de dados"],
@@ -1397,7 +1403,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 360);
+        assert_eq!(Msg::ALL.len(), 362);
     }
 
     #[test]
