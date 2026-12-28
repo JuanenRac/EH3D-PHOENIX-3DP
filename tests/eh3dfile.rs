@@ -1033,3 +1033,30 @@ fn own_profiles_of_filament_and_process_come_back_and_a_bad_one_writes_nothing()
     let held = eh3dfile::held(&path, &limits).unwrap();
     assert!(held.filament_profile.is_none() && held.process_profile_text.is_none());
 }
+
+#[test]
+fn a_filament_of_a_project_with_the_name_of_one_of_the_database_and_other_values_is_a_choice() {
+    use eh3dfile::{filament_clash, filament_differences, filament_twin};
+    let catalog = FilamentCatalog::builtin().unwrap();
+    let known = catalog.profiles[0].clone();
+    // the same values are no choice, even under another identifier
+    let mut own = known.clone();
+    assert!(filament_clash(&catalog, &own).is_none());
+    own.id = "mine/copy".into();
+    assert!(filament_clash(&catalog, &own).is_none());
+    // the same name (any case) under another identifier, with another temperature
+    own.name = known.name.to_uppercase();
+    own.nozzle_c.best = own.nozzle_c.highest;
+    own.nozzle_c.highest += 5.0;
+    let clash = filament_clash(&catalog, &own).unwrap();
+    assert_eq!(clash.known.id, known.id);
+    let keys: Vec<&str> = clash.differences.iter().map(|d| d.key.as_str()).collect();
+    assert!(
+        keys.contains(&"nozzle_c") && !keys.contains(&"id"),
+        "{keys:?}"
+    );
+    assert!(filament_differences(&known, &known).is_empty());
+    // a name the database does not have stands for nothing
+    own.name = "My own filament of the shed".into();
+    assert!(filament_twin(&catalog, &own).is_none());
+}

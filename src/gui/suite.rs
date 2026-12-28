@@ -13,12 +13,13 @@
 
 use super::*;
 use crate::eh3dfile::{
-    self, Accels, Contents, Heat, Held, Identity, Opened, Part, Review, Speeds, BRANCH,
+    self, Accels, Contents, FilamentClash, Heat, Held, Identity, Opened, Part, Review, Speeds,
+    BRANCH,
 };
 use crate::suitecore::{self, name_of, ProjectView};
 use crate::suitetext::{Said, S};
 use p3dp_gcode::{read_motion, Motion, RiskKind};
-use p3dp_profiles::{Bound, PrinterProfile};
+use p3dp_profiles::{Bound, FilamentProfile, PrinterProfile};
 use p3dp_slicer::UserGcode;
 
 /// Something that writes a project.
@@ -101,6 +102,10 @@ pub(super) struct SuiteState {
     program_layer: usize,
     /// The printer profile as it was before the one of a project lowered it, to be put back.
     untightened: Option<PrinterProfile>,
+    /// A filament of the project that differs from the one of the database, until the person chooses.
+    pub clash: Option<FilamentClash>,
+    /// What the project changed in the list of filaments of the window, to be put back: an identifier and what it was (nothing when the project added it).
+    filament_undo: Vec<(String, Option<FilamentProfile>)>,
 }
 
 /// Leaves out what did not change since the branch was read or written, so a part taken from another branch stays with its reference and the G-code of the project stays with the work.
@@ -213,6 +218,7 @@ impl App {
     /// The window forgets its project (a new bed).
     pub(super) fn suite_forget(&mut self) {
         self.suite_untighten();
+        self.suite_restore_filaments();
         self.suite = SuiteState::default();
     }
 
@@ -257,6 +263,105 @@ impl App {
             {
                 *slot = own;
             }
+        }
+    }
+
+    /// Takes out of the list of filaments what a project put there.
+    fn suite_restore_filaments(&mut self) {
+        self.suite.clash = None;
+        for (id, before) in std::mem::take(&mut self.suite.filament_undo) {
+            let at = self.filaments.profiles.iter().position(|p| p.id == id);
+            match (at, before) {
+                (Some(i), Some(before)) => self.filaments.profiles[i] = before,
+                (Some(i), None) => {
+                    self.filaments.profiles.remove(i);
+                    if self.filament_id.as_deref() == Some(id.as_str()) {
+                        self.filament_id = None;
+                    }
+                }
+                (None, _) => {}
+            }
+        }
+    }
+
+    /// The person chose between the two filaments of the same name. The one of the project takes the place of the other in this window only; the database is not changed.
+    pub(super) fn suite_choose_filament(&mut self, project: bool) {
+        let Some(clash) = self.suite.clash.take() else {
+            return;
+        };
+        if !project {
+            return;
+        }
+        let lang = self.lang();
+        let id = clash.known.id.clone();
+        let Some(slot) = self.filaments.profiles.iter_mut().find(|p| p.id == id) else {
+            return;
+        };
+        self.suite
+            .filament_undo
+            .push((id.clone(), Some(slot.clone())));
+        *slot = FilamentProfile {
+            id,
+            ..clash.own.clone()
+        };
+        let kept = fill(Msg::SuiteFilamentKept.tr(lang), &[&clash.own.id]);
+        self.suite.own_notes.retain(|n| *n != kept);
+        self.suite.own_notes.push(fill(
+            Msg::SuiteFilamentProjectUsed.tr(lang),
+            &[&clash.own.id],
+        ));
+        // what was sliced with the other figures is no longer the G-code of the bed
+        self.studio.mark_edited();
+        self.sliced_with = None;
+    }
+
+    /// The differences between the two filaments and the two answers; closing it with Escape keeps the one of the database.
+    fn suite_filament_window(&mut self, ctx: &egui::Context) {
+        let Some(clash) = &self.suite.clash else {
+            return;
+        };
+        let lang = self.lang();
+        let accent = col(self.look.accent);
+        let mut answer = None;
+        egui::Window::new(Msg::SuiteFilamentChooseTitle.tr(lang))
+            .id(egui::Id::unique("suite-filament"))
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(fill(Msg::SuiteFilamentKept.tr(lang), &[&clash.own.id]));
+                egui::Grid::new("suite-filament-differences")
+                    .num_columns(3)
+                    .striped(true)
+                    .show(ui, |ui| {
+                        for word in [
+                            Msg::SuiteFilamentColSetting,
+                            Msg::SuiteFilamentColDatabase,
+                            Msg::SuiteFilamentColProject,
+                        ] {
+                            ui.label(egui::RichText::new(word.tr(lang)).color(accent));
+                        }
+                        ui.end_row();
+                        for d in &clash.differences {
+                            ui.label(d.key.as_str());
+                            ui.label(d.database.as_str());
+                            ui.label(d.project.as_str());
+                            ui.end_row();
+                        }
+                    });
+                ui.horizontal(|ui| {
+                    if ui.button(Msg::SuiteFilamentUseDatabase.tr(lang)).clicked() {
+                        answer = Some(false);
+                    }
+                    if ui.button(Msg::SuiteFilamentUseProject.tr(lang)).clicked() {
+                        answer = Some(true);
+                    }
+                });
+            });
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            answer = Some(false);
+        }
+        if let Some(project) = answer {
+            self.suite_choose_filament(project);
         }
     }
 
@@ -444,22 +549,36 @@ impl App {
         if let Some(profile) = &held.profile {
             self.suite_tighten(profile);
         }
-        // a filament profile of the project is added to the list only when the database does not have it: the database is never replaced by a project
+        // a filament profile of the project is added to the list when the database does not have it; one that the database has with other values is chosen by the person, and until then the database is used
+        self.suite_restore_filaments();
+        let mut stands_for = None;
         if let Some(own) = &held.filament_profile {
-            let note = match self.filaments.find(&own.id) {
+            match eh3dfile::filament_twin(&self.filaments, own).map(|f| f.id.clone()) {
                 None => {
                     self.filaments.profiles.push(own.clone());
-                    Some(Msg::SuiteFilamentFromProject)
+                    self.suite.filament_undo.push((own.id.clone(), None));
+                    self.suite
+                        .own_notes
+                        .push(fill(Msg::SuiteFilamentFromProject.tr(lang), &[&own.id]));
                 }
-                Some(known) if known != own => Some(Msg::SuiteFilamentKept),
-                Some(_) => None,
-            };
-            if let Some(note) = note {
-                self.suite.own_notes.push(fill(note.tr(lang), &[&own.id]));
+                Some(known) => {
+                    stands_for = Some((own.id.clone(), known));
+                    self.suite.clash = eh3dfile::filament_clash(&self.filaments, own);
+                    if self.suite.clash.is_some() {
+                        self.suite
+                            .own_notes
+                            .push(fill(Msg::SuiteFilamentKept.tr(lang), &[&own.id]));
+                    }
+                }
             }
         }
         if let Some(id) = &held.filament {
-            self.filament_id = self.filaments.find(id).map(|f| f.id.clone());
+            // the filament of the work may go by the identifier of the project's profile, which stands for one of the database with the same name
+            let id_or_twin = match &stands_for {
+                Some((own, known)) if own == id => known,
+                _ => id,
+            };
+            self.filament_id = self.filaments.find(id_or_twin).map(|f| f.id.clone());
             if self.filament_id.is_none() {
                 self.suite
                     .own_notes
@@ -1202,6 +1321,7 @@ impl App {
         self.suite_path_window(ctx);
         self.suite_list_window(ctx);
         self.suite_confirm_window(ctx);
+        self.suite_filament_window(ctx);
     }
 
     fn suite_path_window(&mut self, ctx: &egui::Context) {
