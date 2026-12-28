@@ -1376,7 +1376,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 350);
+        assert_eq!(Msg::ALL.len(), 353);
     }
 
     #[test]
@@ -1701,7 +1701,7 @@ mod tests {
 
     #[test]
     fn the_texts_of_the_live_device_and_of_the_check_of_the_order_have_their_places() {
-        let new = &Msg::ALL[337..343];
+        let new = &Msg::ALL[340..346];
         assert_eq!(new.len(), 6);
         for m in new {
             let en = m.tr(Lang::En);
