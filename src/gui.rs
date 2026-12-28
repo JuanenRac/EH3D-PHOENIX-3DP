@@ -61,6 +61,8 @@ use std::sync::{Arc, Mutex};
 
 mod bambu_panel;
 mod fleet;
+#[cfg(test)]
+mod paneltests;
 mod ribbonui;
 mod suite;
 mod wss_panel;
@@ -3288,6 +3290,13 @@ impl Shell {
 
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+}
+
+impl Shell {
+    /// One frame of the window: the keys and the links, the menu bar, the bars, the panels and last the windows.
+    fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let (lang, facts) = {
             let mut app = self.app.borrow_mut();
