@@ -531,6 +531,19 @@
           }
         },
         {
+          "name": "outside.rs",
+          "desc": {
+            "en": "the files the window wrote and another program changed",
+            "es": "los archivos escritos por la ventana y cambiados por otro programa",
+            "de": "vom Fenster geschriebene Dateien, die ein anderes Programm geändert hat",
+            "fr": "les fichiers écrits par la fenêtre et modifiés par un autre programme",
+            "it": "i file scritti dalla finestra e modificati da un altro programma",
+            "ja": "ウィンドウが書き出し、別のプログラムが変更したファイル",
+            "zh": "窗口写出后被其他程序修改的文件",
+            "pt": "os ficheiros escritos pela janela e alterados por outro programa"
+          }
+        },
+        {
           "name": "panels.rs",
           "desc": {
             "en": "the panels, workspaces and menus of the window as data, and the saving",
@@ -658,6 +671,19 @@
             "ja": "「準備」タブの作業台：部品、カメラ、バックグラウンドのスライス、警告、見積もり",
             "zh": "“准备”标签页的工作台：零件、相机、后台切片、警告和预估",
             "pt": "a mesa de trabalho do separador Preparar: peças, câmara, a fatiagem em segundo plano, avisos e estimativas"
+          }
+        },
+        {
+          "name": "userkeys.rs",
+          "desc": {
+            "en": "the keys a person gives to the other menu entries",
+            "es": "las teclas que la persona da a las demás entradas de los menús",
+            "de": "die Tasten, die der Benutzer den übrigen Menüeinträgen gibt",
+            "fr": "les touches que l'utilisateur donne aux autres entrées des menus",
+            "it": "i tasti che l'utente assegna alle altre voci dei menu",
+            "ja": "利用者がその他のメニュー項目に割り当てるキー",
+            "zh": "用户为其他菜单项指定的按键",
+            "pt": "as teclas que o utilizador dá às outras entradas dos menus"
           }
         },
         {

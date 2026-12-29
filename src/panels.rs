@@ -291,6 +291,8 @@ pub enum Cmd {
     SuiteExtract,
     /// The branches of the project and their state.
     SuiteBranches,
+    /// Turn the notice of a new version on or off (the window only; its entry is added by the window).
+    UpdateNotice,
 }
 
 impl From<StdAction> for Cmd {

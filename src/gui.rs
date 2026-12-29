@@ -35,16 +35,19 @@ use crate::server_ui::{self, ServerUi};
 use crate::shade::{self, LineKind, ShadedTriangle, StdView};
 use crate::shot::{self, ShotRequest, WindowArgs};
 use crate::studio::{Estimates, SliceEvent, Studio};
+use crate::userkeys;
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Pos2, Stroke};
 use eh3d_attachpanel::{AttachPanel, Program};
 use eh3d_dock::about::Phoenix;
 use eh3d_dock::core::AboutInfo;
 use eh3d_dock::gui::{primary_button, Dock};
 use eh3d_dock::icons::Icon;
-use eh3d_dock::menu::{Chosen, DockAction, MenuBar, StdAction};
+use eh3d_dock::menu::{Chosen, DockAction, Entry, Item, Label, MenuBar, StdAction};
 use eh3d_dock::style;
+use eh3d_dock::texts::Text8;
 use eh3d_dock::tokens::ThemeMode;
 use eh3d_printers::Level;
+use eh3d_update_notice::{words, Notifier};
 use eh3d_view::server_gui;
 use p3dp_core::Mesh;
 use p3dp_formats::ReadNote;
@@ -319,9 +322,93 @@ struct App {
     mine: crate::my_printers::Session,
     /// The window with what does not exist yet.
     show_not_yet: bool,
+    /// The notice of a new version: only in the window a person runs, never in the picture mode.
+    notice: Option<Notifier>,
+    /// What the notice does is shown after it was turned on, until the person closes it.
+    notice_explain: bool,
+}
+
+/// What the notice of a new version says about this program.
+const THIS_PROGRAM: eh3d_update_notice::App = eh3d_update_notice::App {
+    repository: "EH3D-PHOENIX-3DP",
+    program: "eh3d-phoenix-3dp",
+    version: env!("CARGO_PKG_VERSION"),
+};
+
+/// The id of the entry of the menu Tools that turns the notice on or off.
+const NOTICE_ENTRY: &str = "tools.update_notice";
+
+/// The menu bar with the switch of the notice at the end of Tools, in the words every program of the suite uses.
+fn menu_bar_with_notice(scheme: &Scheme) -> MenuBar<Cmd> {
+    let mut bar = panels::menu_bar(scheme);
+    let [en, es, de, fr, it, ja, zh, pt] = words::SWITCH;
+    // the order of the texts of the frame
+    let label = Label::Own(Text8([en, es, it, de, fr, pt, zh, ja]));
+    if let Some(menu) = bar.menus.iter_mut().find(|m| m.id == "tools") {
+        menu.items.push(Item::Entry(Entry::app(
+            NOTICE_ENTRY,
+            label,
+            Cmd::UpdateNotice,
+        )));
+    }
+    bar
+}
+
+/// The language of the shared words for a language of the window.
+fn notice_lang(lang: Lang) -> eh3d_i18n::Lang {
+    eh3d_i18n::Lang::from_code(lang.code()).unwrap_or(eh3d_i18n::Lang::En)
 }
 
 impl App {
+    /// Puts the keys of the `key.` lines of the settings on the entries of the menus, and gives the lines that were refused.
+    fn apply_entry_keys(&self, bar: &mut MenuBar<Cmd>) -> Vec<userkeys::Refused> {
+        let config = &self.state.config;
+        let taken = userkeys::taken(&self.scheme, &config.dock_text());
+        userkeys::apply(bar, &config.entry_keys, &taken)
+    }
+
+    /// Turns the notice of a new version on or off.
+    fn turn_notice(&mut self) {
+        if let Some(notice) = self.notice.as_mut() {
+            let on = !notice.enabled();
+            // a settings folder that cannot be written keeps the switch for this run only
+            let _ = notice.set_enabled(on);
+            self.notice_explain = on;
+        }
+    }
+
+    /// The line with the new version, when the notice is on and there is one, or with what the notice does when it was just turned on.
+    fn notice_strip(&mut self, ui: &mut egui::Ui) {
+        let lang = notice_lang(self.lang());
+        let Some(notice) = self.notice.as_mut() else {
+            return;
+        };
+        if notice.poll() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        let message = notice.message(lang);
+        let explain = self.notice_explain.then(|| words::explain(lang));
+        if message.is_none() && explain.is_none() {
+            return;
+        }
+        let mut close = false;
+        egui::Panel::bottom("notice_bar").show(ui, |ui| {
+            if let Some(text) = &message {
+                ui.label(egui::RichText::new(text).strong());
+            }
+            if let Some(text) = explain {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(text);
+                    close = ui.small_button("x").clicked();
+                });
+            }
+        });
+        if close {
+            self.notice_explain = false;
+        }
+    }
+
     fn new(mut state: AppState, args: &WindowArgs, shot: Option<ShotState>) -> App {
         let scheme = state
             .config
@@ -363,6 +450,8 @@ impl App {
             wss: crate::wss_view::Session::new(),
             mine: crate::my_printers::Session::default(),
             show_not_yet: false,
+            notice: None,
+            notice_explain: false,
             look: state.config.theme.palette(),
             config_path: args.config.clone(),
             filaments: FilamentCatalog::builtin().unwrap_or(FilamentCatalog {
@@ -519,6 +608,11 @@ impl App {
             self.state.status = Status::Problem(format!("{path}: the file exists"));
             return;
         }
+        // the file written last, changed by another program since, needs a second order
+        if self.exported_path.as_deref() == Some(path.as_str()) && self.state.changed_outside(&path)
+        {
+            return;
+        }
         let title = if self.state.model_name.is_empty() {
             "print"
         } else {
@@ -531,6 +625,7 @@ impl App {
         match written {
             Ok(told) => {
                 self.state.status = Status::Exported(path.clone());
+                self.state.outside.remember(Path::new(&path));
                 self.exported_path = Some(path);
                 self.note = told.map(|m| m.tr(lang).to_string());
             }
@@ -641,6 +736,7 @@ impl App {
             Cmd::SuiteTake => self.suite_show_list(suite::SuiteList::Take),
             Cmd::SuiteExtract => self.suite_show_list(suite::SuiteList::Extract),
             Cmd::SuiteBranches => self.suite_show_list(suite::SuiteList::Branches),
+            Cmd::UpdateNotice => self.turn_notice(),
         }
     }
 
@@ -3210,6 +3306,16 @@ impl Shell {
         let scheme = app.scheme.clone();
         let dock_text = app.state.config.dock_text();
         let lang = app.lang();
+        let mut app = app;
+        let mut bar = menu_bar_with_notice(&scheme);
+        let refused = app.apply_entry_keys(&mut bar);
+        if let Some(first) = refused.first() {
+            app.state.status =
+                Status::Problem(fill(first.why.msg().tr(lang), &[first.line.as_str()]));
+            for r in &refused {
+                eprintln!("{}", fill(r.why.msg().tr(lang), &[r.line.as_str()]));
+            }
+        }
         let app = Rc::new(RefCell::new(app));
         let mut dock = Dock::new(panels::defs(), panels::workspaces());
         let draw: [(&str, PanelDraw); 19] = [
@@ -3240,7 +3346,6 @@ impl Shell {
         dock.load_config(&dock_text);
         dock.set_language(server_ui::view_lang(lang));
         let watch = LayoutWatch::new(&dock.core().config_pairs());
-        let bar = panels::menu_bar(&scheme);
         Shell {
             app,
             dock,
@@ -3329,14 +3434,23 @@ impl Shell {
             let app = self.app.borrow();
             if app.scheme != self.bar_scheme {
                 self.bar_scheme = app.scheme.clone();
-                self.bar = panels::menu_bar(&self.bar_scheme);
+                self.bar = menu_bar_with_notice(&self.bar_scheme);
+                app.apply_entry_keys(&mut self.bar);
             }
         }
         self.dock.set_language(server_ui::view_lang(lang));
         self.dock.set_about(Shell::about(lang));
         self.dock.set_brand(panels::about_brand());
-        self.dock
-            .set_menu_state(panels::disabled_entries(&facts), Vec::new());
+        let notice_on = self
+            .app
+            .borrow()
+            .notice
+            .as_ref()
+            .is_some_and(Notifier::enabled);
+        self.dock.set_menu_state(
+            panels::disabled_entries(&facts),
+            vec![(NOTICE_ENTRY.to_string(), notice_on)],
+        );
         // the menu bar, then the bar of the windows and the bars of the slice and of the state
         let mut chosen = None;
         egui::Panel::top("menu").show(ui, |ui| {
@@ -3350,6 +3464,7 @@ impl Shell {
             }
             app.suite_bar(ui);
             app.status_bar(ui);
+            app.notice_strip(ui);
             app.slice_bar(ui);
             shown.stop_slot
         };
@@ -3479,6 +3594,12 @@ pub fn run(config: AppConfig, lang: Lang, args: &WindowArgs) -> Result<(), Strin
         Box::new(move |cc| {
             install_fonts(&cc.egui_ctx);
             let mut app = App::new(state, &start, shot_state);
+            // nothing is asked while the notice is off, and a picture asks nothing
+            if start.shot.is_none() {
+                let mut notice = Notifier::new(THIS_PROGRAM);
+                notice.start();
+                app.notice = Some(notice);
+            }
             let opened = project.as_deref().is_some_and(|p| app.suite_open(p));
             if start.slice {
                 app.slice_blocking();

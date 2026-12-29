@@ -441,10 +441,17 @@ pub enum Msg {
     FleetPrinting,
     SuiteFilamentChoiceKept,
     SuiteFilamentChoiceLater,
+    ChangedOutside,
+    KeyUnknown,
+    KeyUnreadable,
+    KeyAlone,
+    KeyReserved,
+    KeyTaken,
+    KeyOwnLine,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 362] = [
+    pub const ALL: [Msg; 369] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -807,6 +814,13 @@ impl Msg {
         Msg::FleetPrinting,
         Msg::SuiteFilamentChoiceKept,
         Msg::SuiteFilamentChoiceLater,
+        Msg::ChangedOutside,
+        Msg::KeyUnknown,
+        Msg::KeyUnreadable,
+        Msg::KeyAlone,
+        Msg::KeyReserved,
+        Msg::KeyTaken,
+        Msg::KeyOwnLine,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1183,6 +1197,13 @@ impl Msg {
             Msg::DeviceLivePolling => ["No live stream is open for this server: press Refresh to read it again", "No hay flujo en vivo abierto para este servidor: pulse Actualizar para leerlo de nuevo", "Für diesen Server ist kein Live-Strom offen: Aktualisieren drücken, um neu zu lesen", "Aucun flux en direct n'est ouvert pour ce serveur : appuyez sur Actualiser pour relire", "Nessun flusso in diretta è aperto per questo server: prema Aggiorna per rileggere", "このサーバーにはライブストリームがありません。「更新」を押すと読み直します", "此服务器没有打开实时流：点击“刷新”重新读取", "Não há fluxo em direto aberto para este servidor: carregue em Atualizar para ler de novo"],
             Msg::SeqCheckTitle => ["Check the print order", "Comprobar el orden de impresión", "Druckreihenfolge prüfen", "Vérifier l'ordre d'impression", "Verifica l'ordine di stampa", "印刷順序を確認", "检查打印顺序", "Verificar a ordem de impressão"],
             Msg::SeqCheckNeedParts => ["Put at least two parts on the bed to check the order they are printed in", "Ponga al menos dos piezas en la cama para comprobar el orden en que se imprimen", "Legen Sie mindestens zwei Teile auf das Bett, um die Reihenfolge zu prüfen", "Placez au moins deux pièces sur le plateau pour vérifier l'ordre d'impression", "Metta almeno due pezzi sul piano per verificare l'ordine di stampa", "印刷順序を確認するには、ベッドにパーツを2つ以上置いてください", "请在热床上放置至少两个零件，以检查打印顺序", "Ponha pelo menos duas peças na mesa para verificar a ordem de impressão"],
+            Msg::ChangedOutside => ["{}: another program changed this file; save again to write over it", "{}: otro programa ha cambiado este archivo; guarde otra vez para escribir encima", "{}: ein anderes Programm hat diese Datei geändert; erneut speichern, um sie zu überschreiben", "{} : un autre programme a modifié ce fichier ; enregistrez de nouveau pour l'écraser", "{}: un altro programma ha modificato questo file; salva di nuovo per sovrascriverlo", "{}：別のプログラムがこのファイルを変更しました。上書きするにはもう一度保存してください", "{}：其他程序已修改此文件；再次保存即可覆盖", "{}: outro programa alterou este ficheiro; guarde novamente para escrever por cima"],
+            Msg::KeyUnknown => ["Key not changed ({}): no menu entry has that name", "Tecla no cambiada ({}): ninguna entrada de menú tiene ese nombre", "Taste nicht geändert ({}): kein Menüeintrag hat diesen Namen", "Touche non modifiée ({}) : aucune entrée de menu ne porte ce nom", "Tasto non cambiato ({}): nessuna voce di menu ha quel nome", "キーは変更されていません（{}）：その名前のメニュー項目はありません", "按键未更改（{}）：没有该名称的菜单项", "Tecla não alterada ({}): nenhuma entrada de menu tem esse nome"],
+            Msg::KeyUnreadable => ["Key not changed ({}): this is not a shortcut", "Tecla no cambiada ({}): esto no es un atajo", "Taste nicht geändert ({}): das ist kein Tastenkürzel", "Touche non modifiée ({}) : ce n'est pas un raccourci", "Tasto non cambiato ({}): non è una scorciatoia", "キーは変更されていません（{}）：ショートカットではありません", "按键未更改（{}）：这不是快捷键", "Tecla não alterada ({}): isto não é um atalho"],
+            Msg::KeyAlone => ["Key not changed ({}): it needs Ctrl or Alt, or it must be a function key", "Tecla no cambiada ({}): necesita Ctrl o Alt, o ser una tecla de función", "Taste nicht geändert ({}): Strg oder Alt ist nötig, oder es muss eine Funktionstaste sein", "Touche non modifiée ({}) : il faut Ctrl ou Alt, ou une touche de fonction", "Tasto non cambiato ({}): serve Ctrl o Alt, oppure un tasto funzione", "キーは変更されていません（{}）：Ctrl または Alt が必要か、ファンクションキーにしてください", "按键未更改（{}）：需要 Ctrl 或 Alt，或者使用功能键", "Tecla não alterada ({}): precisa de Ctrl ou Alt, ou de ser uma tecla de função"],
+            Msg::KeyReserved => ["Key not changed ({}): the window uses that key itself", "Tecla no cambiada ({}): la ventana usa esa tecla", "Taste nicht geändert ({}): das Fenster verwendet diese Taste selbst", "Touche non modifiée ({}) : la fenêtre utilise déjà cette touche", "Tasto non cambiato ({}): la finestra usa già quel tasto", "キーは変更されていません（{}）：そのキーはウィンドウが使用しています", "按键未更改（{}）：窗口自身使用该键", "Tecla não alterada ({}): a janela já usa essa tecla"],
+            Msg::KeyTaken => ["Key not changed ({}): another entry already has that shortcut", "Tecla no cambiada ({}): otra entrada ya tiene ese atajo", "Taste nicht geändert ({}): ein anderer Eintrag hat dieses Kürzel bereits", "Touche non modifiée ({}) : une autre entrée a déjà ce raccourci", "Tasto non cambiato ({}): un'altra voce ha già quella scorciatoia", "キーは変更されていません（{}）：別の項目がそのショートカットを使っています", "按键未更改（{}）：另一个菜单项已使用该快捷键", "Tecla não alterada ({}): outra entrada já tem esse atalho"],
+            Msg::KeyOwnLine => ["Key not changed ({}): this entry is changed with its key_ line", "Tecla no cambiada ({}): esta entrada se cambia con su línea key_", "Taste nicht geändert ({}): dieser Eintrag wird mit seiner key_-Zeile geändert", "Touche non modifiée ({}) : cette entrée se modifie avec sa ligne key_", "Tasto non cambiato ({}): questa voce si cambia con la sua riga key_", "キーは変更されていません（{}）：この項目は key_ の行で変更します", "按键未更改（{}）：此项要用其 key_ 行更改", "Tecla não alterada ({}): esta entrada muda-se com a sua linha key_"],
         }
     }
 
@@ -1403,7 +1424,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 362);
+        assert_eq!(Msg::ALL.len(), 369);
     }
 
     #[test]

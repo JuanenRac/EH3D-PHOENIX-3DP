@@ -16,7 +16,7 @@ concurrency:
 
 env:
   # The tag of the sibling repository the window is built against.
-  COMMON_REF: "v0.4.4"
+  COMMON_REF: "d48884c68ae8cc195cd46461001de98c039837e2"
 
 jobs:
   pictures:
@@ -36,7 +36,10 @@ jobs:
         run: |
           # a clone or a fetch that fails on the network is tried again, three times
           git() { local n=1; until command git "$@"; do [ "$n" -ge 3 ] && return 1; sleep $((n * 5)); n=$((n + 1)); done; }
-          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "${COMMON_REF}" "https://github.com/${GITHUB_REPOSITORY_OWNER}/EH3D-COMMON.git" EH3D-COMMON
+          # a fetch takes a tag or a commit id, a clone only a tag or a branch
+          git init --quiet EH3D-COMMON
+          git -C EH3D-COMMON fetch --quiet --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/EH3D-COMMON.git" "${COMMON_REF}"
+          git -C EH3D-COMMON -c advice.detachedHead=false checkout --quiet FETCH_HEAD
       - name: Libraries of the window and a virtual screen
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgl1-mesa-dri xvfb fonts-noto-cjk
       - name: Rust toolchain
