@@ -18,6 +18,10 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- The workflows build against EH3D-COMMON 0.5.6, each named by its release tag, and the third-party notices are checked with the tool of that same checkout.
+
+- The workflows build against EH3D-COMMON 0.5.6, each named by its release tag, and the third-party notices are checked with the tool of that same checkout.
+
 - **A filament of a project with the name of one of the database and other values is now yours to choose (changes behaviour; not tried on a printer):** it used to be the one of the database always. The window shows the differences and two buttons; `project open` shows them and asks in a terminal, or takes `--filament-choice database|project`. With no question (`--no-ask`, a script or a pipe) and until you choose, the database is used and it is said. The database is never changed.
 
 - The third-party notices are made again from the crates that resolve now (two new ones, `adler32furious` and `sirocco`, and newer versions of others).
