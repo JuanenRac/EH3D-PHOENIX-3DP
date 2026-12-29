@@ -18,6 +18,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- **Pictures of the README:** taken again with the current window of the program.
 - The workflows build against EH3D-COMMON 0.5.6, each named by its release tag, and the third-party notices are checked with the tool of that same checkout.
 
 - The workflows build against EH3D-COMMON 0.5.6, each named by its release tag, and the third-party notices are checked with the tool of that same checkout.
