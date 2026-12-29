@@ -28,7 +28,7 @@ concurrency:
 
 env:
   # The tag of each sibling repository the release is built from (name=tag, separated by spaces); a sibling that is not listed is taken at main.
-  SIBLING_REFS: "EH3D-COMMON=v0.5.3"
+  SIBLING_REFS: "EH3D-COMMON=d48884c68ae8cc195cd46461001de98c039837e2"
 
 jobs:
   plan:
@@ -135,8 +135,15 @@ jobs:
                       continue
                   seen.add(dep)
                   ref = refs.get(dep)
-                  command = ["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1"] + (["--branch", ref] if ref else [])
-                  run_git(command + [f"https://github.com/{owner}/{dep}.git", dep])
+                  url = f"https://github.com/{owner}/{dep}.git"
+                  if ref and len(ref) == 40 and all(c in "0123456789abcdef" for c in ref):
+                      # a clone cannot name a commit: it is fetched into an empty repository
+                      run_git(["git", "init", "--quiet", dep])
+                      run_git(["git", "-C", dep, "fetch", "--quiet", "--depth", "1", url, ref])
+                      run_git(["git", "-C", dep, "-c", "advice.detachedHead=false", "checkout", "--quiet", "FETCH_HEAD"])
+                  else:
+                      command = ["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1"] + (["--branch", ref] if ref else [])
+                      run_git(command + [url, dep])
                   print(f"{dep} at {ref or 'main'}")
                   pending.append(dep)
           PY

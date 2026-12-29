@@ -44,6 +44,8 @@ pub struct AppConfig {
     pub scheme: SchemeId,
     /// The changes to the scheme, as the file has them: the name of an action after `key_` and a chord or `none`.
     pub key_changes: Vec<(String, String)>,
+    /// The keys of the other entries of the menus, as the file has them: the name of an entry after `key.` and a shortcut or `none`.
+    pub entry_keys: Vec<(String, String)>,
     /// What a kilogram of filament costs, in the currency of the person (0: no cost is shown).
     pub price_filament_per_kg: f64,
     /// What a litre of resin costs.
@@ -210,6 +212,7 @@ impl Default for AppConfig {
             default_printer: String::new(),
             scheme: SchemeId::default(),
             key_changes: Vec::new(),
+            entry_keys: Vec::new(),
             price_filament_per_kg: 20.0,
             price_resin_per_litre: 40.0,
             resin_waste_percent: 20.0,
@@ -448,6 +451,11 @@ impl AppConfig {
                     c.key_changes.retain(|(n, _)| n != name);
                     c.key_changes.push((name.to_string(), e.value.clone()));
                 }
+                other if other.starts_with(crate::userkeys::PREFIX) => {
+                    let name = &other[crate::userkeys::PREFIX.len()..];
+                    c.entry_keys.retain(|(n, _)| n != name);
+                    c.entry_keys.push((name.to_string(), e.value.clone()));
+                }
                 other => return Err(at(format!("the key {other} is not known"))),
             }
         }
@@ -488,6 +496,9 @@ impl AppConfig {
         s.push_str(&format!("shortcut_scheme = {}\n", self.scheme.name()));
         for (name, value) in &self.key_changes {
             s.push_str(&format!("key_{name} = {value}\n"));
+        }
+        for (name, value) in &self.entry_keys {
+            s.push_str(&format!("{}{name} = {value}\n", crate::userkeys::PREFIX));
         }
         s.push_str(&format!(
             "price_filament_per_kg = {}\nprice_resin_per_litre = {}\nresin_waste_percent = {}\nreport_slowest_layers = {}\nreport_short_layer_s = {}\nqueue_refuse_duplicates = {}\nqueue_max_waiting = {}\nlimit_gcode_head_kib = {}\nlimit_gcode_tail_kib = {}\nlimit_gcode_thumbnails = {}\n",

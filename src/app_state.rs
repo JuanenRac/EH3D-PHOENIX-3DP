@@ -8,6 +8,7 @@
 
 use crate::config::AppConfig;
 use crate::i18n::{fill, Lang, Msg};
+use crate::outside::Seen;
 use crate::project::Project;
 use crate::view::Camera;
 use p3dp_core::mesh::Issue;
@@ -140,6 +141,8 @@ pub struct AppState {
     pub camera: Camera,
     /// What a project of another program says of itself (read only), with the name of the file.
     pub project_info: Option<(String, ProjectInfo)>,
+    /// What the files written from here held, to know when another program changed one.
+    pub outside: Seen,
 }
 
 impl AppState {
@@ -163,6 +166,7 @@ impl AppState {
             status: Status::None,
             camera: Camera::default(),
             project_info: None,
+            outside: Seen::default(),
         })
     }
 
@@ -485,12 +489,17 @@ impl AppState {
             self.status = Status::Problem(format!("{path}: the file exists"));
             return false;
         }
+        // a file written here that another program changed since is not replaced without a second order
+        if replace && self.changed_outside(path) {
+            return false;
+        }
         match p
             .to_3mf()
             .map_err(|e| e.to_string())
             .and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()))
         {
             Ok(()) => {
+                self.outside.remember(std::path::Path::new(path));
                 self.status = Status::Saved(path.to_string());
                 true
             }
@@ -499,6 +508,15 @@ impl AppState {
                 false
             }
         }
+    }
+
+    /// Asked right before a file written here is written again: whether another program changed it, with the reason in the status. It answers so once.
+    pub fn changed_outside(&mut self, path: &str) -> bool {
+        let changed = self.outside.refuse(std::path::Path::new(path));
+        if changed {
+            self.status = Status::Problem(fill(Msg::ChangedOutside.tr(self.lang), &[path]));
+        }
+        changed
     }
 }
 
@@ -727,6 +745,12 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert!(s.save_project(&path, false));
         assert!(!s.save_project(&path, false), "it exists");
+        assert!(s.save_project(&path, true));
+        // another program saves over it: the first order is refused and the second writes
+        std::fs::write(&path, "mine").unwrap();
+        assert!(!s.save_project(&path, true));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "mine");
+        assert!(matches!(&s.status, Status::Problem(p) if p.contains("another program")));
         assert!(s.save_project(&path, true));
         let back = Project::from_3mf(&std::fs::read(&path).unwrap(), &s.config.limits).unwrap();
         assert_eq!(
