@@ -115,14 +115,8 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         working-directory: EH3D-PHOENIX-3DP
-        # the tool is EH3D-COMMON's, fetched by commit so that it does not depend on the sibling tag this build uses
-        run: |
-          # a clone or a fetch that fails on the network is tried again, three times
-          git() { local n=1; until command git "$@"; do [ "$n" -ge 3 ] && return 1; sleep $((n * 5)); n=$((n + 1)); done; }
-          git init -q "$RUNNER_TEMP/notices"
-          git -C "$RUNNER_TEMP/notices" fetch -q --depth 1 https://github.com/JuanenRac/EH3D-COMMON.git acc8b30150a8e96c20378812dbf63f177dc0dcc1
-          git -C "$RUNNER_TEMP/notices" checkout -q FETCH_HEAD
-          python3 -I "$RUNNER_TEMP/notices/tools/third_party_notices.py" --output docs/THIRD_PARTY_NOTICES --check
+        # the tool is the one of the EH3D-COMMON checked out above (SIBLING_REFS)
+        run: python3 -I ../EH3D-COMMON/tools/third_party_notices.py --output docs/THIRD_PARTY_NOTICES --check
       - name: Folders the tests left in the temporary folder
         if: always() && runner.os == 'Linux'
         shell: bash
