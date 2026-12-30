@@ -64,6 +64,7 @@ use std::sync::{Arc, Mutex};
 
 mod bambu_panel;
 mod fleet;
+mod leave;
 #[cfg(test)]
 mod paneltests;
 mod ribbonui;
@@ -322,6 +323,9 @@ struct App {
     mine: crate::my_printers::Session,
     /// The window with what does not exist yet.
     show_not_yet: bool,
+    /// The question asked before the window closes while a heater is on, and whether it was settled that it closes.
+    leave: Option<leave::Leave>,
+    leaving: bool,
     /// The notice of a new version: only in the window a person runs, never in the picture mode.
     notice: Option<Notifier>,
     /// What the notice does is shown after it was turned on, until the person closes it.
@@ -450,6 +454,8 @@ impl App {
             wss: crate::wss_view::Session::new(),
             mine: crate::my_printers::Session::default(),
             show_not_yet: false,
+            leave: None,
+            leaving: false,
             notice: None,
             notice_explain: false,
             look: state.config.theme.palette(),
@@ -3480,6 +3486,7 @@ impl Shell {
             app.suite_windows(&ctx);
             app.link_confirm_window(&ctx);
             app.stop_button(&ctx, stop_slot);
+            app.leave_tick(&ctx);
         }
         // the arrangement is kept in the settings file when it changed
         self.ticks = self.ticks.wrapping_add(1);

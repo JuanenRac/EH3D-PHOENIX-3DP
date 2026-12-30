@@ -549,6 +549,8 @@ pub struct Snapshot {
     /// The same certificate, kept for as long as the link lives: it is the only one taken from then on.
     pub first_seen: Option<String>,
     pub outcome: Option<Outcome>,
+    /// How many reports had been read when the order that turns the nozzle off, and the one of the bed, of `heaters_off` were written.
+    pub heat_off_at: [Option<u64>; 2],
 }
 
 fn lock(m: &Mutex<Snapshot>) -> MutexGuard<'_, Snapshot> {
@@ -591,6 +593,7 @@ impl DirectLink {
             remember: None,
             first_seen: None,
             outcome: None,
+            heat_off_at: [None; 2],
         }));
         let (tx, rx) = mpsc::channel();
         let worker = Worker {
@@ -659,6 +662,43 @@ impl DirectLink {
         self.tx
             .send(Message::Order(order, self.switches))
             .map_err(|_| Refusal::NotConnected)
+    }
+
+    /// Turns the nozzle and the bed off. The switch of the heat is not asked: turning a heater off is always allowed. Whether the printer did it is said by `heaters_off_confirmed`.
+    pub fn heaters_off(&self) -> Result<(), Refusal> {
+        let switches = Switches {
+            heat: true,
+            ..self.switches
+        };
+        let orders = [Order::Nozzle(0), Order::Bed(0)];
+        {
+            let mut s = lock(&self.shared);
+            if s.phase != Phase::Connected {
+                return Err(Refusal::NotConnected);
+            }
+            for order in &orders {
+                check(order, &switches, &self.limits, &s.state)?;
+            }
+            s.heat_off_at = [None; 2];
+        }
+        for order in orders {
+            self.tx
+                .send(Message::Order(order, switches))
+                .map_err(|_| Refusal::NotConnected)?;
+        }
+        Ok(())
+    }
+
+    /// Whether, after both orders of `heaters_off` were written, a report came and the printer says that both targets are zero.
+    pub fn heaters_off_confirmed(&self) -> bool {
+        let s = lock(&self.shared);
+        let [Some(nozzle), Some(bed)] = s.heat_off_at else {
+            return false;
+        };
+        s.phase == Phase::Connected
+            && s.state.reports > nozzle.max(bed)
+            && s.state.nozzle.target == Some(0.0)
+            && s.state.bed.target == Some(0.0)
     }
 
     /// The stop: written at once on the open conversation and also on a connection of its own, so it neither waits behind a reading nor depends on one of the two. A stop that
@@ -806,9 +846,24 @@ impl Worker {
                             },
                         };
                         let failed = matches!(outcome, Outcome::Failed(_));
+                        let written = matches!(outcome, Outcome::Sent(_));
                         lock(&self.shared).outcome = Some(outcome);
                         if failed {
                             return false;
+                        }
+                        let heater = match order {
+                            Order::Nozzle(0) => Some(0),
+                            Order::Bed(0) => Some(1),
+                            _ => None,
+                        };
+                        if let Some(heater) = heater.filter(|_| written) {
+                            let reports = session.state().reports;
+                            // the whole state is asked for at once, so that the answer does not wait for the next refresh
+                            asked = Instant::now();
+                            if session.ask_everything().is_err() {
+                                return false;
+                            }
+                            lock(&self.shared).heat_off_at[heater] = Some(reports);
                         }
                     }
                     Err(mpsc::TryRecvError::Empty) => break,

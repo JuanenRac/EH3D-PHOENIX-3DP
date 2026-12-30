@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Closing the window while the printer of the direct link is heating asks first (changes behaviour; not tried on a printer):** the close box and Quit no longer close with the nozzle or the bed on. You choose to stop and leave (both heaters are turned off and the window closes once the printer reports both targets at zero, waited for `leave_stop_wait` seconds, 10 by default) or to keep working; without that confirmation you can retry, keep working or leave without it. A print that the printer carries and a job on the EH3D server go on, with no question, as before. Tests in `src/gui/leave.rs`.
+
 ### Added
 
 - **Keys of more menu entries, files changed outside and a notice of new versions:** lines `key.<entry> = <shortcut>` (or `none`) of the settings file change the keys of the menu entries that have no `key_` line, and a line that clashes or uses a key of the window is refused with the reason; a 3MF project or a G-code file that the window wrote and another program changed since is not written over without a second order (the project of the suite already was watched); Tools has the switch **Tell me about new versions**, off until you turn it on. The stop keeps its `key_` line. Not looked at on a screen.

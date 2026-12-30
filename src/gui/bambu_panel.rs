@@ -39,6 +39,8 @@ pub(super) struct LinkUi {
     kept: Option<(String, bool)>,
     /// The order that waits for the person to say yes.
     confirm: Option<Order>,
+    /// The nozzle and the bed that were asked to heat from here and that the printer has not reported yet.
+    pub(super) heat_pending: [bool; 2],
     /// What the last action of the panel has to say.
     note: Option<String>,
     move_mm: f64,
@@ -76,6 +78,7 @@ impl Default for LinkUi {
             session_code: None,
             kept: None,
             confirm: None,
+            heat_pending: [false; 2],
             note: None,
             move_mm: 1.0,
             extrude_mm: 5.0,
@@ -103,6 +106,12 @@ impl Default for LinkUi {
 }
 
 impl LinkUi {
+    /// Puts away the order that waits for a yes: it is not to be sent once the window is leaving.
+    pub(super) fn confirm_clear(&mut self) {
+        self.confirm = None;
+        self.upload_ask = None;
+    }
+
     /// What was asked about or read from one printer is not shown for another.
     fn forget_printer(&mut self) {
         self.upload_ask = None;
@@ -148,6 +157,25 @@ impl App {
             return;
         };
         ctx.request_repaint_after(Duration::from_millis(500));
+        // a heater asked on from here is known from the reports once one shows its target; a print takes the heaters over
+        let state = link.snapshot().state;
+        if matches!(
+            state.state,
+            Some(JobState::Printing | JobState::Preparing | JobState::Paused)
+        ) {
+            self.direct.heat_pending = [false; 2];
+        } else {
+            for (pending, heater) in self
+                .direct
+                .heat_pending
+                .iter_mut()
+                .zip([state.nozzle, state.bed])
+            {
+                if heater.target.is_some_and(|t| t > 0.0) {
+                    *pending = false;
+                }
+            }
+        }
         if let Some(print) = link.take_remembered() {
             let value = self.state.config.bambu.remembered_value(&print);
             self.state.config.bambu.remembered = value.clone();
@@ -250,6 +278,7 @@ impl App {
         match config.target(self.link_code()) {
             Ok(target) => {
                 self.direct.note = None;
+                self.direct.heat_pending = [false; 2];
                 self.direct.link = Some(DirectLink::start(
                     target,
                     &config,
@@ -269,6 +298,7 @@ impl App {
     fn link_disconnect(&mut self) {
         self.direct.link = None;
         self.direct.confirm = None;
+        self.direct.heat_pending = [false; 2];
     }
 
     /// Asks for an order: one that needs a yes waits for it, the others go at once.
@@ -285,6 +315,22 @@ impl App {
             }
         } else if let Err(r) = link.order(order, false) {
             self.direct.note = Some(refusal_text(&r, lang));
+        }
+    }
+
+    /// Sends an order the person said yes to, and keeps in mind a heater that was asked on until the printer reports it.
+    pub(super) fn link_send(&mut self, order: Order) {
+        let lang = self.lang();
+        let Some(link) = self.direct.link.as_ref() else {
+            return;
+        };
+        match link.order(order.clone(), true) {
+            Ok(()) => match order {
+                Order::Nozzle(c) => self.direct.heat_pending[0] = c > 0,
+                Order::Bed(c) => self.direct.heat_pending[1] = c > 0,
+                _ => {}
+            },
+            Err(r) => self.direct.note = Some(refusal_text(&r, lang)),
         }
     }
 
@@ -371,11 +417,7 @@ impl App {
         match answer {
             Some(true) => {
                 self.direct.confirm = None;
-                if let Some(link) = self.direct.link.as_ref() {
-                    if let Err(r) = link.order(order, true) {
-                        self.direct.note = Some(refusal_text(&r, lang));
-                    }
-                }
+                self.link_send(order);
             }
             Some(false) => self.direct.confirm = None,
             None => {}
