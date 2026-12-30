@@ -324,9 +324,7 @@ struct App {
     /// The window with what does not exist yet.
     show_not_yet: bool,
     /// The question asked before the window closes while a heater is on, and whether it was settled that it closes.
-    #[allow(dead_code)]
     leave: Option<leave::Leave>,
-    #[allow(dead_code)]
     leaving: bool,
     /// The notice of a new version: only in the window a person runs, never in the picture mode.
     notice: Option<Notifier>,
@@ -3488,6 +3486,7 @@ impl Shell {
             app.suite_windows(&ctx);
             app.link_confirm_window(&ctx);
             app.stop_button(&ctx, stop_slot);
+            app.leave_tick(&ctx);
         }
         // the arrangement is kept in the settings file when it changed
         self.ticks = self.ticks.wrapping_add(1);

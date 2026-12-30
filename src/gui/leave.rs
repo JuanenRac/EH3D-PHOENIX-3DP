@@ -3,36 +3,174 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! Closing the window while the printer of the direct link is heating. Not wired yet.
-#![allow(dead_code, unused_imports)]
+//! Closing the window while the printer of the direct link is heating. The close box of the window and Quit are held while the nozzle or the bed is on: the person chooses to stop and
+//! leave (both heaters are turned off) or to keep working. After "stop and leave" the window closes only once the printer reports both targets at zero; when it does not say so in
+//! time the person decides. A print that the printer carries, and a job on the EH3D server, do not depend on this window: it closes without a question and they go on.
 
 use super::*;
-use crate::bambu_direct::DirectLink;
 use eframe::egui::ViewportCommand;
-use p3dp_core::Secret;
-use p3dp_link::bambu_orders::Order;
-use std::time::Duration;
+use p3dp_link::JobState;
+use std::time::{Duration, Instant};
 
+/// How often the printer is looked at while the stop is waited for.
+const ASK_EVERY: Duration = Duration::from_millis(100);
+
+/// Where the question about closing is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Leave {
+    /// Stop and leave, or keep working.
     Asking,
+    /// The heaters are being turned off; `sent` once the orders went to the link.
+    Stopping { since: Instant, sent: bool },
+    /// The printer did not confirm in time that its heaters are off.
     Unsure,
+    /// The window is about to close.
+    Closing,
 }
 
 impl App {
-    pub(super) fn leave_stop(&mut self) {}
+    /// Whether a heater of the printer of the direct link is on, or was asked on from here and not yet reported, with no print on the printer that holds it.
+    fn heaters_held(&self) -> bool {
+        let Some(snapshot) = self.link_snapshot() else {
+            return false;
+        };
+        let state = &snapshot.state;
+        if matches!(
+            state.state,
+            Some(JobState::Printing | JobState::Preparing | JobState::Paused)
+        ) {
+            return false;
+        }
+        self.direct.heat_pending.contains(&true)
+            || [state.nozzle, state.bed]
+                .iter()
+                .any(|h| h.target.is_some_and(|t| t > 0.0))
+    }
 
-    pub(super) fn leave_stay(&mut self) {}
+    /// Takes the close box and Quit of this frame, goes on with a stop that was asked and draws the question.
+    pub(super) fn leave_tick(&mut self, ctx: &egui::Context) {
+        // the window of a picture closes by itself
+        if self.shot.is_some() {
+            return;
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && !self.leaving {
+            match self.leave {
+                None if self.heaters_held() => {
+                    self.leave = Some(Leave::Asking);
+                    // the question has to be seen, also when the window was minimised
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
+                None | Some(Leave::Closing) => self.leaving = true,
+                Some(_) => {}
+            }
+            if !self.leaving {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            }
+        }
+        self.leave_drive(ctx);
+        self.leave_window(ctx);
+    }
 
-    pub(super) fn leave_anyway(&mut self) {}
+    /// Asks the heaters off; the window closes when the printer confirms it.
+    pub(super) fn leave_stop(&mut self) {
+        self.direct.confirm_clear();
+        self.leave = Some(Leave::Stopping {
+            since: Instant::now(),
+            sent: false,
+        });
+    }
+
+    /// The question is put away and the window stays.
+    pub(super) fn leave_stay(&mut self) {
+        self.leave = None;
+    }
+
+    /// The window closes with no confirmation: only offered when the printer did not give one.
+    pub(super) fn leave_anyway(&mut self) {
+        self.leave = Some(Leave::Closing);
+    }
+
+    fn leave_drive(&mut self, ctx: &egui::Context) {
+        if let Some(Leave::Stopping { since, sent }) = self.leave {
+            ctx.request_repaint_after(ASK_EVERY);
+            if let Some(link) = self.direct.link.as_ref() {
+                if !sent && link.heaters_off().is_ok() {
+                    self.leave = Some(Leave::Stopping { since, sent: true });
+                } else if sent && link.heaters_off_confirmed() {
+                    self.direct.heat_pending = [false; 2];
+                    self.leave = Some(Leave::Closing);
+                }
+            }
+            if matches!(self.leave, Some(Leave::Stopping { .. }))
+                && since.elapsed().as_secs_f64() >= self.state.config.leave_wait_s
+            {
+                self.leave = Some(Leave::Unsure);
+            }
+        }
+        if self.leave == Some(Leave::Closing) {
+            self.leave = None;
+            self.leaving = true;
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            ctx.request_repaint();
+        }
+    }
+
+    fn leave_window(&mut self, ctx: &egui::Context) {
+        let Some(leave) = self.leave else { return };
+        let lang = self.lang();
+        let text = match leave {
+            Leave::Asking => BambuNote::LeaveAsk,
+            Leave::Stopping { .. } => BambuNote::LeaveStopping,
+            Leave::Unsure => BambuNote::LeaveUnsure,
+            Leave::Closing => return,
+        };
+        let mut stop = false;
+        let mut stay = false;
+        let mut anyway = false;
+        egui::Window::new(BambuNote::LeaveTitle.tr(lang))
+            .id(egui::Id::unique("leave"))
+            .order(egui::Order::Foreground)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.set_max_width(440.0);
+                ui.add(egui::Label::new(text.tr(lang)).wrap());
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    match leave {
+                        Leave::Asking => {
+                            stop = ui.button(BambuNote::LeaveStop.tr(lang)).clicked();
+                        }
+                        Leave::Unsure => {
+                            stop = ui.button(BambuNote::LeaveRetry.tr(lang)).clicked();
+                            anyway = ui.button(BambuNote::LeaveAnyway.tr(lang)).clicked();
+                        }
+                        Leave::Stopping { .. } | Leave::Closing => {}
+                    }
+                    stay = ui.button(BambuNote::LeaveStay.tr(lang)).clicked();
+                });
+            });
+        if stop {
+            self.leave_stop();
+        } else if anyway {
+            self.leave_anyway();
+            ctx.request_repaint();
+        } else if stay {
+            self.leave_stay();
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::Shell;
     use super::*;
-    use crate::bambu_direct::Connectors;
+    use crate::bambu_direct::{Connectors, DirectLink};
     use crate::config::AppConfig;
+    use p3dp_core::Secret;
+    use p3dp_link::bambu_orders::Order;
     use p3dp_link::pin::Fingerprint;
     use p3dp_link::tls::sim::{Failure, Machine, SimPrinter};
     use p3dp_link::tls::TlsConnector;
