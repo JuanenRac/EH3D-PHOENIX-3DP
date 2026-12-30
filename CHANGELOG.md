@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Closing the window while the printer of the direct link is heating:** tests of the question before the window closes.
+
 ### Added
 
 - **Keys of more menu entries, files changed outside and a notice of new versions:** lines `key.<entry> = <shortcut>` (or `none`) of the settings file change the keys of the menu entries that have no `key_` line, and a line that clashes or uses a key of the window is refused with the reason; a 3MF project or a G-code file that the window wrote and another program changed since is not written over without a second order (the project of the suite already was watched); Tools has the switch **Tell me about new versions**, off until you turn it on. The stop keeps its `key_` line. Not looked at on a screen.

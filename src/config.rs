@@ -38,6 +38,8 @@ pub struct AppConfig {
     /// The settings file of the check of the print order (the head and the gantry against the parts already finished); empty: the careful defaults.
     pub collision_settings: String,
     pub lang: Option<Lang>,
+    /// How long the window waits, when it is closed with a heater on, for the printer to confirm that it is off, in seconds (`leave_stop_wait`).
+    pub leave_wait_s: f64,
     /// The id of the printer profile to start with (empty: none).
     pub default_printer: String,
     /// The scheme of keyboard shortcuts the window starts with.
@@ -229,6 +231,7 @@ impl Default for AppConfig {
             arrange_on_add: true,
             ui_hints: true,
             peek_wall_alpha: PEEK_WALL_ALPHA_DEFAULT,
+            leave_wait_s: 10.0,
             limit_overrides: Vec::new(),
             mesh_max_range_mm: 1.0,
             mesh_max_step_mm: 0.3,
@@ -316,6 +319,10 @@ impl AppConfig {
                 "report_short_layer_s" => {
                     c.report_short_layer_s =
                         kv::float_in(&e.key, &e.value, 0.0, 600.0).map_err(|x| at(x.to_string()))?
+                }
+                "leave_stop_wait" => {
+                    c.leave_wait_s =
+                        kv::float_in(&e.key, &e.value, 1.0, 600.0).map_err(|x| at(x.to_string()))?
                 }
                 "queue_refuse_duplicates" => {
                     c.queue_refuse_duplicates =
@@ -500,6 +507,7 @@ impl AppConfig {
         for (name, value) in &self.entry_keys {
             s.push_str(&format!("{}{name} = {value}\n", crate::userkeys::PREFIX));
         }
+        s.push_str(&format!("leave_stop_wait = {}\n", self.leave_wait_s));
         s.push_str(&format!(
             "price_filament_per_kg = {}\nprice_resin_per_litre = {}\nresin_waste_percent = {}\nreport_slowest_layers = {}\nreport_short_layer_s = {}\nqueue_refuse_duplicates = {}\nqueue_max_waiting = {}\nlimit_gcode_head_kib = {}\nlimit_gcode_tail_kib = {}\nlimit_gcode_thumbnails = {}\n",
             self.price_filament_per_kg,

@@ -39,6 +39,9 @@ pub(super) struct LinkUi {
     kept: Option<(String, bool)>,
     /// The order that waits for the person to say yes.
     confirm: Option<Order>,
+    /// The nozzle and the bed that were asked to heat from here and that the printer has not reported yet.
+    #[allow(dead_code)]
+    pub(super) heat_pending: [bool; 2],
     /// What the last action of the panel has to say.
     note: Option<String>,
     move_mm: f64,
@@ -76,6 +79,7 @@ impl Default for LinkUi {
             session_code: None,
             kept: None,
             confirm: None,
+            heat_pending: [false; 2],
             note: None,
             move_mm: 1.0,
             extrude_mm: 5.0,
@@ -288,6 +292,22 @@ impl App {
         }
     }
 
+    /// Sends an order the person said yes to, and keeps in mind a heater that was asked on until the printer reports it.
+    pub(super) fn link_send(&mut self, order: Order) {
+        let lang = self.lang();
+        let Some(link) = self.direct.link.as_ref() else {
+            return;
+        };
+        match link.order(order.clone(), true) {
+            Ok(()) => match order {
+                Order::Nozzle(c) => self.direct.heat_pending[0] = c > 0,
+                Order::Bed(c) => self.direct.heat_pending[1] = c > 0,
+                _ => {}
+            },
+            Err(r) => self.direct.note = Some(refusal_text(&r, lang)),
+        }
+    }
+
     /// What a button of the ribbon asks of the printer.
     pub(super) fn link_ribbon(&mut self, act: BambuAct) {
         match act {
@@ -371,11 +391,7 @@ impl App {
         match answer {
             Some(true) => {
                 self.direct.confirm = None;
-                if let Some(link) = self.direct.link.as_ref() {
-                    if let Err(r) = link.order(order, true) {
-                        self.direct.note = Some(refusal_text(&r, lang));
-                    }
-                }
+                self.link_send(order);
             }
             Some(false) => self.direct.confirm = None,
             None => {}

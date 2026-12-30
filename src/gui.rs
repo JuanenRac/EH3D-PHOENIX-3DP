@@ -64,6 +64,7 @@ use std::sync::{Arc, Mutex};
 
 mod bambu_panel;
 mod fleet;
+mod leave;
 #[cfg(test)]
 mod paneltests;
 mod ribbonui;
@@ -322,6 +323,11 @@ struct App {
     mine: crate::my_printers::Session,
     /// The window with what does not exist yet.
     show_not_yet: bool,
+    /// The question asked before the window closes while a heater is on, and whether it was settled that it closes.
+    #[allow(dead_code)]
+    leave: Option<leave::Leave>,
+    #[allow(dead_code)]
+    leaving: bool,
     /// The notice of a new version: only in the window a person runs, never in the picture mode.
     notice: Option<Notifier>,
     /// What the notice does is shown after it was turned on, until the person closes it.
@@ -450,6 +456,8 @@ impl App {
             wss: crate::wss_view::Session::new(),
             mine: crate::my_printers::Session::default(),
             show_not_yet: false,
+            leave: None,
+            leaving: false,
             notice: None,
             notice_explain: false,
             look: state.config.theme.palette(),

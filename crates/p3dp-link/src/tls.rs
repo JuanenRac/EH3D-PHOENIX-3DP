@@ -227,6 +227,13 @@ pub mod sim {
         }
     }
 
+    /// The target that a line of G-code in a message sets, after `code` (`M104 S` or `M140 S`).
+    fn target_of(message: &str, code: &str) -> Option<f64> {
+        let rest = message.split_once(code)?.1;
+        let figure: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        figure.parse().ok()
+    }
+
     struct Core {
         certificate: Vec<u8>,
         serial: String,
@@ -364,6 +371,14 @@ pub mod sim {
                         .any(|c| text.contains(&format!("\"command\":\"{c}\"")))
                     {
                         core.seen.orders.push(text.clone());
+                    }
+                    if text.contains("\"command\":\"gcode_line\"") {
+                        if let Some(c) = target_of(&text, "M104 S") {
+                            core.machine.nozzle_target = c;
+                        }
+                        if let Some(c) = target_of(&text, "M140 S") {
+                            core.machine.bed_target = c;
+                        }
                     }
                     for control in ["pause", "resume", "stop"] {
                         if text.contains(&format!("\"command\":\"{control}\"")) {
