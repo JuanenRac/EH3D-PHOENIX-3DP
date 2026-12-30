@@ -58,7 +58,7 @@ mod tests {
         let config = a.state.config.bambu.clone();
         let target = config.target(Some(Secret::new(CODE))).unwrap();
         let connectors: Connectors = Arc::new(move || {
-            let mut printer = SimPrinter::new(CERT, SERIAL, CODE);
+            let printer = SimPrinter::new(CERT, SERIAL, CODE);
             printer.set_machine(machine.clone());
             if refused {
                 printer.fail(Some(Failure::Refused));
