@@ -135,6 +135,8 @@ pub enum Warning {
     /// A part of the layer is thinner than the perimeters asked for: it has fewer of them or none, or the walls of a hollow part are so close that the lines of one face lie on
     /// those of the other and more plastic is laid than fits.
     ThinRegion { layer: usize },
+    /// Two bodies of the model lie over each other from this layer: the part they share is left empty, because the inside of a layer is counted odd or even.
+    OverlappingBodies { layer: usize },
 }
 
 /// The plan.
@@ -305,17 +307,32 @@ pub fn plan(mesh: &Mesh, machine: &Machine, config: &SliceConfig) -> Result<Plan
         )?);
         bottom += h;
     }
+    let overlapping = outlines.iter().position(|o| geom::bodies_overlap(o));
     // the supports, decided on the whole stack of cuts
     let supports = support_paths(&outlines, &heights, config)?;
     // the paths
     let mut layers = Vec::with_capacity(heights.len() + raft);
     let mut warnings = Vec::new();
+    if let Some(layer) = overlapping {
+        warnings.push(Warning::OverlappingBodies { layer });
+    }
     let mut top = 0.0;
     let mut state = State {
         head: [0.0, 0.0],
         seams: Vec::new(),
     };
-    // the raft first: the part stands on it
+    // the raft first: the part stands on it, and so do the supports that reach the bed
+    let mut under = Vec::new();
+    if raft > 0 {
+        let first = supports.first().map_or(&[][..], Vec::as_slice);
+        under = adhesion::footprints_of(first, config.raft_margin_mm);
+        for p in under.iter_mut().flatten() {
+            *p = [
+                p[0].clamp(margin, bx - margin),
+                p[1].clamp(margin, by - margin),
+            ];
+        }
+    }
     let mut raft_top = 0.0;
     for (k, h) in raft_heights.iter().enumerate() {
         raft_top += h;
@@ -323,7 +340,7 @@ pub fn plan(mesh: &Mesh, machine: &Machine, config: &SliceConfig) -> Result<Plan
             index: k,
             z_mm: raft_top,
             height_mm: *h,
-            paths: adhesion::raft_paths(&outlines[0], config, k, raft, *h, &mut state.head),
+            paths: adhesion::raft_paths(&outlines[0], &under, config, k, raft, *h, &mut state.head),
         });
     }
     for (i, h) in heights.iter().enumerate() {

@@ -332,6 +332,109 @@ pub fn scan_lines(loops: &[Loop], horizontal: bool, spacing: f64, min_len: f64) 
     out
 }
 
+/// The lines of [`scan_lines`] over several sets of loops taken as one region: where two sets overlap the line is there once, with no gap.
+pub fn scan_lines_union(
+    groups: &[Vec<Loop>],
+    horizontal: bool,
+    spacing: f64,
+    min_len: f64,
+) -> Vec<(P, P)> {
+    // the coordinate along the line and the one across it
+    let along = usize::from(!horizontal);
+    let across = 1 - along;
+    let mut all: Vec<(P, P)> = groups
+        .iter()
+        .flat_map(|g| scan_lines(g, horizontal, spacing, 0.0))
+        .collect();
+    all.sort_by(|a, b| {
+        a.0[across]
+            .total_cmp(&b.0[across])
+            .then(a.0[along].total_cmp(&b.0[along]))
+    });
+    let mut out: Vec<(P, P)> = Vec::new();
+    for (p, q) in all {
+        match out.last_mut() {
+            Some(last) if last.0[across] == p[across] && p[along] <= last.1[along] => {
+                if q[along] > last.1[along] {
+                    last.1 = q;
+                }
+            }
+            _ => out.push((p, q)),
+        }
+    }
+    out.retain(|(p, q)| q[along] - p[along] >= min_len);
+    out
+}
+
+/// Whether two bodies of a cut lie over each other: two outer loops whose sides cross, or an outer loop that lies inside material already. The inside of a layer is counted
+/// odd or even, so the part that two bodies share would be left empty.
+pub fn bodies_overlap(loops: &[Loop]) -> bool {
+    let boxes: Vec<Option<(P, P)>> = loops
+        .iter()
+        .map(|l| bounds(std::slice::from_ref(l)))
+        .collect();
+    let near = |i: usize, j: usize| match (boxes[i], boxes[j]) {
+        (Some(a), Some(b)) => {
+            a.0[0] < b.1[0] && b.0[0] < a.1[0] && a.0[1] < b.1[1] && b.0[1] < a.1[1]
+        }
+        _ => false,
+    };
+    let turns: Vec<i32> = loops
+        .iter()
+        .map(|l| if area(l) > 0.0 { 1 } else { -1 })
+        .collect();
+    // an outer loop inside material: what the loops around it count is one or more
+    for (i, a) in loops.iter().enumerate() {
+        if turns[i] < 0 {
+            continue;
+        }
+        let around: Vec<usize> = (0..loops.len()).filter(|&j| j != i && near(i, j)).collect();
+        if around.is_empty() {
+            continue;
+        }
+        // a point that touches no other loop, so that it is clearly inside or outside each
+        let free = a.iter().find(|p| {
+            around.iter().all(|&j| {
+                crate::support::distance_to_loops(**p, std::slice::from_ref(&loops[j])) > 1e-6
+            })
+        });
+        let Some(p) = free else {
+            continue;
+        };
+        let count: i32 = around
+            .iter()
+            .filter(|&&j| inside(*p, std::slice::from_ref(&loops[j])))
+            .map(|&j| turns[j])
+            .sum();
+        if count >= 1 {
+            return true;
+        }
+    }
+    // two outer loops whose sides cross, as two bars in a cross do with no corner of one inside the other
+    let mut sides: Vec<(usize, P, P)> = Vec::new();
+    for (i, l) in loops.iter().enumerate() {
+        if turns[i] < 0 || !(0..loops.len()).any(|j| j != i && turns[j] > 0 && near(i, j)) {
+            continue;
+        }
+        for k in 0..l.len() {
+            sides.push((i, l[k], l[(k + 1) % l.len()]));
+        }
+    }
+    sides.sort_by(|a, b| a.1[0].min(a.2[0]).total_cmp(&b.1[0].min(b.2[0])));
+    for (k, &(i, a, b)) in sides.iter().enumerate() {
+        let end = a[0].max(b[0]);
+        for &(j, c, d) in &sides[k + 1..] {
+            if c[0].min(d[0]) > end {
+                break;
+            }
+            if i != j && cross(a, b, c, d).is_some() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,6 +496,23 @@ mod tests {
         // a line that goes back on itself is not straight
         let back = without_collinear(&[[0.0, 0.0], [2.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
         assert_eq!(back.len(), 4);
+    }
+
+    #[test]
+    fn bodies_that_lie_over_each_other_are_found_and_apart_or_nested_ones_are_not() {
+        let a = square(0.0, 0.0, 10.0, 10.0);
+        assert!(bodies_overlap(&[a.clone(), square(5.0, 5.0, 15.0, 15.0)]));
+        // two bars in a cross: no corner of one is inside the other
+        assert!(bodies_overlap(&[
+            square(0.0, 4.0, 20.0, 6.0),
+            square(9.0, 0.0, 11.0, 10.0)
+        ]));
+        // one body wholly inside another
+        assert!(bodies_overlap(&[a.clone(), square(2.0, 2.0, 4.0, 4.0)]));
+        assert!(!bodies_overlap(&[a.clone(), square(12.0, 0.0, 20.0, 10.0)]));
+        // a tube, and a pin in its hole
+        let hole = reversed(&square(2.0, 2.0, 8.0, 8.0));
+        assert!(!bodies_overlap(&[a, hole, square(4.0, 4.0, 6.0, 6.0)]));
     }
 
     #[test]

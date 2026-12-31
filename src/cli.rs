@@ -2703,8 +2703,11 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
     );
     out.push_str(&notes);
     for w in &plan.warnings {
-        let p3dp_slicer::Warning::ThinRegion { layer } = w;
-        out.push_str(&fill(Msg::WarnThin.tr(state.lang), &[&layer.to_string()]));
+        let (text, layer) = match w {
+            p3dp_slicer::Warning::ThinRegion { layer } => (Msg::WarnThin, layer),
+            p3dp_slicer::Warning::OverlappingBodies { layer } => (Msg::WarnBodies, layer),
+        };
+        out.push_str(&fill(text.tr(state.lang), &[&layer.to_string()]));
         out.push('\n');
     }
     if let Some(s) = &several {

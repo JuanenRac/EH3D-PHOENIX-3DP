@@ -7,7 +7,7 @@
 //! the preview shows them, the time counts them and the G-code writes them; and a loop that would leave the bed is caught by the same check as every other path.
 
 use crate::config::SliceConfig;
-use crate::geom::{area, inset, scan_lines, Loop, P};
+use crate::geom::{area, inset, scan_lines_union, Loop, P};
 use crate::infill::order_paths;
 use crate::plan::{Kind, Path};
 
@@ -71,10 +71,37 @@ pub fn brim_paths(outline: &[Loop], cfg: &SliceConfig, height: f64, head: &mut P
     order_paths(ring_paths(outline, &distances, w), head)
 }
 
+/// A box round each stretch of the lines of `paths`, `margin` wide and past its ends: what a raft has to cover under the supports of the first layer.
+pub fn footprints_of(paths: &[Path], margin: f64) -> Vec<Loop> {
+    let mut out = Vec::new();
+    for p in paths {
+        let n = p.points.len();
+        let stretches = if p.closed { n } else { n.saturating_sub(1) };
+        for i in 0..stretches {
+            let (a, b) = (p.points[i], p.points[(i + 1) % n]);
+            let len = crate::geom::dist(a, b);
+            if len < 1e-9 {
+                continue;
+            }
+            let reach = margin.max(0.0) + p.width_mm / 2.0;
+            let u = [(b[0] - a[0]) / len * reach, (b[1] - a[1]) / len * reach];
+            out.push(vec![
+                [a[0] - u[0] + u[1], a[1] - u[1] - u[0]],
+                [b[0] + u[0] + u[1], b[1] + u[1] - u[0]],
+                [b[0] + u[0] - u[1], b[1] + u[1] + u[0]],
+                [a[0] - u[0] - u[1], a[1] - u[1] + u[0]],
+            ]);
+        }
+    }
+    out
+}
+
 /// The lines of layer `k` of a raft of `count` layers: straight lines over the first layer of the part and `raft_margin_mm` beyond it, turning by a right angle on each layer; the
-/// lowest layer of a raft of several is spaced out, so it holds to the bed and the next ones lie across it.
+/// lowest layer of a raft of several is spaced out, so it holds to the bed and the next ones lie across it. `under` are more places to cover (the supports of the first
+/// layer). Where the margins of two parts overlap, the raft is there once.
 pub fn raft_paths(
     outline: &[Loop],
+    under: &[Loop],
     cfg: &SliceConfig,
     k: usize,
     count: usize,
@@ -89,7 +116,14 @@ pub fn raft_paths(
     } else {
         outline.iter().filter(|l| area(l) > 0.0).cloned().collect()
     };
-    let paths: Vec<Path> = scan_lines(&footprint, k.is_multiple_of(2), spacing, (w * 0.5).max(0.2))
+    // each loop is a region of its own, so that two that overlap do not cancel each other
+    let groups: Vec<Vec<Loop>> = footprint
+        .into_iter()
+        .chain(under.iter().cloned())
+        .map(|l| vec![l])
+        .collect();
+    let lines = scan_lines_union(&groups, k.is_multiple_of(2), spacing, (w * 0.5).max(0.2));
+    let paths: Vec<Path> = lines
         .into_iter()
         .map(|(a, b)| Path {
             kind: Kind::Raft,
@@ -182,13 +216,42 @@ mod tests {
     }
 
     #[test]
+    fn the_raft_has_no_hole_between_two_near_parts_and_goes_under_the_supports() {
+        let mut c = cfg();
+        c.raft_margin_mm = 3.0;
+        let parts = [
+            square(50.0, 50.0, 60.0, 60.0),
+            square(62.0, 50.0, 72.0, 60.0),
+        ];
+        let pillar = [Path {
+            kind: Kind::Support,
+            points: vec![[90.0, 55.0], [95.0, 55.0]],
+            closed: false,
+            width_mm: 0.45,
+        }];
+        let under = footprints_of(&pillar, c.raft_margin_mm);
+        let mut head = [0.0, 0.0];
+        // an even layer has its lines along x
+        let p = raft_paths(&parts, &under, &c, 2, 3, 0.2, &mut head);
+        let covered = |x: f64| {
+            p.iter().any(|l| {
+                let (a, b) = (l.points[0], l.points[1]);
+                a[0].min(b[0]) <= x && x <= a[0].max(b[0]) && (a[1] - 55.0).abs() < 1.0
+            })
+        };
+        assert!(covered(61.0), "the margins of the two parts overlap there");
+        assert!(covered(92.0), "there is a support there");
+        assert!(!covered(80.0));
+    }
+
+    #[test]
     fn the_raft_covers_the_part_and_its_margin_and_turns_on_each_layer() {
         let mut c = cfg();
         c.raft_margin_mm = 3.0;
         let part = [square(50.0, 50.0, 70.0, 70.0)];
         let mut head = [0.0, 0.0];
-        let a = raft_paths(&part, &c, 1, 3, 0.2, &mut head);
-        let b = raft_paths(&part, &c, 2, 3, 0.2, &mut head);
+        let a = raft_paths(&part, &[], &c, 1, 3, 0.2, &mut head);
+        let b = raft_paths(&part, &[], &c, 2, 3, 0.2, &mut head);
         let horizontal = |p: &[Path]| {
             p.iter()
                 .all(|x| (x.points[0][1] - x.points[1][1]).abs() < 1e-9)
@@ -201,8 +264,8 @@ mod tests {
             "{lo:?} {hi:?}"
         );
         // the lowest layer of several is spaced out
-        let base = raft_paths(&part, &c, 0, 3, 0.2, &mut head);
-        let solid = raft_paths(&part, &c, 0, 1, 0.2, &mut head);
+        let base = raft_paths(&part, &[], &c, 0, 3, 0.2, &mut head);
+        let solid = raft_paths(&part, &[], &c, 0, 1, 0.2, &mut head);
         assert!(
             base.len() * 3 < solid.len() * 2 + 2,
             "{} {}",

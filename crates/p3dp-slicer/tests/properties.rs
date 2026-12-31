@@ -58,6 +58,34 @@ fn ring_point(n: usize, i: usize, r: f64, z: f64) -> [f64; 3] {
     [r * a.cos(), r * a.sin(), z]
 }
 
+/// Two bodies of one mesh that lie over each other are told: the part they share would be left empty.
+#[test]
+fn two_bodies_that_overlap_in_one_mesh_are_told() {
+    let soup = |shift: f64| -> Mesh {
+        let c = cube(10.0);
+        let mut all: Vec<Tri> = Vec::new();
+        for s in [0.0, shift] {
+            all.extend(c.triangles.iter().map(|t| {
+                t.map(|i| {
+                    let v = c.vertices[i as usize].mm();
+                    [v[0] + s, v[1] + s / 2.0, v[2]]
+                })
+            }));
+        }
+        mesh_of(&all)
+    };
+    let machine = machine(Dialect::Marlin);
+    let told = plan(&soup(5.0), &machine, &SliceConfig::default()).unwrap();
+    assert!(
+        told.warnings
+            .contains(&p3dp_slicer::Warning::OverlappingBodies { layer: 0 }),
+        "{:?}",
+        told.warnings
+    );
+    let apart = plan(&soup(30.0), &machine, &SliceConfig::default()).unwrap();
+    assert!(apart.warnings.is_empty(), "{:?}", apart.warnings);
+}
+
 /// The walls of a tube that are thinner than the lines of its two faces need are told or refused; a wall with room for them is not.
 #[test]
 fn a_thin_wall_of_a_hollow_part_is_told_and_one_with_room_is_not() {

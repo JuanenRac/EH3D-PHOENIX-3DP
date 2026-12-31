@@ -30,6 +30,8 @@ All notable changes to this project are documented here.
 - The queue of the server is read page by page, so a waiting job behind more than fifty others is seen, also by the check of repeated names and of how many wait.
 - `build.bat` and `build-test.bat` now return the code of a build that failed.
 - `SECURITY.md` lists the connections the program can make instead of saying that it sends nothing.
+- A raft now covers the supports that reach the bed, and has no hole where the margins of two parts overlap.
+- Two bodies of one model that lie over each other are now told when slicing: the part they share is left empty.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
