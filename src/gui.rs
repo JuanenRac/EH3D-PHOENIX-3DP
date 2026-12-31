@@ -252,7 +252,6 @@ struct App {
     printer_filter: PrinterFilter,
     filament_filter: FilamentFilter,
     filament_id: Option<String>,
-    nozzle_mm: f64,
     /// The nozzle on the printer is a hardened one, so a filament filled with fibre can be used.
     nozzle_hardened: bool,
     preview: PreviewState,
@@ -494,7 +493,6 @@ impl App {
             printer_filter: PrinterFilter::default(),
             filament_filter: FilamentFilter::default(),
             filament_id: None,
-            nozzle_mm: 0.4,
             nozzle_hardened: false,
             preview: PreviewState::looking_inside(args.peek),
             studio,
@@ -690,7 +688,7 @@ impl App {
     /// What a slice would be made with now.
     fn recipe(&self) -> Recipe {
         let nozzle = Nozzle {
-            diameter_mm: self.nozzle_mm,
+            diameter_mm: self.preview.config.nozzle_diameter_mm,
             hardened: self.nozzle_hardened,
         };
         Recipe::new(
@@ -843,10 +841,24 @@ impl App {
         self.add_part(demo::DEMO_NAME, demo::goblet(), Vec::new());
     }
 
+    /// The nozzle chosen in the window is the one of the settings, the only place it is kept: a project opens with its own, and the slice uses what is shown. The process
+    /// that was chosen is applied again, since its line width and layer heights go with the nozzle.
+    fn set_nozzle(&mut self, mm: f64) {
+        self.preview.config.nozzle_diameter_mm = mm;
+        let Some(level) = self.process else {
+            return;
+        };
+        let printer = self.state.printer().map_or(String::new(), |p| p.id.clone());
+        if let Err(e) = machine_view::apply_process(&mut self.preview.config, level, &printer, mm) {
+            self.process = None;
+            self.state.status = Status::Problem(e);
+        }
+    }
+
     /// The filament that is chosen, with the nozzle.
     fn chosen_filament(&self) -> Option<(FilamentProfile, Nozzle)> {
         let nozzle = Nozzle {
-            diameter_mm: self.nozzle_mm,
+            diameter_mm: self.preview.config.nozzle_diameter_mm,
             hardened: self.nozzle_hardened,
         };
         self.filament_id
@@ -1540,7 +1552,7 @@ impl App {
         });
         ui.checkbox(&mut self.nozzle_hardened, Msg::NozzleHardened.tr(lang));
         let nozzle = Nozzle {
-            diameter_mm: self.nozzle_mm,
+            diameter_mm: self.preview.config.nozzle_diameter_mm,
             hardened: self.nozzle_hardened,
         };
         // the filter follows the nozzle when it is changed
@@ -1557,16 +1569,25 @@ impl App {
         if let Some(p) = self.state.printer() {
             let nozzles = p.nozzles_mm.clone();
             if !nozzles.is_empty() {
+                let now = self.preview.config.nozzle_diameter_mm;
+                let mut chosen = now;
                 ui.horizontal(|ui| {
                     ui.label(Msg::Nozzle.tr(lang));
                     egui::ComboBox::from_id_salt("nozzle")
-                        .selected_text(format!("{} mm", self.nozzle_mm))
+                        .selected_text(format!("{now} mm"))
                         .show_ui(ui, |ui| {
                             for n in &nozzles {
-                                ui.selectable_value(&mut self.nozzle_mm, *n, format!("{n} mm"));
+                                ui.selectable_value(&mut chosen, *n, format!("{n} mm"));
                             }
                         });
                 });
+                if chosen != now {
+                    self.set_nozzle(chosen);
+                }
+                if !nozzles.iter().any(|n| (n - chosen).abs() < 1e-9) {
+                    let told = fill(Msg::FitNozzle.tr(lang), &[&chosen.to_string()]);
+                    ui.label(egui::RichText::new(told).color(col(self.look.danger)));
+                }
             }
         }
         let printer = self.state.printer().cloned();
@@ -1639,8 +1660,8 @@ impl App {
             return;
         };
         let printer = self.state.printer().map_or(String::new(), |p| p.id.clone());
-        match machine_view::apply_process(&mut self.preview.config, level, &printer, self.nozzle_mm)
-        {
+        let nozzle_mm = self.preview.config.nozzle_diameter_mm;
+        match machine_view::apply_process(&mut self.preview.config, level, &printer, nozzle_mm) {
             Ok(()) => self.process = chosen,
             Err(e) => self.state.status = Status::Problem(e),
         }

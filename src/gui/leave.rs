@@ -489,6 +489,18 @@ mod tests {
     }
 
     #[test]
+    fn the_nozzle_of_the_settings_is_the_one_the_window_slices_with() {
+        let mut a = app();
+        a.filament_id = a.filaments.profiles.first().map(|f| f.id.clone());
+        // as a project opened with its own nozzle leaves the settings
+        a.preview.config.nozzle_diameter_mm = 0.6;
+        let (_, nozzle) = a.chosen_filament().expect("a filament is chosen");
+        assert_eq!(nozzle.diameter_mm, 0.6);
+        a.set_nozzle(0.8);
+        assert_eq!(a.preview.config.nozzle_diameter_mm, 0.8);
+    }
+
+    #[test]
     fn cold_heaters_close_without_a_question() {
         let ctx = egui::Context::default();
         let mut s = Shell::new(app(), false);
