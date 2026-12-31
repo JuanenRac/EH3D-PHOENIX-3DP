@@ -1295,6 +1295,47 @@ fn slice_takes_a_project_and_the_filament_chosen_in_it() {
 }
 
 #[test]
+fn slice_uses_the_process_and_the_g_code_of_a_project_and_says_what_changes() {
+    let dir = folder("slice_extras");
+    let path = dir.join("job.eh3d");
+    let mut contents = work();
+    contents.start_gcode = Some("G92 E0\n".into());
+    contents.process_profile = Some("perimeters = 6\n".into());
+    save(&path, &contents);
+    let settings = dir.join("used.txt");
+    let slice = |more: &[&str]| {
+        let mut args = vec!["slice".to_string(), text(&path)];
+        args.extend([
+            "--save-settings".to_string(),
+            text(&settings),
+            "--force".to_string(),
+            "--no-ask".to_string(),
+        ]);
+        args.extend(more.iter().map(ToString::to_string));
+        cli::run(&args, Some("en"))
+    };
+    let walls = || {
+        SliceConfig::from_text(&fs::read_to_string(&settings).unwrap())
+            .unwrap()
+            .perimeters
+    };
+    let done = slice(&[]);
+    assert_eq!(done.code, 0, "{} {}", done.out, done.err);
+    assert!(done.err.contains("perimeters:"), "{}", done.err);
+    assert!(done.err.contains("+ G92 E0"), "{}", done.err);
+    assert_eq!(walls(), 6);
+    // your own flag goes over the profile
+    let done = slice(&["--set", "perimeters=3"]);
+    assert_eq!(done.code, 0, "{} {}", done.out, done.err);
+    assert_eq!(walls(), 3);
+    let done = slice(&["--no-project-extras"]);
+    assert_eq!(done.code, 0, "{} {}", done.out, done.err);
+    assert!(!done.err.contains("G92 E0"), "{}", done.err);
+    assert_ne!(walls(), 6);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_filament_of_a_project_with_the_name_of_one_of_the_database_and_other_values_is_a_choice() {
     use eh3dfile::{filament_clash, filament_differences, filament_twin};
     let catalog = FilamentCatalog::builtin().unwrap();

@@ -44,6 +44,7 @@ pub mod panels;
 pub mod preflight;
 pub mod preview;
 pub mod project;
+pub mod project_use;
 pub mod report;
 pub mod ribbon;
 pub mod sequence_check;
