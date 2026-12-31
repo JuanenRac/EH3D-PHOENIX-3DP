@@ -94,7 +94,7 @@ pub(super) struct SuiteState {
     /// The content hash of the branch of the program when it was read or written.
     seen: Option<String>,
     /// What the window held when the branch was read or written, to know what changed since.
-    loaded: Option<Contents>,
+    pub(super) loaded: Option<Contents>,
     pub ask: Option<Ask>,
     pub ask_text: String,
     pub extract_branch: String,
@@ -506,7 +506,7 @@ impl App {
     }
 
     /// Whether the bed or its settings have something the project does not.
-    fn suite_unsaved(&self) -> bool {
+    pub(super) fn suite_unsaved(&self) -> bool {
         let mut work = self.suite_work();
         match &self.suite.loaded {
             Some(loaded) => {
@@ -1501,7 +1501,7 @@ impl App {
         let path = PathBuf::from(text);
         match ask {
             Ask::Open => {
-                self.suite_open(&path);
+                self.open_project(&path);
             }
             Ask::SaveAs => {
                 self.suite_save_as(&path);

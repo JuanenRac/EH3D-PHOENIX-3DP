@@ -187,6 +187,11 @@ impl Studio {
         Some(id)
     }
 
+    /// The count of the changes of the bed: the same number means the same bed.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     fn touched(&mut self) {
         self.changed = true;
         self.stale = true;

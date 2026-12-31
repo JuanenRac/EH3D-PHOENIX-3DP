@@ -343,6 +343,10 @@ struct App {
     /// The question asked before the window closes while a heater is on, and whether it was settled that it closes.
     leave: Option<leave::Leave>,
     leaving: bool,
+    /// What waits for the person to say whether the work that is not saved is thrown away.
+    discard: Option<leave::Discard>,
+    /// The bed as it was when it was last saved as a 3MF project.
+    saved_revision: Option<u64>,
     /// The notice of a new version: only in the window a person runs, never in the picture mode.
     notice: Option<Notifier>,
     /// What the notice does is shown after it was turned on, until the person closes it.
@@ -476,6 +480,8 @@ impl App {
             close_held: false,
             leave: None,
             leaving: false,
+            discard: None,
+            saved_revision: None,
             notice: None,
             notice_explain: false,
             look: state.config.theme.palette(),
@@ -573,7 +579,7 @@ impl App {
     fn open_model(&mut self) {
         let path = self.path_text.trim().to_string();
         if crate::suitecore::is_project(Path::new(&path)) {
-            self.suite_open(Path::new(&path));
+            self.open_project(Path::new(&path));
             return;
         }
         match self.state.read_model_file_noted(&path) {
@@ -616,6 +622,7 @@ impl App {
         let path = self.save_text.trim().to_string();
         let replace = self.saved_path.as_deref() == Some(path.as_str());
         if self.state.save_project(&path, replace) {
+            self.saved_revision = Some(self.studio.revision());
             self.saved_path = Some(path.clone());
             self.recent_added.push(path);
         }
@@ -696,6 +703,18 @@ impl App {
         }
     }
 
+    /// An empty bed with no project.
+    fn new_bed(&mut self) {
+        self.studio.clear_all();
+        self.preview.forget();
+        self.saved_path = None;
+        self.saved_revision = None;
+        self.suite_forget();
+        self.studio.sync(&mut self.state);
+        self.state.status = Status::None;
+        self.note = None;
+    }
+
     /// What the menus need to know to turn entries on and off.
     fn menu_facts(&self) -> MenuFacts {
         MenuFacts {
@@ -726,13 +745,9 @@ impl App {
         match cmd {
             Cmd::Std(a) => match a {
                 StdAction::New => {
-                    self.studio.clear_all();
-                    self.preview.forget();
-                    self.saved_path = None;
-                    self.suite_forget();
-                    self.studio.sync(&mut self.state);
-                    self.state.status = Status::None;
-                    self.note = None;
+                    if self.may_discard(leave::Discard::New) {
+                        self.new_bed();
+                    }
                 }
                 StdAction::Open => self.ask_open(),
                 StdAction::Save => self.ask_save(false),

@@ -31,6 +31,14 @@ pub(super) enum Leave {
     Closing,
 }
 
+/// What would throw the work that is not saved away.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Discard {
+    New,
+    Open(std::path::PathBuf),
+    Close,
+}
+
 /// Whether the printer says it has a print under way, which it carries with or without this window.
 fn carried(state: Option<JobState>) -> bool {
     matches!(
@@ -46,6 +54,94 @@ fn carried(state: Option<JobState>) -> bool {
 }
 
 impl App {
+    /// Whether the bed holds work that would be lost.
+    pub(super) fn unsaved_work(&self) -> bool {
+        // the window of a picture keeps nothing
+        if self.shot.is_some() {
+            return false;
+        }
+        // with no project of the suite, a bed saved as it is now is not lost
+        if self.suite.loaded.is_none() && self.saved_revision == Some(self.studio.revision()) {
+            return false;
+        }
+        self.suite_unsaved()
+    }
+
+    /// `true` when `what` may be done at once; with work that is not saved the person is asked first and it waits.
+    pub(super) fn may_discard(&mut self, what: Discard) -> bool {
+        if self.unsaved_work() {
+            self.discard = Some(what);
+            return false;
+        }
+        true
+    }
+
+    /// Opens a project of the suite in place of the bed, after the question when there is work to lose.
+    pub(super) fn open_project(&mut self, path: &std::path::Path) {
+        if self.may_discard(Discard::Open(path.to_path_buf())) {
+            self.suite_open(path);
+        }
+    }
+
+    /// The person said that the work is not to be kept: what was waiting is done.
+    pub(super) fn discard_work(&mut self, ctx: &egui::Context) {
+        match self.discard.take() {
+            Some(Discard::New) => self.new_bed(),
+            Some(Discard::Open(path)) => {
+                self.suite_open(&path);
+            }
+            Some(Discard::Close) => {
+                self.leaving = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                ctx.request_repaint();
+            }
+            None => {}
+        }
+    }
+
+    /// The person asked to save first. What was waiting goes on when the project was saved at once; when a name or a yes is needed it is asked, and the order is given again.
+    pub(super) fn save_then_discard(&mut self, ctx: &egui::Context) {
+        match self.suite_save() {
+            suite::Step::Done => self.discard_work(ctx),
+            suite::Step::NeedsName => {
+                self.discard = None;
+                self.suite_prompt(suite::Ask::SaveAs);
+            }
+            _ => self.discard = None,
+        }
+    }
+
+    fn discard_window(&mut self, ctx: &egui::Context) {
+        if self.discard.is_none() {
+            return;
+        }
+        let lang = self.lang();
+        let (mut save, mut drop_it, mut stay) = (false, false, false);
+        egui::Window::new(Msg::DiscardTitle.tr(lang))
+            .id(egui::Id::unique("discard"))
+            .order(egui::Order::Foreground)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.set_max_width(440.0);
+                ui.add(egui::Label::new(Msg::DiscardText.tr(lang)).wrap());
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    save = ui.button(Msg::DiscardSave.tr(lang)).clicked();
+                    drop_it = ui.button(Msg::DiscardDont.tr(lang)).clicked();
+                    stay = ui.button(Msg::CancelAction.tr(lang)).clicked();
+                });
+            });
+        if save {
+            self.save_then_discard(ctx);
+        } else if drop_it {
+            self.discard_work(ctx);
+        } else if stay {
+            self.discard = None;
+        }
+    }
+
     /// Whether the printer of the direct link has a print under way.
     fn print_carried(&self) -> bool {
         self.link_snapshot().is_some_and(|l| carried(l.state.state))
@@ -93,6 +189,9 @@ impl App {
             match self.leave {
                 None if self.print_carried() => self.leave = Some(Leave::Printing),
                 None if self.heaters_held() => self.leave = Some(Leave::Asking),
+                None | Some(Leave::Closing) if self.unsaved_work() => {
+                    self.discard = Some(Discard::Close)
+                }
                 None | Some(Leave::Closing) => self.leaving = true,
                 Some(_) => {}
             }
@@ -105,6 +204,7 @@ impl App {
         }
         self.leave_drive(ctx);
         self.leave_window(ctx);
+        self.discard_window(ctx);
     }
 
     /// Asks the heaters off; the window closes when the printer confirms it.
@@ -145,8 +245,12 @@ impl App {
         }
         if self.leave == Some(Leave::Closing) {
             self.leave = None;
-            self.leaving = true;
-            ctx.send_viewport_cmd(ViewportCommand::Close);
+            if self.unsaved_work() {
+                self.discard = Some(Discard::Close);
+            } else {
+                self.leaving = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
             ctx.request_repaint();
         }
     }
@@ -350,6 +454,38 @@ mod tests {
         let state = s.app.borrow().link_snapshot().unwrap().state;
         assert_eq!(state.nozzle.target, Some(0.0));
         assert_eq!(state.bed.target, Some(0.0));
+    }
+
+    #[test]
+    fn new_and_the_close_box_ask_before_the_work_on_the_bed_is_thrown_away() {
+        let ctx = egui::Context::default();
+        let mut s = Shell::new(app(), false);
+        s.app.borrow_mut().load_demo();
+        frame(&mut s, &ctx, false);
+        s.app.borrow_mut().run_cmd(Cmd::Std(StdAction::New), &ctx);
+        assert_eq!(s.app.borrow().discard, Some(Discard::New));
+        assert!(!s.app.borrow().studio.plate.is_empty(), "nothing was lost");
+        for lang in Lang::ALL {
+            s.app.borrow_mut().state.lang = lang;
+            frame(&mut s, &ctx, false);
+        }
+        s.app.borrow_mut().discard = None;
+        assert!(frame(&mut s, &ctx, true).contains(&ViewportCommand::CancelClose));
+        assert_eq!(s.app.borrow().discard, Some(Discard::Close));
+        assert!(!s.app.borrow().leaving);
+        // not saved: the window closes
+        s.app.borrow_mut().discard_work(&ctx);
+        assert!(s.app.borrow().leaving);
+        assert!(!frame(&mut s, &ctx, true).contains(&ViewportCommand::CancelClose));
+
+        let mut a = app();
+        a.load_demo();
+        a.run_cmd(Cmd::Std(StdAction::New), &ctx);
+        a.discard_work(&ctx);
+        assert!(a.studio.plate.is_empty());
+        // an empty bed has nothing to ask about
+        a.run_cmd(Cmd::Std(StdAction::New), &ctx);
+        assert_eq!(a.discard, None);
     }
 
     #[test]
