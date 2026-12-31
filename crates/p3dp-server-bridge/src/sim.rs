@@ -400,19 +400,33 @@ fn route(s: &mut State, req: &sc::Request) -> sc::Reply {
                 .split('&')
                 .find_map(|p| p.strip_prefix("machine="))
                 .map(str::to_string);
-            let items: Vec<Value> = s
+            let number = |key: &str| {
+                query
+                    .split('&')
+                    .find_map(|p| p.strip_prefix(key))
+                    .and_then(|v| v.parse::<usize>().ok())
+            };
+            // a page like the server's: fifty when none is asked for, five hundred at the most
+            let limit = number("limit=").unwrap_or(50).clamp(1, 500);
+            let offset = number("offset=").unwrap_or(0);
+            let all: Vec<&Job> = s
                 .jobs
                 .iter()
                 .rev()
                 .filter(|j| wanted.as_deref().is_none_or(|m| j.machine == m))
+                .collect();
+            let items: Vec<Value> = all
+                .iter()
+                .skip(offset)
+                .take(limit)
                 .map(|j| job_view(j, position_of(&s.jobs, j)))
                 .collect();
             reply(
                 200,
                 &Value::object(vec![
-                    ("total", Value::Num(items.len() as f64)),
-                    ("offset", Value::Num(0.0)),
-                    ("limit", Value::Num(50.0)),
+                    ("total", Value::Num(all.len() as f64)),
+                    ("offset", Value::Num(offset as f64)),
+                    ("limit", Value::Num(limit as f64)),
                     ("items", Value::Arr(items)),
                 ]),
             )
