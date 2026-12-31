@@ -86,6 +86,10 @@ pub struct Writer {
     lines: Vec<String>,
     /// The tool the program picked, when it picked one.
     tool: Option<u8>,
+    /// With heads that each have their own heater (a toolchanger, IDEX): the head the print starts with.
+    heads: Option<u8>,
+    /// The heads that were given a temperature, one bit each.
+    heated: u16,
 }
 
 impl Writer {
@@ -112,11 +116,36 @@ impl Writer {
             header: Vec::new(),
             lines: Vec::new(),
             tool: None,
+            heads: None,
+            heated: 0,
         })
     }
 
     pub fn dialect(&self) -> Dialect {
         self.dialect
+    }
+
+    /// Says that each head has its own heater and that the print starts with `start`: for Marlin and Klipper every temperature of a nozzle then names its head
+    /// (`M104 T1 S215`), and the end turns off every head that was heated. RepRapFirmware already names the tool, and the Bambu printers are not touched.
+    pub fn separate_heads(&mut self, start: u8) -> Result<(), GcodeError> {
+        if start > 15 {
+            return Err(GcodeError::Value(format!(
+                "the tool {start} is not from 0 to 15"
+            )));
+        }
+        if matches!(self.dialect, Dialect::Marlin | Dialect::Klipper) {
+            self.heads = Some(start);
+        }
+        Ok(())
+    }
+
+    /// The temperature of one head, by its number.
+    fn head_temperature(&mut self, head: u8, t: f64, wait: bool) {
+        if t > 0.0 {
+            self.heated |= 1 << head;
+        }
+        let code = if wait && t > 0.0 { "M109" } else { "M104" };
+        self.push(format!("{code} T{head} S{}", num(t)));
     }
 
     /// The lines written so far.
@@ -184,6 +213,10 @@ impl Writer {
     /// tool 0 before one is).
     pub fn set_nozzle(&mut self, celsius: f64, wait: bool) -> Result<(), GcodeError> {
         let t = self.limits.check(Zone::Nozzle, celsius)?;
+        if let Some(start) = self.heads {
+            self.head_temperature(self.tool.unwrap_or(start), t, wait);
+            return Ok(());
+        }
         let line = match (self.dialect, wait) {
             (Dialect::Rrf, _) => {
                 self.push(format!("G10 P{} S{}", self.tool.unwrap_or(0), num(t)));
@@ -272,6 +305,31 @@ impl Writer {
         self.select_tool(tool)?;
         if t > 0.0 {
             self.push("M116");
+        }
+        Ok(())
+    }
+
+    /// A change of head on a printer whose heads each have a heater: the new one is told its temperature, the one that is left is set to `leave_c` (its standby, or 0 when
+    /// it is not used again), the new one is picked and then waited for. Without [`Writer::separate_heads`] it is [`Writer::change_tool`].
+    pub fn change_head(&mut self, tool: u8, celsius: f64, leave_c: f64) -> Result<(), GcodeError> {
+        let Some(start) = self.heads else {
+            return self.change_tool(tool, celsius);
+        };
+        let t = self.limits.check(Zone::Nozzle, celsius)?;
+        let leave = self.limits.check(Zone::Nozzle, leave_c)?;
+        if tool > 15 {
+            return Err(GcodeError::Value(format!(
+                "the tool {tool} is not from 0 to 15"
+            )));
+        }
+        let old = self.tool.unwrap_or(start);
+        self.head_temperature(tool, t, false);
+        if old != tool {
+            self.head_temperature(old, leave, false);
+        }
+        self.select_tool(tool)?;
+        if t > 0.0 {
+            self.head_temperature(tool, t, true);
         }
         Ok(())
     }
@@ -432,6 +490,13 @@ impl Writer {
             for line in ["G21", "G90", "M83", "M107"] {
                 self.push(line);
             }
+            // the macro heats the first head, which is not the one that starts this print
+            if let Some(start) = self.heads.filter(|h| *h != 0) {
+                self.head_temperature(0, 0.0, false);
+                self.head_temperature(start, nozzle, false);
+                self.select_tool(start)?;
+                self.head_temperature(start, nozzle, true);
+            }
             return Ok(());
         }
         self.set_bed(bed, false)?;
@@ -444,6 +509,9 @@ impl Writer {
         if self.dialect == Dialect::Rrf {
             self.select_tool(0)?;
         }
+        if let Some(start) = self.heads {
+            self.select_tool(start)?;
+        }
         self.set_bed(bed, true)?;
         if let Some(c) = chamber.filter(|c| *c > 0.0) {
             self.set_chamber(c, true)?;
@@ -455,14 +523,24 @@ impl Writer {
 
     /// The end of a job: retract a little, heaters off, fan off, motors off. It does not move the head against the volume, because it does not know where it is.
     pub fn end_safe(&mut self) -> Result<(), GcodeError> {
+        let heated: Vec<u8> = (0..16).filter(|h| self.heated & (1 << h) != 0).collect();
         if self.dialect == Dialect::Klipper {
+            for h in heated {
+                self.head_temperature(h, 0.0, false);
+            }
             self.push("PRINT_END");
             return Ok(());
         }
         self.push("G91");
         self.push("G1 E-2 F1800");
         self.push("G90");
-        self.set_nozzle(0.0, false)?;
+        if self.heads.is_some() {
+            for h in heated {
+                self.head_temperature(h, 0.0, false);
+            }
+        } else {
+            self.set_nozzle(0.0, false)?;
+        }
         self.set_bed(0.0, false)?;
         self.set_chamber(0.0, false)?;
         self.set_fan(0.0)?;
