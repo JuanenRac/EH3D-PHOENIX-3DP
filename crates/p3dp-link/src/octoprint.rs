@@ -324,7 +324,15 @@ impl<T: HttpTransport> PrinterDriver for OctoPrintDriver<T> {
             body,
             &format!("multipart/form-data; boundary={boundary}"),
         )?;
-        check_status(r).map(|_| ())
+        let r = check_status(r)?;
+        // the file is kept even when the printer cannot print it now: the answer says which of the two happened
+        let refused = json::parse(&r.text())
+            .ok()
+            .is_some_and(|v| v.get("effectivePrint").and_then(Value::as_bool) == Some(false));
+        if start && refused {
+            return Err(LinkError::NotStarted);
+        }
+        Ok(())
     }
 
     fn list_files(&mut self) -> Result<Vec<String>, LinkError> {

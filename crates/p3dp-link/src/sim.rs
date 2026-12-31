@@ -640,7 +640,7 @@ impl SimOctoPrint {
                                 Value::object(vec![("name", Value::Str(name))]),
                             )]),
                         ),
-                        ("printing", Value::Bool(started)),
+                        ("effectivePrint", Value::Bool(started)),
                     ]);
                     HttpResponse::json(201, &body.to_json())
                 }

@@ -17,6 +17,7 @@ All notable changes to this project are documented here.
 - **New, Open, Quit and the close box ask before work that is not saved is thrown away (changes behaviour; not tried on a screen):** New emptied the bed, Open and a recent or dropped project replaced it, and Quit closed, with no question. With something on the bed that is not saved you now choose to save, not to save or to cancel; a bed just saved, or as the project has it, is not asked about. Eight languages. Tests in `src/gui/leave.rs`.
 - A hollow part with a wall too thin for the perimeters of its two faces, where the lines of one face lie on those of the other and far more plastic is laid than fits, is now told as a thin region, or refused with `thin_regions = refuse`.
 - A Bambu stop, pause or light order from the command line is sent before the certificate of a first connection is kept, so a settings file that cannot be written only warns. In the window, a stop that one of its two connections wrote stays told as sent when the other one fails, and is not written a second time later.
+- Upload and print on Moonraker and OctoPrint now says when the printer kept the file but did not start the print.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
