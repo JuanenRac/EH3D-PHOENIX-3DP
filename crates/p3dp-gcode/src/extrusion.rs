@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn outside_marlin_g90_does_not_make_the_extruder_absolute() {
-        let program = "M83\nG1 X1 E40 Z0.2\nG1 X2 E40\nG90\nG1 X3 E1\n";
+        let program = "M83\nG1 X0 Y0 Z0.2\nG1 X1 E40\nG1 X2 E40\nG90\nG1 X3 E1\n";
         let limits = ExtrusionLimits {
             max_retract_mm: 10.0,
             max_extrude_mm: 50.0,
