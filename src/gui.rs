@@ -13,6 +13,7 @@
 use crate::app_state::{AppState, Status, Tab};
 use crate::bambu_view::{self, Panel as BambuPanel, Tone, W as BambuWord};
 use crate::bambu_words::D as BambuNote;
+use crate::browse::{self, Browser, Want};
 use crate::config::AppConfig;
 use crate::demo;
 use crate::device::{self, DevicePanel, Done};
@@ -30,7 +31,7 @@ use crate::multi_job;
 use crate::package;
 use crate::panels::{self, id as pid, Cmd, LayoutWatch, MenuFacts};
 use crate::preflight::{self, Severity};
-use crate::preview::{self, PreviewState};
+use crate::preview::PreviewState;
 use crate::ribbon;
 use crate::sequence_check::{self, SequenceJob, SequenceOutcome};
 use crate::server_ui::{self, ServerUi};
@@ -288,6 +289,9 @@ struct App {
     exported_path: Option<String>,
     /// What the menus asked of the frame (show a panel, switch workspace), done after the frame is drawn.
     pending_dock: Vec<DockAction>,
+    /// The list of files, while it is open, and the folder of the last choice.
+    browser: Option<Browser>,
+    browse_dir: Option<PathBuf>,
     /// The steps of undo and redo of the bed.
     history: History,
     /// The part that is being dragged over the bed.
@@ -498,6 +502,8 @@ impl App {
             saved_path: None,
             exported_path: None,
             pending_dock: Vec::new(),
+            browser: None,
+            browse_dir: None,
             history: History::default(),
             grab: None,
             recent_added: Vec::new(),
@@ -1793,15 +1799,14 @@ impl App {
                 }
                 ui.end_row();
             });
-        for (label, text) in [
-            (Msg::LblStartGcode, &mut self.start_text),
-            (Msg::LblEndGcode, &mut self.end_text),
+        for (label, want) in [
+            (Msg::LblStartGcode, Want::StartGcode),
+            (Msg::LblEndGcode, Want::EndGcode),
         ] {
             ui.label(label.tr(lang));
-            ui.add(
-                egui::TextEdit::singleline(text)
-                    .desired_width(panels::path_field_width(ui.available_width(), 0.0)),
-            );
+            let width = panels::path_field_width(ui.available_width(), 0.0);
+            ui.add(egui::TextEdit::singleline(self.browse_field(want)).desired_width(width));
+            self.browse_button(ui, want);
         }
         egui::CollapsingHeader::new(Msg::QualityTitle.tr(lang))
             .id_salt("quality")
@@ -1896,6 +1901,7 @@ impl App {
                             .desired_width(width),
                     );
                 }
+                self.browse_button(ui, Want::Paint);
                 // what the changes of the plan on view came to: the purge asked and laid, and what each tool prints
                 if let Some(report) = &self.preview.multi_report {
                     ui.add_space(4.0);
@@ -2262,7 +2268,7 @@ impl App {
                 .color(col(self.look.dim)),
             );
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.path_text)
                     .hint_text(Msg::OpenModelHint.tr(lang))
@@ -2271,6 +2277,7 @@ impl App {
             if ui.button(Msg::Open.tr(lang)).clicked() {
                 self.open_model();
             }
+            self.browse_button(ui, Want::Model);
         });
         ui.horizontal_wrapped(|ui| {
             if ui.button(Msg::LoadDemo.tr(lang)).clicked() {
@@ -2402,6 +2409,119 @@ impl App {
                 self.studio.mark_edited();
             }
         });
+    }
+
+    // ---- choosing a file from inside the window
+
+    /// The field that a chosen path goes to.
+    fn browse_field(&mut self, want: Want) -> &mut String {
+        match want {
+            Want::Model => &mut self.path_text,
+            Want::OpenProject => &mut self.project_text,
+            Want::SaveProject => &mut self.save_text,
+            Want::SuiteOpen | Want::SuiteSave | Want::SuiteImport => &mut self.suite.ask_text,
+            Want::Export => &mut self.export_text,
+            Want::StartGcode => &mut self.start_text,
+            Want::EndGcode => &mut self.end_text,
+            Want::Paint => &mut self.preview.multi.paint,
+        }
+    }
+
+    /// The button beside a path field that opens the list of files.
+    fn browse_button(&mut self, ui: &mut egui::Ui, want: Want) {
+        let button = egui::Button::new(Msg::BrowseButton.tr(self.lang()))
+            .wrap_mode(egui::TextWrapMode::Extend);
+        if ui.add(button).clicked() {
+            let fallback = self.browse_dir.clone().unwrap_or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .or_else(|| std::env::var_os("HOME"))
+                    .map_or_else(|| PathBuf::from("."), PathBuf::from)
+            });
+            let field = self.browse_field(want).clone();
+            self.browser = Some(Browser::open(want, &field, &fallback));
+        }
+    }
+
+    /// The list of files, while it is open. It fills the field it was asked for and does nothing else.
+    fn browser_window(&mut self, ctx: &egui::Context) {
+        let Some(mut b) = self.browser.take() else {
+            return;
+        };
+        let lang = self.lang();
+        let dim = col(self.look.dim);
+        let (mut open, mut cancel, mut picked) = (true, false, None);
+        egui::Window::new(Msg::BrowseTitle.tr(lang))
+            .id(egui::Id::unique("file-browser"))
+            .collapsible(false)
+            .default_width(460.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button(Msg::BrowseUp.tr(lang)).clicked() {
+                        b.up();
+                    }
+                    ui.label(Msg::BrowseFolder.tr(lang));
+                    let typed =
+                        ui.add(egui::TextEdit::singleline(&mut b.folder_text).desired_width(300.0));
+                    if typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        b.go_typed();
+                    }
+                });
+                egui::ScrollArea::vertical()
+                    .max_height(260.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        let mut pressed_entry = None;
+                        for e in b.entries() {
+                            let label = if e.folder {
+                                format!("{}/", e.name)
+                            } else {
+                                e.name.clone()
+                            };
+                            let on = !e.folder && e.name == b.name;
+                            if ui.selectable_label(on, label).clicked() {
+                                pressed_entry = Some(e.clone());
+                            }
+                        }
+                        if let Some(e) = pressed_entry {
+                            b.press(&e);
+                        }
+                    });
+                if b.unreadable {
+                    ui.label(egui::RichText::new(Msg::BrowseUnreadable.tr(lang)).color(dim));
+                } else if b.entries().is_empty() {
+                    ui.label(egui::RichText::new(Msg::BrowseEmpty.tr(lang)).color(dim));
+                } else if b.cut {
+                    let most = browse::MAX_ENTRIES.to_string();
+                    ui.label(fill(Msg::BrowseCut.tr(lang), &[&most]));
+                }
+                if ui.checkbox(&mut b.all, Msg::BrowseAll.tr(lang)).changed() {
+                    b.refresh();
+                }
+                ui.horizontal(|ui| {
+                    ui.label(Msg::BrowseName.tr(lang));
+                    ui.add(egui::TextEdit::singleline(&mut b.name).desired_width(300.0));
+                });
+                ui.horizontal(|ui| {
+                    let chosen = b.chosen();
+                    let choose = egui::Button::new(Msg::BrowseChoose.tr(lang));
+                    if ui.add_enabled(chosen.is_some(), choose).clicked() {
+                        picked = chosen;
+                    }
+                    if ui.button(Msg::CancelAction.tr(lang)).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            cancel = true;
+        }
+        if let Some(path) = picked {
+            self.browse_dir = Some(b.dir().to_path_buf());
+            *self.browse_field(b.want) = path;
+        } else if open && !cancel {
+            self.browser = Some(b);
+        }
     }
 
     // ---- the 3D view of the bed
@@ -2578,27 +2698,21 @@ impl App {
             }
         });
         let height = (ui.available_height() - 36.0).max(80.0);
-        let (rect, response) =
-            ui.allocate_exact_size(egui::vec2(40.0, height), egui::Sense::click_and_drag());
-        if response.dragged() || response.clicked() {
-            if let Some(pos) = response.interact_pointer_pos() {
-                let f = f64::from((pos.y - rect.min.y) / rect.height());
-                self.preview.set_layer(preview::layer_at(f, count));
-            }
+        let mut layer = self.preview.layer + 1;
+        let moved = ui.scope(|ui| {
+            ui.spacing_mut().slider_width = height;
+            ui.visuals_mut().selection.bg_fill = col(pal.accent);
+            ui.add(
+                egui::Slider::new(&mut layer, 1..=count)
+                    .vertical()
+                    .trailing_fill(true)
+                    .show_value(false),
+            )
+            .changed()
+        });
+        if moved.inner {
+            self.preview.set_layer(layer - 1);
         }
-        let painter = ui.painter_at(rect);
-        let x = rect.center().x;
-        painter.line_segment(
-            [Pos2::new(x, rect.min.y), Pos2::new(x, rect.max.y)],
-            Stroke::new(3.0, col(pal.grid)),
-        );
-        let y = rect.min.y
-            + rect.height() * preview::fraction_of_layer(self.preview.layer, count) as f32;
-        painter.line_segment(
-            [Pos2::new(x, y), Pos2::new(x, rect.max.y)],
-            Stroke::new(3.0, col(pal.accent)),
-        );
-        painter.circle_filled(Pos2::new(x, y), 8.0, col(pal.accent));
         ui.label(format!("{}/{}", self.preview.layer + 1, count));
     }
 
@@ -3091,7 +3205,7 @@ impl App {
         let reserved = 96.0;
         self.project_program_section(ui);
         ui.label(Msg::SaveToLabel.tr(lang));
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.save_text)
                     .hint_text(Msg::SavePathHint.tr(lang))
@@ -3100,10 +3214,11 @@ impl App {
             if ui.button(Msg::Save.tr(lang)).clicked() {
                 self.ask_save(false);
             }
+            self.browse_button(ui, Want::SaveProject);
         });
         ui.add_space(6.0);
         ui.label(Msg::OpenFromLabel.tr(lang));
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.project_text)
                     .hint_text(Msg::OpenPathHint.tr(lang))
@@ -3113,6 +3228,7 @@ impl App {
                 let path = self.project_text.trim().to_string();
                 self.state.load_project_info(&path);
             }
+            self.browse_button(ui, Want::OpenProject);
         });
         ui.add_space(6.0);
         ui.label(Msg::ExportToLabel.tr(lang));
@@ -3137,6 +3253,7 @@ impl App {
             if can && ui.add(export).clicked() {
                 self.export_gcode();
             }
+            self.browse_button(ui, Want::Export);
         });
         for line in self.state.project_info_lines() {
             ui.label(line);
@@ -3542,6 +3659,7 @@ impl Shell {
             app.help_window(&ctx);
             app.not_yet_window(&ctx);
             app.suite_windows(&ctx);
+            app.browser_window(&ctx);
             app.link_confirm_window(&ctx);
             app.stop_button(&ctx, stop_slot);
             app.leave_tick(&ctx);

@@ -12,6 +12,7 @@
 //! G-code it carries are used only when the person ticks them; nothing here sends anything to a printer.
 
 use super::*;
+use crate::browse::Want;
 use crate::eh3dfile::{
     self, Accels, Contents, FilamentClash, FilamentSide, Heat, Held, Identity, Kept, Opened, Part,
     Review, Speeds, BRANCH,
@@ -1589,6 +1590,13 @@ impl App {
             .show(ctx, |ui| {
                 ui.label(label.tr(lang));
                 ui.add(egui::TextEdit::singleline(&mut self.suite.ask_text).desired_width(420.0));
+                // a folder is typed; a file can be chosen from the list
+                match ask {
+                    Ask::Open => self.browse_button(ui, Want::SuiteOpen),
+                    Ask::SaveAs => self.browse_button(ui, Want::SuiteSave),
+                    Ask::Import => self.browse_button(ui, Want::SuiteImport),
+                    Ask::Extract => {}
+                }
                 ui.horizontal(|ui| {
                     if ui.button(button).clicked() {
                         answer = Some(true);
@@ -1598,10 +1606,12 @@ impl App {
                     }
                 });
             });
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
+        // while the list of files is open the keys are its own
+        let keys = self.browser.is_none();
+        if keys && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
             answer = Some(true);
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        if keys && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             answer = Some(false);
         }
         match answer {

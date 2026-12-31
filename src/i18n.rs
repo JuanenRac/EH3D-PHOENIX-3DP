@@ -454,10 +454,20 @@ pub enum Msg {
     ProjectUseYours,
     ProjectUseKeep,
     ProjectUseTaken,
+    BrowseButton,
+    BrowseTitle,
+    BrowseUp,
+    BrowseFolder,
+    BrowseName,
+    BrowseAll,
+    BrowseChoose,
+    BrowseEmpty,
+    BrowseUnreadable,
+    BrowseCut,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 375] = [
+    pub const ALL: [Msg; 385] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -833,6 +843,16 @@ impl Msg {
         Msg::ProjectUseYours,
         Msg::ProjectUseKeep,
         Msg::ProjectUseTaken,
+        Msg::BrowseButton,
+        Msg::BrowseTitle,
+        Msg::BrowseUp,
+        Msg::BrowseFolder,
+        Msg::BrowseName,
+        Msg::BrowseAll,
+        Msg::BrowseChoose,
+        Msg::BrowseEmpty,
+        Msg::BrowseUnreadable,
+        Msg::BrowseCut,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1222,6 +1242,16 @@ impl Msg {
             Msg::ProjectUseYours => ["Yours", "El suyo", "Ihres", "Le vôtre", "Il suo", "あなたの値", "您的值", "O seu"],
             Msg::ProjectUseKeep => ["Keep mine", "Conservar lo mío", "Meines behalten", "Garder le mien", "Tieni il mio", "自分の設定を使う", "保留我的", "Manter o meu"],
             Msg::ProjectUseTaken => ["The process profile and the G-code of the project are used in the slice", "El perfil de proceso y el G-code del proyecto se usan en el laminado", "Prozessprofil und G-Code des Projekts werden beim Slicen verwendet", "Le profil de procédé et le G-code du projet sont utilisés à la découpe", "Il profilo di processo e il G-code del progetto sono usati nell'elaborazione", "プロジェクトのプロセスプロファイルと G コードをスライスに使います", "切片时使用项目的工艺配置和 G 代码", "O perfil de processo e o G-code do projeto são usados no fatiamento"],
+            Msg::BrowseButton => ["Browse…", "Examinar…", "Durchsuchen…", "Parcourir…", "Sfoglia…", "参照…", "浏览…", "Procurar…"],
+            Msg::BrowseTitle => ["Choose a file", "Elegir un archivo", "Datei wählen", "Choisir un fichier", "Scegli un file", "ファイルを選ぶ", "选择文件", "Escolher um ficheiro"],
+            Msg::BrowseUp => ["Up", "Subir", "Nach oben", "Remonter", "Su", "上へ", "上一级", "Subir"],
+            Msg::BrowseFolder => ["Folder", "Carpeta", "Ordner", "Dossier", "Cartella", "フォルダー", "文件夹", "Pasta"],
+            Msg::BrowseName => ["File name", "Nombre del archivo", "Dateiname", "Nom du fichier", "Nome del file", "ファイル名", "文件名", "Nome do ficheiro"],
+            Msg::BrowseAll => ["Show all files", "Mostrar todos los archivos", "Alle Dateien anzeigen", "Afficher tous les fichiers", "Mostra tutti i file", "すべてのファイルを表示", "显示所有文件", "Mostrar todos os ficheiros"],
+            Msg::BrowseChoose => ["Choose", "Elegir", "Wählen", "Choisir", "Scegli", "選択", "选择", "Escolher"],
+            Msg::BrowseEmpty => ["No files to show here.", "No hay archivos que mostrar aquí.", "Hier gibt es keine Dateien anzuzeigen.", "Aucun fichier à afficher ici.", "Nessun file da mostrare qui.", "ここに表示できるファイルはありません。", "此处没有可显示的文件。", "Não há ficheiros para mostrar aqui."],
+            Msg::BrowseUnreadable => ["This folder cannot be read.", "No se puede leer esta carpeta.", "Dieser Ordner kann nicht gelesen werden.", "Ce dossier ne peut pas être lu.", "Impossibile leggere questa cartella.", "このフォルダーは読み取れません。", "无法读取此文件夹。", "Não é possível ler esta pasta."],
+            Msg::BrowseCut => ["Only the first {} entries are shown.", "Solo se muestran las primeras {} entradas.", "Nur die ersten {} Einträge werden angezeigt.", "Seules les {} premières entrées sont affichées.", "Sono mostrate solo le prime {} voci.", "最初の {} 件のみ表示しています。", "仅显示前 {} 项。", "Só são mostradas as primeiras {} entradas."],
         }
     }
 

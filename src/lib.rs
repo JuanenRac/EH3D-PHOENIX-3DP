@@ -13,6 +13,7 @@ pub mod bambu_directcli;
 pub mod bambu_files;
 pub mod bambu_view;
 pub mod bambu_words;
+pub mod browse;
 pub mod calibration_guide;
 pub mod cli;
 pub mod clihelp;
