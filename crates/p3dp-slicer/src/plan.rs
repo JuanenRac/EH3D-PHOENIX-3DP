@@ -697,10 +697,16 @@ fn layer_paths(
 ) -> Result<Vec<Path>, SliceError> {
     let (index, h) = (input.index, input.height);
     let drawn_in: Vec<Loop>;
+    // a contour narrower than twice the foot disappears whole: it is told as a thin region
+    let mut lost = false;
     let outline: &Vec<Loop> = if input.foot_mm > 0.0 {
         drawn_in = outlines[index]
             .iter()
-            .flat_map(|l| inset(l, input.foot_mm))
+            .flat_map(|l| {
+                let moved = inset(l, input.foot_mm);
+                lost |= moved.is_empty();
+                moved
+            })
             .collect();
         &drawn_in
     } else {
@@ -740,6 +746,7 @@ fn layer_paths(
             }
         }
     }
+    thin |= lost;
     if thin {
         if cfg.thin_regions == ThinRegions::Refuse {
             return Err(SliceError::ThinRegion { layer: index });

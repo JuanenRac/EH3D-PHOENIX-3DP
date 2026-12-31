@@ -41,6 +41,11 @@ All notable changes to this project are documented here.
 - An upload to a Bambu printer that hangs up instead of answering the goodbye is reported as stored, as it is.
 - The list of files of an OctoPrint server goes into folders and shows only what can be printed.
 - A Duet that changes tool in the middle of a job still shows the job as printing.
+- Tree supports no longer fail when the last layer is a sliver.
+- A part that the elephant foot removes from the first layer is told as a thin region.
+- Settings exported for another slicer ask for no skirt when the adhesion chosen is not the skirt.
+- A binary G-code with a wrong checksum ends the command with an error code.
+- An unknown --lang is refused, the painted faces and multi settings files are never written over, the message of a wrong seam names the four seams, and the Portuguese texts of the printer alerts use European words.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 

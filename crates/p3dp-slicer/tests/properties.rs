@@ -1014,3 +1014,15 @@ fn the_times_with_acceleration_lie_between_the_plain_time_and_the_stop_and_go_ti
         .flat_estimated_seconds();
     assert!(huge >= flat && huge < flat * 1.5, "{huge} {flat}");
 }
+
+#[test]
+fn a_part_that_the_elephant_foot_takes_off_the_first_layer_is_told() {
+    let cfg = SliceConfig {
+        elephant_foot_mm: 1.6,
+        ..SliceConfig::default()
+    };
+    let p = plan(&block(3.0, 3.0, 2.0), &machine(Dialect::Marlin), &cfg).unwrap();
+    assert!(p
+        .warnings
+        .contains(&p3dp_slicer::Warning::ThinRegion { layer: 0 }));
+}

@@ -272,10 +272,14 @@ fn load_config(p: &Parsed) -> Result<AppConfig, String> {
 fn state_of(p: &Parsed, env_lang: Option<&str>) -> Result<AppState, String> {
     let config = load_config(p)?;
     // the order is: --lang, the settings file, the environment, English
-    let lang = p
-        .flags
-        .get("lang")
-        .and_then(|l| Lang::from_code(l))
+    let asked = match p.flags.get("lang") {
+        Some(code) => Some(
+            Lang::from_code(code)
+                .ok_or_else(|| "--lang is one of en, es, de, fr, it, ja, zh, pt".to_string())?,
+        ),
+        None => None,
+    };
+    let lang = asked
         .or(config.lang)
         .unwrap_or_else(|| Lang::detect(None, env_lang));
     AppState::new(config, lang)
@@ -2611,6 +2615,8 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
         p.flags.get("config").map(String::as_str),
         p.flags.get("start-gcode").map(String::as_str),
         p.flags.get("end-gcode").map(String::as_str),
+        p.flags.get("paint").map(String::as_str),
+        p.flags.get("multi-settings").map(String::as_str),
     ]
     .into_iter()
     .flatten()
@@ -3475,7 +3481,12 @@ fn bgcode_report(
     } else {
         out.push_str("read only: the blocks of G-code were not unpacked and nothing was changed\n");
     }
-    Outcome::ok(out)
+    let mut done = Outcome::ok(out);
+    // a damaged file is told in the text and in the exit code, so a script sees it too
+    if matches!(h.checksum, bgcode::Checksum::Crc32) && !h.all_checksums_ok() {
+        done.code = 1;
+    }
+    done
 }
 
 /// The header of a file of resin layers and the time it takes to expose.
@@ -5163,6 +5174,54 @@ mod tests {
             2
         );
         let _ = std::fs::remove_file(&model);
+    }
+
+    #[test]
+    fn a_binary_gcode_with_a_wrong_checksum_ends_with_an_error_code() {
+        // checksum type 1: every block is followed by four bytes, here not the right ones
+        let mut f = b"GCDE".to_vec();
+        f.extend_from_slice(&1u32.to_le_bytes());
+        f.extend_from_slice(&1u16.to_le_bytes());
+        f.extend_from_slice(&[1, 0, 0, 0, 8, 0, 0, 0, 0, 0]);
+        f.extend_from_slice(&[0u8; 12]);
+        let path = tmp("bad.bgcode");
+        std::fs::write(&path, &f).unwrap();
+        let r = run(&args(&format!("project {path}")), None);
+        assert_eq!(r.code, 1, "{} {}", r.out, r.err);
+        assert!(r.out.contains("WRONG"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_language_that_is_not_one_of_the_eight_is_refused() {
+        let r = run(
+            &args("fit nothing.stl --printer creality-k1c --lang xx"),
+            None,
+        );
+        assert_ne!(r.code, 0);
+        assert!(r.err.contains("en, es, de"), "{}", r.err);
+    }
+
+    #[test]
+    fn the_painted_faces_are_not_written_over_by_the_job_that_reads_them() {
+        let model = tmp("paint-model.stl");
+        std::fs::write(&model, b"solid empty\nendsolid empty\n").unwrap();
+        let paint = tmp("paint.txt");
+        std::fs::write(&paint, "").unwrap();
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer creality-k1c --paint {paint} --save-settings {paint} --force"
+            )),
+            None,
+        );
+        assert!(
+            r.err.contains("a file the job reads"),
+            "{} {}",
+            r.out,
+            r.err
+        );
+        let _ = std::fs::remove_file(&model);
+        let _ = std::fs::remove_file(&paint);
     }
 
     #[test]

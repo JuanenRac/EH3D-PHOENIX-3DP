@@ -346,11 +346,7 @@ fn the_documents_state_the_libraries_there_are_and_do_not_deny_what_exists() {
     ] {
         let text = read(path);
         assert!(text.contains("nine "), "{path} does not say nine");
-        for old in [
-            "eight libraries",
-            "eight crates",
-            "eight small libraries",
-        ] {
+        for old in ["eight libraries", "eight crates", "eight small libraries"] {
             assert!(!text.contains(old), "{path} says: {old}");
         }
     }
@@ -370,4 +366,3 @@ fn the_documents_state_the_libraries_there_are_and_do_not_deny_what_exists() {
         }
     }
 }
-
