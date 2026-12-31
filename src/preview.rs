@@ -47,8 +47,11 @@ pub struct Frame {
     /// The bed under the plan, with its grid, its edge and the axes (the box of the printer is left out), drawn the way the Prepare tab draws it.
     pub bed: BedDrawing,
     /// With `on_card`: the lines of the plan, each batch with how opaque it is, and the matrix of the camera; `segments` is then empty.
-    pub card: Option<(Vec<(LineBatch, f32)>, [f32; 16])>,
+    pub card: Option<CardLines>,
 }
+
+/// What the graphics card draws: each batch of lines with how opaque it is, and the matrix of the camera.
+pub type CardLines = (Vec<(LineBatch, f32)>, [f32; 16]);
 
 /// The box that holds the plan: where the lines of its layers are, and its height, a little wider all round so the print does not touch the edge of the view. `None` for a plan with no
 /// line at all.
