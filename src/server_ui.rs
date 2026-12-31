@@ -197,6 +197,10 @@ pub struct ServerUi {
     bare: sc::Client,
     /// The client of the queue, once there is an address.
     bridge: Option<ServerClient>,
+    /// The client of the queue is out sending a stop.
+    lent: bool,
+    /// Grows every time the clients are made again: a client that comes back from before is dropped.
+    epoch: u64,
 }
 
 impl std::fmt::Debug for ServerUi {
@@ -218,6 +222,8 @@ impl ServerUi {
             panel: ServerPanel::new(&s, APP),
             bare: sc::Client::connect(s),
             bridge: ServerClient::connect(settings.clone()).ok(),
+            lent: false,
+            epoch: 0,
         }
     }
 
@@ -228,6 +234,8 @@ impl ServerUi {
             panel: ServerPanel::new(&s, APP),
             bare: sc::Client::connect(s),
             bridge: Some(bridge),
+            lent: false,
+            epoch: 0,
         }
     }
 
@@ -245,15 +253,48 @@ impl ServerUi {
 
     /// Whether there is a server to talk to.
     pub fn has_server(&self) -> bool {
-        self.bridge.is_some()
+        self.bridge.is_some() || self.lent
+    }
+
+    /// Hands the client of the queue to the thread that sends a stop, with the mark to give it back with. The login goes with it.
+    pub fn lend(&mut self) -> Option<(u64, ServerClient)> {
+        let client = self.bridge.take()?;
+        self.lent = true;
+        Some((self.epoch, client))
+    }
+
+    /// Takes the client back, unless the settings were applied again meanwhile.
+    pub fn give_back(&mut self, epoch: u64, client: ServerClient) {
+        if self.lent && epoch == self.epoch {
+            self.bridge = Some(client);
+            self.lent = false;
+        }
+    }
+
+    /// The client was lost with its thread: another is made, with no login.
+    pub fn replace_lost(&mut self, epoch: u64, settings: &Settings) {
+        if self.lent && epoch == self.epoch {
+            self.bridge = ServerClient::connect(settings.clone()).ok();
+            self.lent = false;
+        }
+    }
+
+    /// Whether the client is out sending a stop.
+    pub fn is_lent(&self) -> bool {
+        self.lent
     }
 
     /// Reads the state of the link again (the window calls it every frame; it only reads).
     pub fn refresh(&mut self) {
+        // while the client is out the panel keeps what it said last
+        if self.lent {
+            return;
+        }
         let Self {
             panel,
             bare,
             bridge,
+            ..
         } = self;
         match bridge {
             Some(b) => panel.refresh(b.inner()),
@@ -264,10 +305,15 @@ impl ServerUi {
     /// Does what the window asked. When the person applied the settings they are put in `settings`, the clients are made again with them and the lines to keep in the file are
     /// given.
     pub fn handle(&mut self, action: Action, settings: &mut Settings) -> Option<Applied> {
+        // a login made while the client is out would be lost; only new settings are taken
+        if self.lent && !matches!(action, Action::Apply) {
+            return None;
+        }
         let Self {
             panel,
             bare,
             bridge,
+            ..
         } = self;
         let client = match bridge.as_mut() {
             Some(b) => b.inner_mut(),
@@ -277,6 +323,8 @@ impl ServerUi {
         apply_to(settings, &applied).ok()?;
         self.bare = sc::Client::connect(applied);
         self.bridge = ServerClient::connect(settings.clone()).ok();
+        self.lent = false;
+        self.epoch += 1;
         self.refresh();
         Some(Applied {
             lines: lines_of(settings),
@@ -285,7 +333,9 @@ impl ServerUi {
 
     /// Starts again from the settings of a configuration (when another file of settings is loaded); a login is let go.
     pub fn reload(&mut self, config: &AppConfig) {
+        let epoch = self.epoch + 1;
         *self = ServerUi::new(&config.server);
+        self.epoch = epoch;
     }
 }
 

@@ -334,6 +334,12 @@ struct App {
     mine: crate::my_printers::Session,
     /// The window with what does not exist yet.
     show_not_yet: bool,
+    /// What became of the last STOP, shown until it is closed.
+    stop_state: Option<crate::stop::StopState>,
+    /// The stop of the server on its way, with the mark of the client it took.
+    server_stop: Option<(u64, crate::stop::ServerStop)>,
+    /// The close that was held until the stop on its way was answered.
+    close_held: bool,
     /// The question asked before the window closes while a heater is on, and whether it was settled that it closes.
     leave: Option<leave::Leave>,
     leaving: bool,
@@ -465,6 +471,9 @@ impl App {
             wss: crate::wss_view::Session::new(),
             mine: crate::my_printers::Session::default(),
             show_not_yet: false,
+            stop_state: None,
+            server_stop: None,
+            close_held: false,
             leave: None,
             leaving: false,
             notice: None,
@@ -877,6 +886,10 @@ impl App {
     }
 
     fn refresh_device(&mut self) {
+        // the client is out with a stop: what was read stays on view
+        if self.server.is_lent() {
+            return;
+        }
         self.device.refresh(self.server.device_client());
         self.device_read = true;
         self.device_read_at = Some(std::time::Instant::now());
@@ -963,10 +976,6 @@ impl App {
             None => return,
         };
         ui.label(egui::RichText::new(msg.tr(lang)).small().color(dim));
-    }
-
-    fn emergency_stop(&mut self) {
-        self.device.emergency_stop(self.server.device_client());
     }
 
     /// Keeps lines in the settings file the person gave, if one was given (a picture keeps nothing).
@@ -3024,10 +3033,20 @@ impl App {
                 | Done::Cancelled(n)
                 | Done::Queued(n) => n.clone(),
                 Done::Stopped(m, reached) => {
-                    format!("{m}: {}", if *reached { "OK" } else { "?" })
+                    let word = if *reached {
+                        &ribbon::W_STOP_SERVER_CONFIRMED
+                    } else {
+                        &ribbon::W_STOP_SERVER_FAILED
+                    };
+                    format!("{m}: {}", ribbon::say(word, lang))
                 }
             };
-            ui.label(egui::RichText::new(text).color(col(self.look.good)));
+            let colour = if matches!(d, Done::Stopped(_, false)) {
+                self.look.danger
+            } else {
+                self.look.good
+            };
+            ui.add(egui::Label::new(egui::RichText::new(text).color(col(colour))).wrap());
         }
         ui.label(egui::RichText::new(Msg::MachinesTitle.tr(lang)).strong());
         // the single view of all the printers: what each one is doing at a glance, and a click chooses a machine of the server
@@ -3603,6 +3622,7 @@ impl Shell {
             app.shot_tick(&ctx);
             app.poll_slice(&ctx);
             app.link_tick(&ctx);
+            app.stop_tick(&ctx);
             app.take_dropped(&ctx);
             // the parts as meshes are made again when one moved; what is on the bed is the model of the program
             let _ = app.studio.world_parts();
@@ -3658,6 +3678,7 @@ impl Shell {
             app.suite_bar(ui);
             app.status_bar(ui);
             app.notice_strip(ui);
+            app.stop_strip(ui);
             app.slice_bar(ui);
             shown.stop_slot
         };

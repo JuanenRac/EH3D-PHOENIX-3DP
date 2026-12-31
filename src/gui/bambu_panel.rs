@@ -18,6 +18,7 @@ use crate::bambu_words::D;
 use crate::i18n::Lang;
 use crate::panels::{self, id as pid};
 use crate::ribbon::{self, BambuAct};
+use crate::stop::{direct_reach, Reach, ServerPoll, ServerStop, StopState};
 use eframe::egui;
 use p3dp_core::Secret;
 use p3dp_link::bambu_ftps::StorageList;
@@ -354,35 +355,125 @@ impl App {
         }
     }
 
-    /// The stop of the window: the stop of the server, when there is one, and the stop of the printer of the direct link, when it is set up. Nothing is asked.
+    /// The stop of the window: the stop of the printer of the direct link first, when it is set up, and the stop of the server, when there is one, in a thread of its own.
+    /// Nothing is asked, and nothing is said to have arrived that is not known to have.
     pub(super) fn stop_all(&mut self) {
         let lang = self.lang();
         self.direct.confirm = None;
         self.direct.upload_ask = None;
-        let mut sent = false;
-        if self.server.has_server() {
-            self.emergency_stop();
-            sent = true;
-        }
+        let mut state = StopState::default();
         if let Some(link) = self.direct.link.as_ref() {
             link.stop();
-            sent = true;
+            state.direct = Some(Reach::Sending);
         } else if self.state.config.bambu.enabled && self.shot.is_none() {
             // no link is open: a link is made for the stop, with what the settings give
             let config = self.state.config.bambu.clone();
-            if let Ok(target) = config.target(self.link_code()) {
-                let link = DirectLink::start(target, &config, network_connectors(config.timeout_s));
-                link.stop();
-                self.direct.link = Some(link);
-                sent = true;
+            match config.target(self.link_code()) {
+                Ok(target) => {
+                    let link =
+                        DirectLink::start(target, &config, network_connectors(config.timeout_s));
+                    link.stop();
+                    self.direct.link = Some(link);
+                    state.direct = Some(Reach::Sending);
+                }
+                Err(problem) => {
+                    self.direct.note = Some(problem.text(lang));
+                    state.direct = Some(Reach::NotDelivered);
+                }
             }
         }
-        let word = if sent {
-            &ribbon::W_STOP_SENT
+        if self.server.has_server() {
+            // a stop still on its way is not sent twice: its answer is what will be shown
+            if self.server_stop.is_none() {
+                if let Some((epoch, client)) = self.server.lend() {
+                    let chosen = self.device.selected.clone();
+                    self.server_stop = Some((epoch, ServerStop::start(client, chosen)));
+                }
+            }
+            state.server = Some(Reach::Sending);
+        }
+        self.note = None;
+        if state == StopState::default() {
+            self.note = Some(ribbon::say(&ribbon::W_NOTHING_TO_STOP, lang).to_string());
+            self.stop_state = None;
         } else {
-            &ribbon::W_NOTHING_TO_STOP
+            self.stop_state = Some(state);
+        }
+    }
+
+    /// Takes what the stop has been answered, each frame.
+    pub(super) fn stop_tick(&mut self, ctx: &egui::Context) {
+        if let Some((epoch, stop)) = &self.server_stop {
+            let epoch = *epoch;
+            match stop.poll() {
+                ServerPoll::Waiting => {}
+                ServerPoll::Done(client, answer) => {
+                    self.server_stop = None;
+                    self.server.give_back(epoch, *client);
+                    if let Some(state) = self.stop_state.as_mut() {
+                        state.server = Some(answer.reach);
+                    }
+                    // a server that did not answer is not asked again from the thread of the window
+                    if answer.error.is_none() {
+                        self.refresh_device();
+                    }
+                    self.device.stop_answered(&answer.machines, answer.error);
+                }
+                ServerPoll::Lost => {
+                    self.server_stop = None;
+                    let settings = self.state.config.server.clone();
+                    self.server.replace_lost(epoch, &settings);
+                    if let Some(state) = self.stop_state.as_mut() {
+                        state.server = Some(Reach::NotDelivered);
+                    }
+                }
+            }
+        }
+        let link = self.link_snapshot();
+        if let Some(state) = self.stop_state.as_mut() {
+            match link.as_ref().and_then(direct_reach) {
+                Some(reach) if state.direct.is_some() => state.direct = Some(reach),
+                // the link was let go before it said what became of the stop
+                None if link.is_none() && state.direct == Some(Reach::Sending) => {
+                    state.direct = Some(Reach::NotDelivered);
+                }
+                _ => {}
+            }
+        }
+        if self.stop_in_flight() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
+    /// Whether a stop is still on its way.
+    pub(super) fn stop_in_flight(&self) -> bool {
+        self.server_stop.is_some() || self.stop_state.is_some_and(|s| s.sending())
+    }
+
+    /// The lines of what became of the stop, above the bar of the slice; in red what has not arrived.
+    pub(super) fn stop_strip(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
+        let Some(state) = self.stop_state else {
+            return;
         };
-        self.note = Some(ribbon::say(word, lang).to_string());
+        let mut close = false;
+        egui::Panel::bottom("stop_answer").show(ui, |ui| {
+            for (text, alarm) in state.lines(lang) {
+                let colour = if alarm {
+                    self.look.danger
+                } else {
+                    self.look.text
+                };
+                let words = egui::RichText::new(text).strong().color(col(colour));
+                ui.add(egui::Label::new(words).wrap());
+            }
+            if !state.sending() {
+                close = ui.small_button("x").clicked();
+            }
+        });
+        if close {
+            self.stop_state = None;
+        }
     }
 
     /// The question before an order that heats, moves, pushes filament or starts a job.

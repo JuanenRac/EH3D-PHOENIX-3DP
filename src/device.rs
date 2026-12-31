@@ -416,6 +416,24 @@ impl DevicePanel {
         }
     }
 
+    /// Keeps what the server answered to a stop that was sent apart from this panel (in a thread of its own, see `stop`).
+    pub fn stop_answered(&mut self, machines: &[(String, bool)], error: Option<BridgeError>) {
+        self.asking = None;
+        if let Some(e) = error {
+            self.fail(e);
+            return;
+        }
+        // the one that was not reached is the one to be told
+        if let Some((id, reached)) = machines
+            .iter()
+            .find(|(_, reached)| !reached)
+            .or_else(|| machines.first())
+        {
+            self.error = None;
+            self.done = Some(Done::Stopped(id.clone(), *reached));
+        }
+    }
+
     /// Puts a program in the queue of the machine chosen. The temperatures are held to the stricter of the limits of the profile and the limits the server keeps for the machine.
     /// The job waits: it starts only through `ask_start` and `confirm_start`.
     pub fn enqueue(
