@@ -2004,6 +2004,17 @@ fn read_text(path: &str) -> Result<String, String> {
         .and_then(|b| String::from_utf8(b).map_err(|_| format!("{path}: not UTF-8")))
 }
 
+/// The printers of the catalog that take 2.85 mm filament and that the catalog of machines of the suite does not list.
+const WIDE_FILAMENT: [&str; 2] = ["ultimaker-2-plus", "lulzbot-taz-6"];
+
+/// The filament diameter a printer takes, when it is known.
+fn filament_mm_of(id: &str) -> Option<f64> {
+    suite_machines()
+        .ok()
+        .and_then(|s| s.find(id).and_then(|m| m.filament_diameter_mm))
+        .or_else(|| WIDE_FILAMENT.contains(&id).then_some(2.85))
+}
+
 /// The settings of a job: the ones of the program, over them the process asked for, over that the settings file, then `--set`, and over that the filament.
 fn job_config(p: &Parsed, profile: &PrinterProfile, lang: Lang) -> Result<Job, Outcome> {
     job_config_over(p, profile, lang, None, None)
@@ -2018,6 +2029,11 @@ fn job_config_over(
     of_project: Option<&FilamentProfile>,
 ) -> Result<Job, Outcome> {
     let mut config = base.cloned().unwrap_or_default();
+    // the plastic pushed depends on the diameter of the filament: with no settings of a project, the one of the printer
+    let feeder_mm = filament_mm_of(&profile.id);
+    if let (None, Some(d)) = (base, feeder_mm) {
+        config.filament_diameter_mm = d;
+    }
     let mut nozzle = nozzle_of(p, profile).map_err(|e| Outcome::usage(&e))?;
     if let Some(base) = base.filter(|_| !p.flags.contains_key("nozzle")) {
         nozzle.diameter_mm = base.nozzle_diameter_mm;
@@ -2509,6 +2525,26 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
         density,
         material,
     } = job;
+    // what the printer does not take is told here; `fit` judges it
+    if !profile
+        .nozzles_mm
+        .iter()
+        .any(|x| (x - config.nozzle_diameter_mm).abs() < 1e-9)
+    {
+        let n = config.nozzle_diameter_mm.to_string();
+        notes.push_str(&fill(Msg::FitNozzle.tr(state.lang), &[&n]));
+        notes.push('\n');
+    }
+    let feeder = filament_mm_of(&profile.id);
+    if let Some(d) = feeder.filter(|d| (d - config.filament_diameter_mm).abs() > 1e-9) {
+        let used = config.filament_diameter_mm.to_string();
+        let told = fill(
+            Msg::FitFilamentDiameter.tr(state.lang),
+            &[&d.to_string(), &used],
+        );
+        notes.push_str(&told);
+        notes.push('\n');
+    }
     let bed = match Bed::of(&p) {
         Ok(b) => b,
         Err(e) => return Outcome::usage(&e),
@@ -4179,6 +4215,32 @@ mod tests {
         let r = run(&a, None);
         assert_eq!(r.code, 1, "{}", r.out);
         assert!(r.err.contains("--nozzle 0.6"), "{}", r.err);
+        let _ = std::fs::remove_file(&model);
+        let _ = std::fs::remove_file(&kept);
+    }
+
+    #[test]
+    fn slice_takes_the_filament_of_the_printer_and_tells_what_it_does_not_take() {
+        let model = tmp("feeder.stl");
+        std::fs::write(&model, write_mesh(&cube(10.0), Format::Stl, "").unwrap()).unwrap();
+        let kept = tmp("feeder.cfg");
+        let mut a = args("slice");
+        a.push(model.clone());
+        a.extend(args("--printer ultimaker-2-plus --force --save-settings"));
+        a.push(kept.clone());
+        let r = run(&a, None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        let text = std::fs::read_to_string(&kept).unwrap();
+        assert!(text.contains("filament_diameter_mm = 2.85"), "{text}");
+        a.extend(args(
+            "--set filament_diameter_mm=1.75;nozzle_diameter_mm=0.3",
+        ));
+        let r = run(&a, None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        let nozzle = fill(Msg::FitNozzle.tr(Lang::En), &["0.3"]);
+        let filament = fill(Msg::FitFilamentDiameter.tr(Lang::En), &["2.85", "1.75"]);
+        assert!(r.out.contains(&nozzle), "{}", r.out);
+        assert!(r.out.contains(&filament), "{}", r.out);
         let _ = std::fs::remove_file(&model);
         let _ = std::fs::remove_file(&kept);
     }

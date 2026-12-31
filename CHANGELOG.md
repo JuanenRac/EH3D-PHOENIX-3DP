@@ -32,6 +32,7 @@ All notable changes to this project are documented here.
 - `SECURITY.md` lists the connections the program can make instead of saying that it sends nothing.
 - A raft now covers the supports that reach the bed, and has no hole where the margins of two parts overlap.
 - Two bodies of one model that lie over each other are now told when slicing: the part they share is left empty.
+- `slice` takes the filament diameter of the printer (2.85 mm for the UltiMaker 2+ and the LulzBot Taz 6), and says when the nozzle or the filament is not one the printer takes.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
