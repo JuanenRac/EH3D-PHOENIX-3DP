@@ -38,6 +38,9 @@ All notable changes to this project are documented here.
 - A change of documents alone now runs the tests that read them (workflow of the documents).
 - The pressure advance of RepRapFirmware goes to the extruder of each tool picked, and not always to the first one.
 - In programs for Klipper and RepRapFirmware, `G90` and `G91` no longer change how the extruder is read in the preview and in the filament check.
+- An upload to a Bambu printer that hangs up instead of answering the goodbye is reported as stored, as it is.
+- The list of files of an OctoPrint server goes into folders and shows only what can be printed.
+- A Duet that changes tool in the middle of a job still shows the job as printing.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
