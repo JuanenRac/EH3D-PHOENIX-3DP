@@ -145,3 +145,11 @@ fn the_scripts_exist_and_the_version_agrees() {
     let changelog = std::fs::read_to_string(root().join("CHANGELOG.md")).unwrap();
     assert!(changelog.contains(&format!("## [{}]", eh3d_phoenix_3dp::VERSION)));
 }
+
+#[test]
+fn a_change_of_documents_alone_runs_the_tests_that_read_them() {
+    let flow = std::fs::read_to_string(root().join(".github/workflows/documents.yml"))
+        .expect("the workflow of the documents");
+    assert!(flow.contains("- \"**.md\""));
+    assert!(flow.contains("cargo test --test readme --test reqs"));
+}

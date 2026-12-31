@@ -1,0 +1,87 @@
+name: EH3D documents
+
+# rust.yml leaves out a change of documents alone, and some of its tests read them: they run here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.md"
+  pull_request:
+    paths:
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  documents:
+    name: The tests of the documents
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The tag of each sibling repository this one is built against (name=tag, separated by spaces); a sibling that is not listed is taken at main.
+      SIBLING_REFS: "EH3D-COMMON=08bd78506e56172ac1863d625fb5eb81590a87dd"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: EH3D-PHOENIX-3DP
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Check out the sibling repositories named in depends_on of the manifest
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          import time
+          from pathlib import Path
+
+          def run_git(command):
+              # a command that fails on the network is tried again, three times
+              for attempt in (1, 2, 3):
+                  if subprocess.run(command).returncode == 0:
+                      return
+                  time.sleep(5 * attempt)
+              raise SystemExit("failed three times: " + " ".join(command))
+
+
+          owner, name = os.environ["GITHUB_REPOSITORY"].split("/")
+          refs = dict(item.split("=", 1) for item in os.environ.get("SIBLING_REFS", "").split())
+          pending, seen = [name], {name}
+          while pending:
+              manifest = json.loads(Path(pending.pop(), "eh3d.project.json").read_text(encoding="utf-8"))
+              for dep in manifest.get("depends_on") or []:
+                  if dep in seen:
+                      continue
+                  seen.add(dep)
+                  ref = refs.get(dep)
+                  url = f"https://github.com/{owner}/{dep}.git"
+                  if ref and len(ref) == 40 and all(c in "0123456789abcdef" for c in ref):
+                      # a clone cannot name a commit: it is fetched into an empty repository
+                      run_git(["git", "init", "--quiet", dep])
+                      run_git(["git", "-C", dep, "fetch", "--quiet", "--depth", "1", url, ref])
+                      run_git(["git", "-C", dep, "-c", "advice.detachedHead=false", "checkout", "--quiet", "FETCH_HEAD"])
+                  else:
+                      command = ["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1"] + (["--branch", ref] if ref else [])
+                      run_git(command + [url, dep])
+                  print(f"{dep} at {ref or 'main'}")
+                  pending.append(dep)
+          PY
+      - name: Rust toolchain
+        shell: bash
+        working-directory: EH3D-PHOENIX-3DP
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: EH3D-PHOENIX-3DP
+      - name: Tests of the documents
+        run: cargo test --test readme --test reqs
+        working-directory: EH3D-PHOENIX-3DP
