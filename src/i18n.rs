@@ -647,13 +647,6 @@ impl Msg {
         Msg::LimitsMine,
         Msg::LimitsSaved,
         Msg::SimBanner,
-        Msg::MachineGone,
-        Msg::DiscardTitle,
-        Msg::DiscardText,
-        Msg::DiscardSave,
-        Msg::DiscardDont,
-        Msg::PlanStale,
-        Msg::WrongMachine,
         Msg::AutoStartOff,
         Msg::AutoStartOn,
         Msg::QueueRules,
@@ -831,8 +824,6 @@ impl Msg {
         Msg::ProjectProgramFilamentBad,
         Msg::ProjectProgramPauses,
         Msg::ReadMissingEndsolid,
-        Msg::ReadLeftOut,
-        Msg::ReadPaintedPartly,
         Msg::ResinNotTested,
         Msg::DeviceLivePushed,
         Msg::DeviceLiveEvents,
@@ -873,6 +864,15 @@ impl Msg {
         Msg::BrowseUnreadable,
         Msg::BrowseCut,
         Msg::CanvasCard,
+        Msg::MachineGone,
+        Msg::DiscardTitle,
+        Msg::DiscardText,
+        Msg::DiscardSave,
+        Msg::DiscardDont,
+        Msg::PlanStale,
+        Msg::WrongMachine,
+        Msg::ReadLeftOut,
+        Msg::ReadPaintedPartly,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1502,7 +1502,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 386);
+        assert_eq!(Msg::ALL.len(), 395);
     }
 
     #[test]
