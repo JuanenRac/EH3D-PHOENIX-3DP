@@ -9,7 +9,7 @@ They are the same keys, with the same ranges and defaults, as the common client 
 | Key | Range | Default | Meaning |
 |---|---|---|---|
 | `server_address` | `host:port`, or empty | empty | the server; empty means there is none and nothing is sent |
-| `server_token` | text without spaces | empty | the token of the program; never shown, never logged |
+| `server_token` | text without spaces | empty | the token of the program; never shown, never logged. With the keychain on, the window moves it there under the address of the server, so another address does not get it |
 | `server_machine` | text | empty | the machine the jobs are for |
 | `server_timeout_s` | 1 to 120 | 15 | how long one try may take |
 | `server_retries` | 0 to 5 | 2 | how many more tries after a failure on the network |

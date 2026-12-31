@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Security
+
+- **The saved token belongs to one server (changes behaviour):** the token of the server kept in the keychain of the system is kept under the address of the server, so a settings file that names another server does not get it. **The login saved by an earlier version is not used and has to be entered again:** write `server_token` in the settings file once more. When the panel of the window applies another server, the lines `server_token` and `server_station_key` of the settings file are emptied.
+- **Shared server client:** a stop is sent before the login is renewed, one try has one time limit and an answer cut short is an error.
+
 ### Fixed
 
 - **Closing the window while the printer of the direct link is heating asks first (changes behaviour; not tried on a printer):** the close box and Quit no longer close with the nozzle or the bed on. You choose to stop and leave (both heaters are turned off and the window closes once the printer reports both targets at zero, waited for `leave_stop_wait` seconds, 10 by default) or to keep working; without that confirmation you can retry, keep working or leave without it. A job on the EH3D server goes on, with no question, as before. Tests in `src/gui/leave.rs`.
