@@ -20,7 +20,9 @@ use p3dp_profiles::PrinterProfile;
 use p3dp_slicer::multi::MultiReport;
 use p3dp_slicer::report::{progress, Progress};
 use p3dp_slicer::{Kind, LayerSummary, Machine, Plan, SliceConfig, UserGcode};
-use p3dp_viewer::layers::{lines_of, travel_lines, KindFilter, LayerRange, FLOATS_PER_VERTEX};
+use p3dp_viewer::layers::{
+    lines_of, travel_lines, KindFilter, LayerRange, LineBatch, FLOATS_PER_VERTEX,
+};
 use p3dp_viewer::{OrbitCamera, Viewport};
 
 /// The most lines the window is asked to draw in one frame.
