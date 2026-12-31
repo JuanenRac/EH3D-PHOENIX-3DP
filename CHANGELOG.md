@@ -46,6 +46,10 @@ All notable changes to this project are documented here.
 - Settings exported for another slicer ask for no skirt when the adhesion chosen is not the skirt.
 - A binary G-code with a wrong checksum ends the command with an error code.
 - An unknown --lang is refused, the painted faces and multi settings files are never written over, the message of a wrong seam names the four seams, and the Portuguese texts of the printer alerts use European words.
+- A key of the server or of the station that is taken out in the panel is also taken out of the settings file.
+- A slice says when the nozzle is set too cold to push filament.
+- The window no longer lists tree supports and PrusaLink or Duet printers as not there.
+- The test scripts run the tests of every crate and of the window.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 

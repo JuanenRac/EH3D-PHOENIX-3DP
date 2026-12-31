@@ -269,6 +269,9 @@ fn load_config(p: &Parsed) -> Result<AppConfig, String> {
     }
 }
 
+/// Below this nozzle temperature (°C) a slice says that the filament would be pushed cold.
+const COLD_NOZZLE_C: f64 = 150.0;
+
 fn state_of(p: &Parsed, env_lang: Option<&str>) -> Result<AppState, String> {
     let config = load_config(p)?;
     // the order is: --lang, the settings file, the environment, English
@@ -2564,6 +2567,12 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
             }
         }
         Err(e) => return Outcome::fail(e.to_string()),
+    }
+    // nothing but the firmware would stop a cold extrusion
+    if config.nozzle_c < COLD_NOZZLE_C {
+        let set = config.nozzle_c.to_string();
+        notes.push_str(&fill(Msg::ColdNozzle.tr(state.lang), &[&set]));
+        notes.push('\n');
     }
     let mut user = UserGcode::default();
     for (flag, slot) in [
@@ -5190,6 +5199,22 @@ mod tests {
         assert_eq!(r.code, 1, "{} {}", r.out, r.err);
         assert!(r.out.contains("WRONG"));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_nozzle_too_cold_to_extrude_is_told_by_the_slice() {
+        let model = tmp("cold.stl");
+        std::fs::write(&model, write_mesh(&cube(10.0), Format::Stl, "").unwrap()).unwrap();
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer creality-k1c --set nozzle_c=0"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}", r.err);
+        let told = fill(Msg::ColdNozzle.tr(Lang::En), &["0"]);
+        assert!(r.out.contains(&told), "{}", r.out);
+        let _ = std::fs::remove_file(&model);
     }
 
     #[test]

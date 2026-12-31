@@ -334,6 +334,16 @@ impl ServerUi {
         // a token or a key of the station written in the file belongs to the server that was there: it is emptied, never left for another one
         if before != sc::server_origin(&settings.server_address) {
             lines.extend(SECRET_KEYS.map(|key| (key, String::new())));
+        } else {
+            // one that was taken out in the panel is taken out of the file too, or it comes back at the next start
+            for (key, value) in [
+                (SECRET_KEYS[0], settings.server_token.expose()),
+                (SECRET_KEYS[1], settings.server_station_key.expose()),
+            ] {
+                if value.is_empty() {
+                    lines.push((key, String::new()));
+                }
+            }
         }
         Some(Applied { lines })
     }
@@ -483,6 +493,20 @@ mod tests {
         // a file without those lines gets none
         let bare = merge_lines("", &other.lines);
         assert!(!bare.contains("server_token") && !bare.contains("server_station_key"));
+    }
+
+    #[test]
+    fn a_key_of_the_station_that_is_taken_out_does_not_come_back_from_the_file() {
+        let mut start = settings("10.20.30.40:18200", "tok-first");
+        start.server_station_key = p3dp_core::Secret::new("");
+        let bridge = ServerClient::new(start.clone(), Box::new(SimPrinterServer::new())).unwrap();
+        let mut ui = ServerUi::with_bridge(bridge);
+        let mut server = start;
+        let same = ui.handle(Action::Apply, &mut server).expect("valid");
+        let file = "server_token = tok-first\nserver_station_key = eh3dst_first\n";
+        let kept = merge_lines(file, &same.lines);
+        assert!(!kept.contains("eh3dst_first"), "{kept}");
+        assert!(kept.contains("server_token = tok-first"), "{kept}");
     }
 
     #[test]

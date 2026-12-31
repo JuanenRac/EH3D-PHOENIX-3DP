@@ -334,6 +334,7 @@ pub enum Msg {
     HeldMachineFlow,
     HeldOwnGcode,
     WarnThin,
+    ColdNozzle,
     WarnBodies,
     MultiChange,
     MultiTool,
@@ -478,7 +479,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 396] = [
+    pub const ALL: [Msg; 397] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -875,6 +876,7 @@ impl Msg {
         Msg::ReadLeftOut,
         Msg::ReadPaintedPartly,
         Msg::WarnBodies,
+        Msg::ColdNozzle,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1176,6 +1178,7 @@ impl Msg {
             Msg::SeqStepGantry => ["the gantry", "el pórtico", "die Portalbrücke", "le portique", "il portale", "ガントリー", "龙门架", "o pórtico"],
             Msg::WarnThin => ["warning: layer {} has a part thinner than the perimeters; it has fewer of them or none", "aviso: la capa {} tiene una parte más fina que los perímetros; lleva menos o ninguno", "Warnung: Schicht {} hat eine Stelle, die dünner als die Wände ist; dort sind es weniger oder keine", "attention : la couche {} a une partie plus fine que les parois ; elle en a moins ou aucune", "avviso: lo strato {} ha una parte più sottile delle pareti; ne ha meno o nessuna", "警告：レイヤー {} に外周より薄い部分があります。外周は少なくなるか、なくなります", "警告：第 {} 层有比外墙更薄的部分，该处外墙减少或没有", "aviso: a camada {} tem uma parte mais fina do que os perímetros; fica com menos ou nenhum"],
             Msg::WarnBodies => ["warning: from layer {} two bodies of the model lie over each other; what they share is left empty", "aviso: desde la capa {} dos cuerpos del modelo se solapan; lo que comparten queda vacío", "Warnung: ab Schicht {} überlappen sich zwei Körper des Modells; der gemeinsame Teil bleibt leer", "attention : à partir de la couche {}, deux corps du modèle se chevauchent ; la partie commune reste vide", "avviso: dallo strato {} due corpi del modello si sovrappongono; la parte comune resta vuota", "警告：レイヤー {} からモデルの 2 つの立体が重なっています。重なる部分は空になります", "警告：从第 {} 层起模型的两个实体相互重叠，重叠部分会留空", "aviso: a partir da camada {} dois corpos do modelo sobrepõem-se; a parte comum fica vazia"],
+            Msg::ColdNozzle => ["The nozzle is set to {} °C: too cold to push filament", "La boquilla está a {} °C: demasiado fría para empujar filamento", "Die Düse steht auf {} °C: zu kalt, um Filament zu fördern", "La buse est réglée à {} °C : trop froide pour pousser du filament", "L'ugello è impostato a {} °C: troppo freddo per spingere il filamento", "ノズルの設定は {} °C です。フィラメントを押し出すには低すぎます", "喷嘴设定为 {} °C：温度过低，无法挤出耗材", "O bico está a {} °C: demasiado frio para empurrar filamento"],
             Msg::OutNotBambu => ["The .gcode.3mf package is only for printers of the Bambu family: write a .gcode file for this one", "El paquete .gcode.3mf es solo para impresoras de la familia Bambu: para esta escriba un archivo .gcode", "Das Paket .gcode.3mf ist nur für Drucker der Bambu-Familie: für diesen eine .gcode-Datei schreiben", "Le paquet .gcode.3mf ne vaut que pour les imprimantes de la famille Bambu : pour celle-ci, écrivez un fichier .gcode", "Il pacchetto .gcode.3mf è solo per le stampanti della famiglia Bambu: per questa scriva un file .gcode", ".gcode.3mf パッケージは Bambu 系プリンター専用です。このプリンターには .gcode を書き出してください", ".gcode.3mf 打包文件仅用于 Bambu 系列打印机：本打印机请写出 .gcode 文件", "O pacote .gcode.3mf é só para impressoras da família Bambu: para esta, escreva um ficheiro .gcode"],
             Msg::OutOther3mf => ["A .3mf name here must end in .gcode.3mf: G-code is not written into another .3mf file", "Un nombre .3mf aquí debe terminar en .gcode.3mf: no se escribe G-code en otro archivo .3mf", "Ein .3mf-Name muss hier auf .gcode.3mf enden: G-Code wird in keine andere .3mf-Datei geschrieben", "Ici, un nom .3mf doit finir par .gcode.3mf : aucun G-code n'est écrit dans un autre fichier .3mf", "Qui un nome .3mf deve finire in .gcode.3mf: il G-code non viene scritto in un altro file .3mf", "ここで .3mf を使う場合は .gcode.3mf で終わる必要があります。他の .3mf には G-code を書きません", "此处的 .3mf 名称必须以 .gcode.3mf 结尾：不会把 G-code 写入其他 .3mf 文件", "Aqui, um nome .3mf tem de terminar em .gcode.3mf: não se escreve G-code noutro ficheiro .3mf"],
             Msg::PackageNotTried => ["Package written. The maker does not publish its whole layout and no printer has been given one: try it with a person at the printer", "Paquete escrito. El fabricante no publica todo su formato y ninguna impresora ha recibido uno: pruébelo con una persona junto a la impresora", "Paket geschrieben. Der Hersteller veröffentlicht den Aufbau nicht vollständig und kein Drucker hat bisher eines erhalten: nur mit einer Person am Drucker testen", "Paquet écrit. Le fabricant n'en publie pas toute la structure et aucune imprimante n'en a reçu : essayez-le avec une personne près de l'imprimante", "Pacchetto scritto. Il produttore non ne pubblica tutta la struttura e nessuna stampante ne ha ricevuto uno: lo provi con una persona alla stampante", "パッケージを書き出しました。メーカーは構成をすべては公開しておらず、実機に渡したことはありません。プリンターのそばで試してください", "已写出打包文件。厂商未公开其完整结构，也尚未交给任何打印机：请有人在打印机旁时再试", "Pacote escrito. O fabricante não publica toda a sua estrutura e nenhuma impressora recebeu um: experimente com uma pessoa junto da impressora"],
@@ -1505,7 +1508,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 396);
+        assert_eq!(Msg::ALL.len(), 397);
     }
 
     #[test]

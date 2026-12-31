@@ -8,7 +8,7 @@
 //! with the slice, its progress and the estimates. Everything that is decided is in the modules without a window and tested there: the parts and the bed are `objects` and `studio`, the
 //! solid look is `shade`, the plan and the layers are `preview`, the machines of the server and the queue are `device`, the settings of the server and the login are `server_ui`
 //! (the panel and the badge of `eh3d-view`), the limits of a printer are `limits_ui`, the shortcuts are `keys`, the colours and the layout are `look` and the picture mode is `shot`.
-//! This file only draws and passes on what the person does. It has not been built or looked at on a screen yet: the part that can be checked without one is checked in those modules.
+//! This file only draws and passes on what the person does. The part that can be checked without a screen is checked in those modules.
 
 use crate::app_state::{AppState, Status, Tab};
 use crate::bambu_view::{self, Panel as BambuPanel, Tone, W as BambuWord};

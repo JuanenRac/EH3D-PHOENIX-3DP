@@ -744,17 +744,7 @@ words! {
 }
 
 /// What is not in the program yet (`docs/NOT_YET.md`), in short words: it is listed in a window of its own, turned off.
-pub const NOT_YET: [Word; 5] = [
-    [
-        "Tree supports",
-        "Soportes en árbol",
-        "Baumstützen",
-        "Supports arborescents",
-        "Supporti ad albero",
-        "ツリーサポート",
-        "树状支撑",
-        "Suportes em árvore",
-    ],
+pub const NOT_YET: [Word; 4] = [
     [
         "Paint colours on a surface",
         "Pintar colores sobre una superficie",
@@ -776,14 +766,14 @@ pub const NOT_YET: [Word; 5] = [
         "Várias bandejas num projeto",
     ],
     [
-        "PrusaLink, Duet and resin printers",
-        "Impresoras PrusaLink, Duet y de resina",
-        "PrusaLink-, Duet- und Harzdrucker",
-        "Imprimantes PrusaLink, Duet et à résine",
-        "Stampanti PrusaLink, Duet e a resina",
-        "PrusaLink・Duet・光造形プリンター",
-        "PrusaLink、Duet 和光固化打印机",
-        "Impressoras PrusaLink, Duet e de resina",
+        "Resin printers",
+        "Impresoras de resina",
+        "Harzdrucker",
+        "Imprimantes à résine",
+        "Stampanti a resina",
+        "光造形プリンター",
+        "光固化打印机",
+        "Impressoras de resina",
     ],
     [
         "Guided calibrations",
