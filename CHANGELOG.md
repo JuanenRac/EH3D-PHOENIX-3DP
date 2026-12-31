@@ -34,6 +34,7 @@ All notable changes to this project are documented here.
 - Two bodies of one model that lie over each other are now told when slicing: the part they share is left empty.
 - `slice` takes the filament diameter of the printer (2.85 mm for the UltiMaker 2+ and the LulzBot Taz 6), and says when the nozzle or the filament is not one the printer takes.
 - The nozzle chosen in the window is now the one of the settings: it is used with no filament and with several materials, a project opens with its own, the chosen process is applied again when it changes, and a nozzle the printer does not name is marked (changes behaviour).
+- The documents and the eight READMEs now say what there is: nine libraries, tree supports sliced when asked, TLS only to pinned certificates, `slice --tools` with the offsets of the heads, and `server_token_keychain`; a test keeps them so.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 

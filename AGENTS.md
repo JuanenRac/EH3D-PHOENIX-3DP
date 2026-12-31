@@ -10,7 +10,7 @@ EH3D-PHOENIX-3DP: the 3D-printing program of the PHOENIX family: it prepares mod
 
 ## 2. Build and test
 
-- The repository builds next to `EH3D-COMMON` (a sibling folder); the versions it needs are in the workflows and in `eh3d.project.json`. It is a workspace of eight crates and takes no outside crate.
+- The repository builds next to `EH3D-COMMON` (a sibling folder); the versions it needs are in the workflows and in `eh3d.project.json`. It is a workspace of nine crates; outside crates are taken only for the window and for TLS and the secure WebSocket.
 - Run before every commit, with the same flags as the CI: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`, `python -I tools/ci_validate.py` and `python tools/make_structure.py --check --readmes`.
 - A heavy build runs in the CI, not on a machine that is short of memory; a change that adds a file adds it to `docs/structure.json` and regenerates the tree and the picture.
 
