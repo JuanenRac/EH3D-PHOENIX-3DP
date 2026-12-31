@@ -496,7 +496,7 @@ impl AppState {
         match p
             .to_3mf()
             .map_err(|e| e.to_string())
-            .and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()))
+            .and_then(|b| crate::package::write_whole(path, &b))
         {
             Ok(()) => {
                 self.outside.remember(std::path::Path::new(path));

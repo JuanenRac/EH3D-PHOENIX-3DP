@@ -528,9 +528,9 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
         }
         "forget-certificate" => {
             let new = with_line(&text, "bambu_remembered_certificate", "");
-            return match std::fs::write(&config_path, new) {
+            return match crate::package::write_whole(&config_path, new.as_bytes()) {
                 Ok(()) => done(format!("{}\n", D::CertForgotten.tr(lang))),
-                Err(e) => failed(1, format!("{config_path}: {e}")),
+                Err(e) => failed(1, e),
             };
         }
         _ => {}

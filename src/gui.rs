@@ -811,10 +811,10 @@ impl App {
         let Some(path) = self.config_path.clone() else {
             return;
         };
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let merged = eh3d_dock::config::replace_block(&text, pairs);
-        if let Err(e) = std::fs::write(&path, merged) {
-            self.state.status = Status::Problem(format!("{}: {e}", path.display()));
+        let kept =
+            package::rewrite_text(&path, |text| eh3d_dock::config::replace_block(text, pairs));
+        if let Err(e) = kept {
+            self.state.status = Status::Problem(e);
         }
     }
 
@@ -1004,10 +1004,8 @@ impl App {
         let Some(path) = self.config_path.clone() else {
             return;
         };
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let merged = server_ui::merge_lines(&text, lines);
-        if let Err(e) = std::fs::write(&path, merged) {
-            self.state.status = Status::Problem(format!("{}: {e}", path.display()));
+        if let Err(e) = package::rewrite_text(&path, |text| server_ui::merge_lines(text, lines)) {
+            self.state.status = Status::Problem(e);
         }
     }
 
@@ -1019,9 +1017,8 @@ impl App {
         let Some(path) = self.config_path.clone() else {
             return;
         };
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        if let Err(e) = std::fs::write(&path, server_ui::drop_keys(&text, keys)) {
-            self.state.status = Status::Problem(format!("{}: {e}", path.display()));
+        if let Err(e) = package::rewrite_text(&path, |text| server_ui::drop_keys(text, keys)) {
+            self.state.status = Status::Problem(e);
         }
     }
 

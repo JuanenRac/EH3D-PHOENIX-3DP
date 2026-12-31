@@ -19,6 +19,7 @@ All notable changes to this project are documented here.
 - A Bambu stop, pause or light order from the command line is sent before the certificate of a first connection is kept, so a settings file that cannot be written only warns. In the window, a stop that one of its two connections wrote stays told as sent when the other one fails, and is not written a second time later.
 - Upload and print on Moonraker and OctoPrint now says when the printer kept the file but did not start the print.
 - The flow calibration prints its boxes layer by layer, so the head no longer comes down beside a finished tall box. The Marlin temperature tower waits with `M109 R` when the temperature falls.
+- Saving a project or the settings writes a temporary file first and then takes its place. A settings file that cannot be read is left as it is instead of being replaced by a nearly empty one.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
