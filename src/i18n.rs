@@ -448,10 +448,27 @@ pub enum Msg {
     KeyReserved,
     KeyTaken,
     KeyOwnLine,
+    ProjectUseTitle,
+    ProjectUseHint,
+    ProjectUseProcess,
+    ProjectUseYours,
+    ProjectUseKeep,
+    ProjectUseTaken,
+    BrowseButton,
+    BrowseTitle,
+    BrowseUp,
+    BrowseFolder,
+    BrowseName,
+    BrowseAll,
+    BrowseChoose,
+    BrowseEmpty,
+    BrowseUnreadable,
+    BrowseCut,
+    CanvasCard,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 369] = [
+    pub const ALL: [Msg; 386] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -821,6 +838,23 @@ impl Msg {
         Msg::KeyReserved,
         Msg::KeyTaken,
         Msg::KeyOwnLine,
+        Msg::ProjectUseTitle,
+        Msg::ProjectUseHint,
+        Msg::ProjectUseProcess,
+        Msg::ProjectUseYours,
+        Msg::ProjectUseKeep,
+        Msg::ProjectUseTaken,
+        Msg::BrowseButton,
+        Msg::BrowseTitle,
+        Msg::BrowseUp,
+        Msg::BrowseFolder,
+        Msg::BrowseName,
+        Msg::BrowseAll,
+        Msg::BrowseChoose,
+        Msg::BrowseEmpty,
+        Msg::BrowseUnreadable,
+        Msg::BrowseCut,
+        Msg::CanvasCard,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1151,7 +1185,7 @@ impl Msg {
             Msg::ProjectBlocksUse => ["Use the start and end G-code of the project", "Usar el G-code de inicio y fin del proyecto", "Start- und End-G-Code des Projekts verwenden", "Utiliser le G-code de début et de fin du projet", "Usa il G-code iniziale e finale del progetto", "プロジェクトの開始・終了 G コードを使う", "使用项目的起始和结束 G 代码", "Usar o G-code de início e fim do projeto"],
             Msg::ProjectBlocksRemove => ["Take them out of the project", "Quitarlos del proyecto", "Aus dem Projekt entfernen", "Les retirer du projet", "Toglili dal progetto", "プロジェクトから削除", "从项目中移除", "Retirá-los do projeto"],
             Msg::ProjectBlocksLines => ["Start: {} lines, end: {} lines", "Inicio: {} líneas, fin: {} líneas", "Start: {} Zeilen, Ende: {} Zeilen", "Début : {} lignes, fin : {} lignes", "Inizio: {} righe, fine: {} righe", "開始：{} 行、終了：{} 行", "起始：{} 行，结束：{} 行", "Início: {} linhas, fim: {} linhas"],
-            Msg::ProjectBlocksNote => ["The project carries its own start or end G-code: it is used only when ticked in the slice settings", "El proyecto trae su propio G-code de inicio o fin: solo se usa si se marca en los ajustes de laminado", "Das Projekt bringt eigenen Start- oder End-G-Code mit: er wird nur verwendet, wenn er in den Slice-Einstellungen angehakt ist", "Le projet apporte son propre G-code de début ou de fin : il n'est utilisé que s'il est coché dans les réglages de découpe", "Il progetto ha un proprio G-code iniziale o finale: si usa solo se spuntato nelle impostazioni di elaborazione", "プロジェクトには独自の開始・終了 G コードがあります。スライス設定でチェックした場合にのみ使います", "项目带有自己的起始或结束 G 代码:仅在切片设置中勾选后才使用", "O projeto traz o seu próprio G-code de início ou fim: só é usado se for assinalado nas definições de fatiamento"],
+            Msg::ProjectBlocksNote => ["The project carries its own start or end G-code: the tick in the slice settings says whether the slice uses it", "El proyecto trae su propio G-code de inicio o fin: la casilla de los ajustes de laminado dice si se usa", "Das Projekt bringt eigenen Start- oder End-G-Code mit: das Häkchen in den Slice-Einstellungen sagt, ob er verwendet wird", "Le projet apporte son propre G-code de début ou de fin : la case des réglages de découpe dit s'il est utilisé", "Il progetto ha un proprio G-code iniziale o finale: la casella nelle impostazioni di elaborazione dice se si usa", "プロジェクトには独自の開始・終了 G コードがあります。使うかどうかはスライス設定のチェックで決まります", "项目带有自己的起始或结束 G 代码：切片设置中的勾选决定是否使用", "O projeto traz o seu próprio G-code de início ou fim: a caixa nas definições de fatiamento diz se é usado"],
             Msg::ProjectProgramMovesOk => ["No move goes past the build volume of {}", "Ningún movimiento sale del volumen de {}", "Keine Bewegung verlässt den Bauraum von {}", "Aucun mouvement ne sort du volume de {}", "Nessun movimento esce dal volume di {}", "{} の造形範囲を超える移動はありません", "没有移动超出 {} 的打印空间", "Nenhum movimento sai do volume de {}"],
             Msg::ProjectProgramMovesBad => ["Past the build volume of {}, lines: {}", "Fuera del volumen de {}, líneas: {}", "Außerhalb des Bauraums von {}, Zeilen: {}", "Hors du volume de {}, lignes : {}", "Fuori dal volume di {}, righe: {}", "{} の造形範囲外の行数：{}", "超出 {} 打印空间的行数：{}", "Fora do volume de {}, linhas: {}"],
             Msg::ProjectProgramMoveLine => ["Line {}: {} at {} mm", "Línea {}: {} en {} mm", "Zeile {}: {} bei {} mm", "Ligne {} : {} à {} mm", "Riga {}: {} a {} mm", "{} 行目：{} が {} mm", "第 {} 行：{} 位于 {} mm", "Linha {}: {} em {} mm"],
@@ -1204,6 +1238,23 @@ impl Msg {
             Msg::KeyReserved => ["Key not changed ({}): the window uses that key itself", "Tecla no cambiada ({}): la ventana usa esa tecla", "Taste nicht geändert ({}): das Fenster verwendet diese Taste selbst", "Touche non modifiée ({}) : la fenêtre utilise déjà cette touche", "Tasto non cambiato ({}): la finestra usa già quel tasto", "キーは変更されていません（{}）：そのキーはウィンドウが使用しています", "按键未更改（{}）：窗口自身使用该键", "Tecla não alterada ({}): a janela já usa essa tecla"],
             Msg::KeyTaken => ["Key not changed ({}): another entry already has that shortcut", "Tecla no cambiada ({}): otra entrada ya tiene ese atajo", "Taste nicht geändert ({}): ein anderer Eintrag hat dieses Kürzel bereits", "Touche non modifiée ({}) : une autre entrée a déjà ce raccourci", "Tasto non cambiato ({}): un'altra voce ha già quella scorciatoia", "キーは変更されていません（{}）：別の項目がそのショートカットを使っています", "按键未更改（{}）：另一个菜单项已使用该快捷键", "Tecla não alterada ({}): outra entrada já tem esse atalho"],
             Msg::KeyOwnLine => ["Key not changed ({}): this entry is changed with its key_ line", "Tecla no cambiada ({}): esta entrada se cambia con su línea key_", "Taste nicht geändert ({}): dieser Eintrag wird mit seiner key_-Zeile geändert", "Touche non modifiée ({}) : cette entrée se modifie avec sa ligne key_", "Tasto non cambiato ({}): questa voce si cambia con la sua riga key_", "キーは変更されていません（{}）：この項目は key_ の行で変更します", "按键未更改（{}）：此项要用其 key_ 行更改", "Tecla não alterada ({}): esta entrada muda-se com a sua linha key_"],
+            Msg::ProjectUseTitle => ["The project brings its own process and G-code", "El proyecto trae su propio proceso y G-code", "Das Projekt bringt eigenen Prozess und G-Code mit", "Le projet apporte son propre procédé et G-code", "Il progetto ha un proprio processo e G-code", "プロジェクトには独自のプロセスと G コードがあります", "项目带有自己的工艺和 G 代码", "O projeto traz o seu próprio processo e G-code"],
+            Msg::ProjectUseHint => ["This is what they change. A line with + comes from the project, a line with - is yours and goes.", "Esto es lo que cambian. Una línea con + viene del proyecto; una línea con - es suya y desaparece.", "Das ändert sich. Eine Zeile mit + kommt aus dem Projekt, eine mit - ist Ihre und entfällt.", "Voici ce que cela change. Une ligne avec + vient du projet, une ligne avec - est la vôtre et disparaît.", "Ecco cosa cambia. Una riga con + viene dal progetto, una con - è sua e viene tolta.", "変わる内容は次のとおりです。+ の行はプロジェクトのもの、- の行はあなたのもので外れます。", "以下是变化内容。带 + 的行来自项目，带 - 的行是您的，将被去掉。", "Isto é o que muda. Uma linha com + vem do projeto, uma linha com - é sua e sai."],
+            Msg::ProjectUseProcess => ["Process profile of the project", "Perfil de proceso del proyecto", "Prozessprofil des Projekts", "Profil de procédé du projet", "Profilo di processo del progetto", "プロジェクトのプロセスプロファイル", "项目的工艺配置", "Perfil de processo do projeto"],
+            Msg::ProjectUseYours => ["Yours", "El suyo", "Ihres", "Le vôtre", "Il suo", "あなたの値", "您的值", "O seu"],
+            Msg::ProjectUseKeep => ["Keep mine", "Conservar lo mío", "Meines behalten", "Garder le mien", "Tieni il mio", "自分の設定を使う", "保留我的", "Manter o meu"],
+            Msg::ProjectUseTaken => ["The process profile and the G-code of the project are used in the slice", "El perfil de proceso y el G-code del proyecto se usan en el laminado", "Prozessprofil und G-Code des Projekts werden beim Slicen verwendet", "Le profil de procédé et le G-code du projet sont utilisés à la découpe", "Il profilo di processo e il G-code del progetto sono usati nell'elaborazione", "プロジェクトのプロセスプロファイルと G コードをスライスに使います", "切片时使用项目的工艺配置和 G 代码", "O perfil de processo e o G-code do projeto são usados no fatiamento"],
+            Msg::BrowseButton => ["Browse…", "Examinar…", "Durchsuchen…", "Parcourir…", "Sfoglia…", "参照…", "浏览…", "Procurar…"],
+            Msg::BrowseTitle => ["Choose a file", "Elegir un archivo", "Datei wählen", "Choisir un fichier", "Scegli un file", "ファイルを選ぶ", "选择文件", "Escolher um ficheiro"],
+            Msg::BrowseUp => ["Up", "Subir", "Nach oben", "Remonter", "Su", "上へ", "上一级", "Subir"],
+            Msg::BrowseFolder => ["Folder", "Carpeta", "Ordner", "Dossier", "Cartella", "フォルダー", "文件夹", "Pasta"],
+            Msg::BrowseName => ["File name", "Nombre del archivo", "Dateiname", "Nom du fichier", "Nome del file", "ファイル名", "文件名", "Nome do ficheiro"],
+            Msg::BrowseAll => ["Show all files", "Mostrar todos los archivos", "Alle Dateien anzeigen", "Afficher tous les fichiers", "Mostra tutti i file", "すべてのファイルを表示", "显示所有文件", "Mostrar todos os ficheiros"],
+            Msg::BrowseChoose => ["Choose", "Elegir", "Wählen", "Choisir", "Scegli", "選択", "选择", "Escolher"],
+            Msg::BrowseEmpty => ["No files to show here.", "No hay archivos que mostrar aquí.", "Hier gibt es keine Dateien anzuzeigen.", "Aucun fichier à afficher ici.", "Nessun file da mostrare qui.", "ここに表示できるファイルはありません。", "此处没有可显示的文件。", "Não há ficheiros para mostrar aqui."],
+            Msg::BrowseUnreadable => ["This folder cannot be read.", "No se puede leer esta carpeta.", "Dieser Ordner kann nicht gelesen werden.", "Ce dossier ne peut pas être lu.", "Impossibile leggere questa cartella.", "このフォルダーは読み取れません。", "无法读取此文件夹。", "Não é possível ler esta pasta."],
+            Msg::BrowseCut => ["Only the first {} entries are shown.", "Solo se muestran las primeras {} entradas.", "Nur die ersten {} Einträge werden angezeigt.", "Seules les {} premières entrées sont affichées.", "Sono mostrate solo le prime {} voci.", "最初の {} 件のみ表示しています。", "仅显示前 {} 项。", "Só são mostradas as primeiras {} entradas."],
+            Msg::CanvasCard => ["Draw the layers with the graphics card (wgpu), from the next start", "Dibujar las capas con la tarjeta gráfica (wgpu), desde el próximo arranque", "Schichten mit der Grafikkarte zeichnen (wgpu), ab dem nächsten Start", "Dessiner les couches avec la carte graphique (wgpu), dès le prochain démarrage", "Disegna gli strati con la scheda grafica (wgpu), dal prossimo avvio", "レイヤーをグラフィックカードで描く (wgpu)。次回の起動から", "用显卡绘制各层 (wgpu)，下次启动生效", "Desenhar as camadas com a placa gráfica (wgpu), a partir do próximo arranque"],
         }
     }
 
@@ -1424,7 +1475,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 369);
+        assert_eq!(Msg::ALL.len(), 386);
     }
 
     #[test]

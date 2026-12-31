@@ -21,7 +21,7 @@ p3dp-core = { path = "../p3dp-core" }
 p3dp-slicer = { path = "../p3dp-slicer" }
 
 # only with the gui feature
-wgpu = { version = "26", optional = true }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl"], optional = true }
 
 [lints]
 workspace = true

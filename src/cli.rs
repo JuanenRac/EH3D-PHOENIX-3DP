@@ -19,6 +19,7 @@ use crate::machine_view;
 use crate::multi_job;
 use crate::objects::{Plate, MAX_OBJECTS, SCALE_MAX, SCALE_MIN};
 use crate::package::{self, Facts, Target};
+use crate::project_use;
 use crate::report;
 use crate::sequence_check::SequenceOutcome;
 use eh3d_printers::{Level, Processes};
@@ -110,7 +111,7 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp filaments [--printer ID] [--nozzle MM] [--hardened]
   phoenix-3dp resins [--kind KIND] [--printer ID] [--part-ml ML]
   phoenix-3dp fit MODEL --printer ID [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--gap MM] [--start-gcode FILE] [--end-gcode FILE]
-  phoenix-3dp slice MODEL|FILE.eh3d --printer ID [--filament-choice database|project] [--no-ask] [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--gap MM] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"] [--paint FILE]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
+  phoenix-3dp slice MODEL|FILE.eh3d --printer ID [--filament-choice database|project] [--no-ask] [--no-project-extras] [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--filament ID] [--nozzle MM] [--hardened] [--turn DEG] [--scale PERCENT] [--copies N] [--gap MM] [--start-gcode FILE] [--end-gcode FILE] [--tools ID[:RRGGBB],... [--changes LAYER:TOOL,HEIGHTmm:TOOL] [--multi-settings FILE] [--multi-set \"key=value;key=value\"] [--head-offsets \"tool_1 = X, Y, Z\"] [--paint FILE]] [--report] [--out FILE.gcode|FILE.gcode.3mf] [--save-settings FILE] [--force]
   phoenix-3dp check-sequence MODEL --printer ID --copies N [--process LEVEL] [--settings FILE] [--set \"key=value;key=value\"] [--turn DEG] [--scale PERCENT] [--collision-settings FILE] [--collision-set \"key=value;key=value\"] [--gap MM] [--find-gap]
   phoenix-3dp link-state --family moonraker|octoprint|prusalink|duet --simulate [--live] [--steps N] [--lang CODE] [--config FILE]
   phoenix-3dp server-events --simulate [--events N] [--lang CODE] [--config FILE]
@@ -160,7 +161,7 @@ EH3D server over a WebSocket and keeps the queue of the Device tab from it; both
 without --out it only reports; with --process it starts from that process for the nozzle (the keys of --settings win over it); the highest speed, acceleration and flow
 the maker states are kept to. A project (.eh3d) is sliced in place of a model: its parts where they are on the bed, its settings (your flags go over them), its printer
 (--printer wins; with a project it may be left out when the project names one), its filament (--filament wins) and the printer profile it carries, which only lowers limits;
-its own start and end G-code are not used and --turn, --scale, --copies and --gap are refused. --start-gcode and --end-gcode add your own lines to the ones of the program, checked line by line against the limits and the volume. `fit` tells,
+its process profile and its start and end G-code are used and what they change is printed (your own flags go over them; --no-project-extras leaves them out); --turn, --scale, --copies and --gap are refused. --start-gcode and --end-gcode add your own lines to the ones of the program, checked line by line against the limits and the volume. `fit` tells,
 without slicing, whether the job fits and keeps to the machine. --turn turns the part about the vertical, --scale sizes it and --copies lays several of it in rows on the bed
 (all of them or none); --set changes single settings over the settings file and --save-settings writes the ones the slice used. --tools slices with several materials: one filament of the
 catalog per tool (the first is T0) with its colour, --changes says from which layer, or from which height, another tool prints, --multi-settings and --multi-set give the purge tower and the purge, and --head-offsets
@@ -2343,7 +2344,7 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
             "paint",
             "filament-choice",
         ],
-        &["force", "hardened", "report", "no-ask"],
+        &["force", "hardened", "report", "no-ask", "no-project-extras"],
     ) {
         Ok(p) => p,
         Err(e) => return Outcome::usage(&e),
@@ -2365,6 +2366,10 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
     };
     if !is_project && (choice.is_some() || p.flags.contains_key("no-ask")) {
         return Outcome::usage("--filament-choice and --no-ask belong to a project (.eh3d)");
+    }
+    let own_only = p.flags.contains_key("no-project-extras");
+    if !is_project && own_only {
+        return Outcome::usage("--no-project-extras belongs to a project (.eh3d)");
     }
     if choice.is_some() && p.flags.contains_key("filament") {
         return Outcome::usage("give --filament or --filament-choice, not both");
@@ -2421,12 +2426,6 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
             told.err.push_str(&format!("note: {warning}\n"));
         }
         profile = eh3dcli::with_profile(&mut told, profile, held.profile.as_ref());
-        let flagged = p.flags.contains_key("start-gcode") || p.flags.contains_key("end-gcode");
-        if !flagged && (held.blocks.start.is_some() || held.blocks.end.is_some()) {
-            told.err.push_str(
-                "note: the start and end G-code of the project are not used; --start-gcode and --end-gcode add your own\n",
-            );
-        }
     }
     let machine = match Machine::from_profile(&profile) {
         Ok(m) => m,
@@ -2444,6 +2443,40 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
             s.max_support_samples = own.max_support_samples;
             s
         });
+    // the process profile of the project goes over its settings, and what it changes is told; your flags go over both
+    let process = project
+        .as_ref()
+        .and_then(|h| h.process_profile_text.as_deref())
+        .filter(|_| !own_only);
+    let base = match process {
+        None => base,
+        Some(text) => {
+            let under = match base.clone() {
+                Some(under) => under,
+                None => {
+                    let mut under = SliceConfig::default();
+                    match nozzle_of(&p, &profile) {
+                        Ok(n) => under.nozzle_diameter_mm = n.diameter_mm,
+                        Err(e) => return Outcome::usage(&e),
+                    }
+                    under
+                }
+            };
+            match project_use::apply_process(&under, text) {
+                Ok((_, changes)) if changes.is_empty() => base,
+                Ok((next, changes)) => {
+                    told.err
+                        .push_str("note: the process profile of the project is used:\n");
+                    for c in changes {
+                        told.err
+                            .push_str(&format!("  {}: {} -> {}\n", c.key, c.yours, c.project));
+                    }
+                    Some(next)
+                }
+                Err(e) => return Outcome::fail(e),
+            }
+        }
+    };
     let (filament, chosen) = match &project {
         Some(held) if !p.flags.contains_key("filament") => {
             let ask = ask.filter(|_| !p.flags.contains_key("no-ask"));
@@ -2489,6 +2522,37 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
             match read_text(path) {
                 Ok(text) => *slot = Some(text),
                 Err(e) => return Outcome::fail(e),
+            }
+        }
+    }
+    // the start and end G-code of the project are used where you name no file of your own, and the differences are told
+    if let Some(held) = project.as_ref().filter(|_| !own_only) {
+        for (what, theirs, slot) in [
+            ("start", &held.blocks.start, &mut user.start),
+            ("end", &held.blocks.end, &mut user.end),
+        ] {
+            let Some(block) = project_use::Block::of(slot.as_deref(), theirs.as_deref()) else {
+                continue;
+            };
+            if slot.is_some() {
+                told.err.push_str(&format!(
+                    "note: your --{what}-gcode is used in place of the {what} G-code of the project:\n"
+                ));
+            } else {
+                told.err.push_str(&format!(
+                    "note: the {what} G-code of the project is used (--no-project-extras leaves it out):\n"
+                ));
+                *slot = theirs.clone();
+            }
+            told.err.push_str(&block.text());
+            told.err.push('\n');
+            for r in &block.risks {
+                told.err.push_str(&format!(
+                    "warning: line {} of the {what} G-code of the project, {}: {}\n",
+                    r.line,
+                    r.command,
+                    r.kind.name()
+                ));
             }
         }
     }

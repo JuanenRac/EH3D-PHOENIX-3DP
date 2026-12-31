@@ -738,27 +738,7 @@ words! {
 }
 
 /// What is not in the program yet (`docs/NOT_YET.md`), in short words: it is listed in a window of its own, turned off.
-pub const NOT_YET: [Word; 7] = [
-    [
-        "Undo and redo",
-        "Deshacer y rehacer",
-        "Rückgängig und Wiederholen",
-        "Annuler et rétablir",
-        "Annulla e ripeti",
-        "元に戻す・やり直し",
-        "撤销和重做",
-        "Anular e refazer",
-    ],
-    [
-        "Drag a part on the bed with the pointer",
-        "Arrastrar una pieza por la cama con el puntero",
-        "Teil mit der Maus auf dem Bett ziehen",
-        "Déplacer une pièce sur le plateau à la souris",
-        "Trascinare un pezzo sul piano col puntatore",
-        "ポインターでパーツをドラッグ",
-        "用鼠标在热床上拖动零件",
-        "Arrastar uma peça na mesa com o ponteiro",
-    ],
+pub const NOT_YET: [Word; 5] = [
     [
         "Tree supports",
         "Soportes en árbol",

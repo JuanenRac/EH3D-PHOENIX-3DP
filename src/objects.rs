@@ -385,6 +385,12 @@ impl Plate {
         out
     }
 
+    /// Puts back a list of parts that were on this bed before (undo and redo). The ids given to new parts go on from where they were.
+    pub fn restore(&mut self, objects: Vec<PlacedObject>, selected: Option<u32>) {
+        self.objects = objects;
+        self.selected = selected;
+    }
+
     /// The box of all the parts together.
     pub fn bounds(&self) -> Option<Bounds> {
         let mut all = Vec::new();

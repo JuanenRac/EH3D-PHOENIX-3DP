@@ -12,15 +12,29 @@
 //! G-code it carries are used only when the person ticks them; nothing here sends anything to a printer.
 
 use super::*;
+use crate::browse::Want;
 use crate::eh3dfile::{
     self, Accels, Contents, FilamentClash, FilamentSide, Heat, Held, Identity, Kept, Opened, Part,
     Review, Speeds, BRANCH,
 };
+use crate::project_use::{self, Block, Changed, Line};
 use crate::suitecore::{self, name_of, ProjectView};
 use crate::suitetext::{Said, S};
 use p3dp_gcode::{read_motion, Motion, RiskKind};
 use p3dp_profiles::{Bound, FilamentProfile, PrinterProfile};
-use p3dp_slicer::UserGcode;
+use p3dp_slicer::{SliceConfig, UserGcode};
+
+/// The most lines of a block that the question about a project shows.
+const SHOWN_LINES: usize = 200;
+
+/// What a project would bring to the slice besides its parts and settings, until the person answers.
+#[derive(Debug, Clone)]
+pub(super) struct Offer {
+    /// The settings with the process profile laid over them, and what that changes.
+    pub process: Option<(SliceConfig, Vec<Changed>)>,
+    pub start: Option<Block>,
+    pub end: Option<Block>,
+}
 
 /// Something that writes a project.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +116,8 @@ pub(super) struct SuiteState {
     program_layer: usize,
     /// The printer profile as it was before the one of a project lowered it, to be put back.
     untightened: Option<PrinterProfile>,
+    /// The process profile and the start and end G-code of the project that are not the ones of the person, until the person answers.
+    pub offer: Option<Offer>,
     /// A filament of the project that differs from the one of the database, until the person chooses.
     pub clash: Option<FilamentClash>,
     /// A choice of the person that the project does not hold yet, to be written by the next save.
@@ -556,6 +572,9 @@ impl App {
             end_gcode: Some(held.blocks.end.clone().unwrap_or_default()),
             ..self.suite_work()
         });
+        self.suite_offer(&held);
+        // what was on the bed before the project is not brought back by undo
+        self.history.reset(&self.studio.plate);
         self.recent_added.push(path.display().to_string());
         self.state.tab = Tab::Prepare;
         self.state.status = Status::Loaded(name_of(path));
@@ -579,6 +598,7 @@ impl App {
         self.suite_untighten();
         self.suite_hold(held);
         self.suite.use_blocks = false;
+        self.suite.offer = None;
         if let Some(id) = &held.printer {
             if self.state.catalog.find(id).is_some() {
                 self.state.select_printer(id);
@@ -669,6 +689,170 @@ impl App {
             self.suite
                 .own_notes
                 .push(Msg::SuiteSliceAgain.tr(lang).to_string());
+        }
+    }
+
+    /// Looks at what the project brings to the slice and, when it is not what the person has, keeps the question for the window.
+    fn suite_offer(&mut self, held: &Opened) {
+        let process = match held
+            .process_profile_text
+            .as_deref()
+            .map(|text| project_use::apply_process(&self.preview.config, text))
+        {
+            Some(Ok((next, changes))) if !changes.is_empty() => Some((next, changes)),
+            Some(Err(e)) => {
+                self.suite.extra.push(e);
+                None
+            }
+            _ => None,
+        };
+        // a file of the person that cannot be read is told when the slice is made
+        let own = held::read_user_gcode(&self.start_text, &self.end_text).unwrap_or_default();
+        let start = Block::of(own.start.as_deref(), held.blocks.start.as_deref());
+        let end = Block::of(own.end.as_deref(), held.blocks.end.as_deref());
+        if process.is_some() || start.is_some() || end.is_some() {
+            self.suite.offer = Some(Offer {
+                process,
+                start,
+                end,
+            });
+        }
+    }
+
+    /// The answer to the question: the slice takes what the project brings, or keeps what the person has. Nothing is written to the project here.
+    pub(super) fn suite_use_offer(&mut self, take: bool) {
+        let Some(offer) = self.suite.offer.take() else {
+            return;
+        };
+        if !take {
+            return;
+        }
+        // the file the person had named gives way to the block of the project
+        if offer.start.is_some() {
+            self.start_text.clear();
+        }
+        if offer.end.is_some() {
+            self.end_text.clear();
+        }
+        self.suite.use_blocks =
+            self.suite.blocks.start.is_some() || self.suite.blocks.end.is_some();
+        if let Some((next, _)) = offer.process {
+            // using the profile of the project is not a change to be saved into it
+            if let Some(loaded) = &mut self.suite.loaded {
+                if loaded.settings.as_ref() == Some(&self.preview.config) {
+                    loaded.settings = Some(next.clone());
+                }
+            }
+            self.preview.config = next;
+            self.process = None;
+            self.pause_text = None;
+        }
+        self.studio.mark_edited();
+        self.sliced_with = None;
+        self.suite
+            .own_notes
+            .push(Msg::ProjectUseTaken.tr(self.lang()).to_string());
+    }
+
+    /// What the project changes, setting by setting and line by line, and the two answers; Escape keeps what the person has.
+    fn suite_offer_window(&mut self, ctx: &egui::Context) {
+        // one question at a time: the filament goes first; a picture asks nothing
+        if self.suite.clash.is_some() || self.shot.is_some() {
+            return;
+        }
+        let Some(offer) = &self.suite.offer else {
+            return;
+        };
+        let lang = self.lang();
+        let (good, danger, dim, accent) = (
+            col(self.look.good),
+            col(self.look.danger),
+            col(self.look.dim),
+            col(self.look.accent),
+        );
+        let height = (ctx.content_rect().height() - 220.0).max(120.0);
+        let mut answer = None;
+        egui::Window::new(Msg::ProjectUseTitle.tr(lang))
+            .id(egui::Id::unique("suite-project-use"))
+            .collapsible(false)
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                ui.add(egui::Label::new(Msg::ProjectUseHint.tr(lang)).wrap());
+                egui::ScrollArea::vertical()
+                    .id_salt("suite-project-use-scroll")
+                    .max_height(height)
+                    .show(ui, |ui| {
+                        if let Some((_, changes)) = &offer.process {
+                            ui.label(egui::RichText::new(Msg::ProjectUseProcess.tr(lang)).strong());
+                            egui::Grid::new("suite-project-use-process")
+                                .num_columns(3)
+                                .striped(true)
+                                .show(ui, |ui| {
+                                    for word in [
+                                        Msg::SuiteFilamentColSetting,
+                                        Msg::ProjectUseYours,
+                                        Msg::SuiteFilamentColProject,
+                                    ] {
+                                        ui.label(egui::RichText::new(word.tr(lang)).color(accent));
+                                    }
+                                    ui.end_row();
+                                    for c in changes {
+                                        ui.label(c.key.as_str());
+                                        ui.label(c.yours.as_str());
+                                        ui.label(c.project.as_str());
+                                        ui.end_row();
+                                    }
+                                });
+                        }
+                        for (title, block) in [
+                            (Msg::LblStartGcode, &offer.start),
+                            (Msg::LblEndGcode, &offer.end),
+                        ] {
+                            let Some(block) = block else {
+                                continue;
+                            };
+                            ui.separator();
+                            ui.label(egui::RichText::new(title.tr(lang)).strong());
+                            for line in block.lines.iter().take(SHOWN_LINES) {
+                                let (mark, words, colour) = match line {
+                                    Line::Both(t) => (' ', t, dim),
+                                    Line::Yours(t) => ('-', t, danger),
+                                    Line::Project(t) => ('+', t, good),
+                                };
+                                let text = egui::RichText::new(format!("{mark} {words}"))
+                                    .monospace()
+                                    .color(colour);
+                                ui.add(egui::Label::new(text).wrap());
+                            }
+                            if block.lines.len() > SHOWN_LINES {
+                                ui.label(format!("... +{}", block.lines.len() - SHOWN_LINES));
+                            }
+                            for r in &block.risks {
+                                let text = format!(
+                                    "{} {} - {}",
+                                    r.line,
+                                    r.command,
+                                    risk_word(r.kind).tr(lang)
+                                );
+                                ui.label(egui::RichText::new(text).color(danger));
+                            }
+                        }
+                    });
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(Msg::SuiteFilamentUseProject.tr(lang)).clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.button(Msg::ProjectUseKeep.tr(lang)).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            answer = Some(false);
+        }
+        if let Some(take) = answer {
+            self.suite_use_offer(take);
         }
     }
 
@@ -1383,6 +1567,7 @@ impl App {
         self.suite_list_window(ctx);
         self.suite_confirm_window(ctx);
         self.suite_filament_window(ctx);
+        self.suite_offer_window(ctx);
     }
 
     fn suite_path_window(&mut self, ctx: &egui::Context) {
@@ -1405,6 +1590,13 @@ impl App {
             .show(ctx, |ui| {
                 ui.label(label.tr(lang));
                 ui.add(egui::TextEdit::singleline(&mut self.suite.ask_text).desired_width(420.0));
+                // a folder is typed; a file can be chosen from the list
+                match ask {
+                    Ask::Open => self.browse_button(ui, Want::SuiteOpen),
+                    Ask::SaveAs => self.browse_button(ui, Want::SuiteSave),
+                    Ask::Import => self.browse_button(ui, Want::SuiteImport),
+                    Ask::Extract => {}
+                }
                 ui.horizontal(|ui| {
                     if ui.button(button).clicked() {
                         answer = Some(true);
@@ -1414,10 +1606,12 @@ impl App {
                     }
                 });
             });
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
+        // while the list of files is open the keys are its own
+        let keys = self.browser.is_none();
+        if keys && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
             answer = Some(true);
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        if keys && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             answer = Some(false);
         }
         match answer {
@@ -1776,6 +1970,72 @@ mod tests {
         b.start_text = d.join("gone.gcode").display().to_string();
         assert_eq!(b.suite_save(), Step::Refused);
         assert_eq!(fs::read(&project).unwrap(), before);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_process_and_the_g_code_of_a_project_are_shown_and_used_when_the_person_agrees() {
+        let d = folder("offer");
+        let mut a = with_part(&d, "part.stl");
+        assert!(a.state.select_printer("bambu-lab-p1s"));
+        let start = d.join("start.gcode");
+        fs::write(&start, "G92 E0\nG1 E5\n").unwrap();
+        a.start_text = start.display().to_string();
+        let project = d.join("job.eh3d");
+        assert_eq!(a.suite_save_as(&project), Step::Done);
+        let limits = a.state.config.limits.clone();
+        let profile = Contents {
+            process_profile: Some("perimeters = 6\n".to_string()),
+            ..Contents::default()
+        };
+        eh3dfile::save_contents(&project, &profile, &Identity::default(), &limits).unwrap();
+
+        let mut b = window();
+        assert!(b.suite_open(&project));
+        let offer = b.suite.offer.clone().expect("a question waits");
+        let (_, changes) = offer.process.expect("the process differs");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].key, "perimeters");
+        assert_eq!(
+            offer.start.expect("the block differs").text(),
+            "+ G92 E0\n+ G1 E5"
+        );
+        assert!(offer.end.is_none());
+        // the question is drawn in every language
+        let ctx = egui::Context::default();
+        for lang in Lang::ALL {
+            b.state.lang = lang;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let ctx = ui.ctx().clone();
+                b.suite_windows(&ctx);
+            });
+            out.textures_delta.clear();
+        }
+        let own = b.preview.config.clone();
+        b.suite_use_offer(false);
+        assert!(b.suite.offer.is_none() && !b.suite.use_blocks);
+        assert_eq!(b.preview.config, own);
+
+        assert!(b.suite_open(&project));
+        b.suite_use_offer(true);
+        assert_eq!(b.preview.config.perimeters, 6);
+        assert!(b.suite.use_blocks);
+        // using them is not a change of the project
+        let before = fs::read(&project).unwrap();
+        assert_eq!(b.suite_save(), Step::Done);
+        assert_eq!(fs::read(&project).unwrap(), before);
+        b.slice_blocking();
+        assert!(
+            b.preview
+                .gcode
+                .as_ref()
+                .is_some_and(|g| g.contains("; your start G-code")),
+            "{:?}",
+            b.preview.error
+        );
+        // a new bed forgets the question and what was taken
+        b.run_cmd(Cmd::Std(StdAction::New), &egui::Context::default());
+        assert!(b.suite.offer.is_none() && !b.suite.use_blocks);
         let _ = fs::remove_dir_all(&d);
     }
 

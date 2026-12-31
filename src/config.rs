@@ -78,6 +78,8 @@ pub struct AppConfig {
     pub arrange_on_add: bool,
     /// Show the short hints that explain each panel of the window.
     pub ui_hints: bool,
+    /// Draw the layers of the preview with the graphics card (`canvas = wgpu`) and not as lines of the toolkit (`canvas = lines`).
+    pub canvas_wgpu: bool,
     /// How opaque the walls of the preview are when the person looks inside, from 0.05 (almost gone) to 1 (solid).
     pub peek_wall_alpha: f32,
     /// The temperature limits a person set for a printer of the catalog; they replace the figures of the catalog and make the limits the person's.
@@ -230,6 +232,7 @@ impl Default for AppConfig {
             arrange_gap_mm: 5.0,
             arrange_on_add: true,
             ui_hints: true,
+            canvas_wgpu: false,
             peek_wall_alpha: PEEK_WALL_ALPHA_DEFAULT,
             leave_wait_s: 10.0,
             limit_overrides: Vec::new(),
@@ -374,6 +377,13 @@ impl AppConfig {
                 "arrange_on_add" => {
                     c.arrange_on_add =
                         kv::on_off(&e.key, &e.value).map_err(|x| at(x.to_string()))?
+                }
+                "canvas" => {
+                    c.canvas_wgpu = match e.value.as_str() {
+                        "lines" => false,
+                        "wgpu" => true,
+                        _ => return Err(at("canvas: lines or wgpu".to_string())),
+                    }
                 }
                 "ui_hints" => {
                     c.ui_hints = kv::on_off(&e.key, &e.value).map_err(|x| at(x.to_string()))?
@@ -522,13 +532,14 @@ impl AppConfig {
             self.limit_gcode_thumbnails
         ));
         s.push_str(&format!(
-            "theme = {}\ngrid_mm = {}\narrange_gap_mm = {}\narrange_on_add = {}\nui_hints = {}\npeek_wall_alpha = {}\n",
+            "theme = {}\ngrid_mm = {}\narrange_gap_mm = {}\narrange_on_add = {}\nui_hints = {}\npeek_wall_alpha = {}\ncanvas = {}\n",
             self.theme.name(),
             self.grid_mm,
             self.arrange_gap_mm,
             if self.arrange_on_add { "on" } else { "off" },
             if self.ui_hints { "on" } else { "off" },
             self.peek_wall_alpha,
+            if self.canvas_wgpu { "wgpu" } else { "lines" },
         ));
         s.push_str(&self.bambu.to_text());
         s.push_str(&self.wss.to_text());
@@ -851,6 +862,7 @@ mod tests {
             ("arrange_gap_mm = -1\n", "arrange_gap_mm"),
             ("arrange_on_add = perhaps\n", "arrange_on_add"),
             ("ui_hints = 2\n", "ui_hints"),
+            ("canvas = vulkan\n", "canvas"),
             ("printer_limits_ = 1,2,none\n", "printer id"),
             ("printer_limits_BadId = 1,2,none\n", "printer id"),
             ("printer_limits_x = 1,2\n", "three values"),
