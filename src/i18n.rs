@@ -253,6 +253,8 @@ pub enum Msg {
     DiscardText,
     DiscardSave,
     DiscardDont,
+    PlanStale,
+    WrongMachine,
     AutoStartOff,
     AutoStartOn,
     QueueRules,
@@ -473,7 +475,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 391] = [
+    pub const ALL: [Msg; 393] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -648,6 +650,8 @@ impl Msg {
         Msg::DiscardText,
         Msg::DiscardSave,
         Msg::DiscardDont,
+        Msg::PlanStale,
+        Msg::WrongMachine,
         Msg::AutoStartOff,
         Msg::AutoStartOn,
         Msg::QueueRules,
@@ -1059,6 +1063,8 @@ impl Msg {
             Msg::DiscardText => ["The bed or its settings have changes that are not saved. Save them first?", "La cama o sus ajustes tienen cambios sin guardar. ¿Guardarlos antes?", "Das Bett oder seine Einstellungen haben nicht gespeicherte Änderungen. Vorher speichern?", "Le plateau ou ses réglages ont des modifications non enregistrées. Les enregistrer d'abord ?", "Il piano o le sue impostazioni hanno modifiche non salvate. Salvarle prima?", "ベッドまたはその設定に保存されていない変更があります。先に保存しますか？", "打印床或其设置有未保存的更改。要先保存吗？", "A mesa ou as suas definições têm alterações por guardar. Guardar primeiro?"],
             Msg::DiscardSave => ["Save", "Guardar", "Speichern", "Enregistrer", "Salva", "保存", "保存", "Guardar"],
             Msg::DiscardDont => ["Do not save", "No guardar", "Nicht speichern", "Ne pas enregistrer", "Non salvare", "保存しない", "不保存", "Não guardar"],
+            Msg::PlanStale => ["The bed or the settings changed after the slice: slice again first", "La cama o los ajustes han cambiado desde el laminado: vuelva a laminar", "Das Bett oder die Einstellungen haben sich seit dem Slicen geändert: Bitte zuerst neu slicen", "Le plateau ou les réglages ont changé depuis le découpage : découpez à nouveau d'abord", "Il piano o le impostazioni sono cambiati dopo lo slicing: esegui di nuovo lo slicing", "スライス後にベッドまたは設定が変わりました。もう一度スライスしてください", "切片之后打印床或设置已更改:请先重新切片", "A mesa ou as definições mudaram depois do fatiamento: volte a fatiar primeiro"],
+            Msg::WrongMachine => ["Not sent: this G-code was sliced for {} and the machine {} is a {}", "No se envía: este G-code se laminó para {} y la máquina {} es una {}", "Nicht gesendet: Dieser G-Code wurde für {} erzeugt, und die Maschine {} ist eine {}", "Non envoyé : ce G-code a été découpé pour {} et la machine {} est une {}", "Non inviato: questo G-code è stato generato per {} e la macchina {} è una {}", "送信しません: この G-code は {} 向けで、マシン {} は {} です", "未发送:此 G-code 是为 {} 切片的,而机器 {} 是 {}", "Não enviado: este G-code foi fatiado para {} e a máquina {} é uma {}"],
             Msg::SimBanner => ["SIMULATED PRINTER: this one is made up, so nothing here reaches a real printer", "IMPRESORA SIMULADA: esta es inventada, así que nada de esto llega a una impresora real", "SIMULIERTER DRUCKER: Dieser ist nur nachgebildet, daher erreicht nichts davon einen echten Drucker", "IMPRIMANTE SIMULÉE : celle-ci est fictive, donc rien ici n'atteint une vraie imprimante", "STAMPANTE SIMULATA: questa è fittizia, quindi nulla qui raggiunge una stampante reale", "シミュレーションのプリンター：これは仮想のため、ここから実機には何も届きません", "模拟打印机：这台是虚拟的，因此这里的任何操作都不会到达真实打印机", "IMPRESSORA SIMULADA: esta é fictícia, por isso nada daqui chega a uma impressora real"],
             Msg::AutoStartOff => ["Server auto-start: off", "Arranque automático del servidor: apagado", "Autostart des Servers: aus", "Démarrage auto du serveur : désactivé", "Avvio automatico del server: spento", "サーバーの自動開始：オフ", "服务器自动开始：关", "Arranque automático do servidor: desligado"],
             Msg::AutoStartOn => ["Server auto-start: ON (a policy of the server)", "Arranque automático del servidor: ACTIVO (política del servidor)", "Autostart des Servers: AN (Richtlinie des Servers)", "Démarrage auto du serveur : ACTIF (politique du serveur)", "Avvio automatico del server: ATTIVO (criterio del server)", "サーバーの自動開始：オン（サーバーのポリシー）", "服务器自动开始：开（服务器策略）", "Arranque automático do servidor: LIGADO (política do servidor)"],

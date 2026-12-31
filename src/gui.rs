@@ -58,6 +58,7 @@ use p3dp_link::bambu_feed::Evidence;
 use p3dp_link::PrinterState;
 use p3dp_profiles::filament::{FilamentCatalog, FilamentProfile, Material, Nozzle};
 use p3dp_profiles::Technology;
+use p3dp_server_bridge::server_model_for;
 use p3dp_slicer::{Adhesion, InfillPattern, Kind, Seam, Supports};
 use p3dp_viewer::Viewport;
 use std::cell::RefCell;
@@ -636,6 +637,10 @@ impl App {
             self.state.status = Status::Problem(Msg::NothingToExport.tr(lang).to_string());
             return;
         }
+        if self.plan_is_stale() {
+            self.state.status = Status::Problem(Msg::PlanStale.tr(lang).to_string());
+            return;
+        }
         if path.is_empty() {
             self.pending_dock
                 .push(DockAction::ShowPanel(pid::PROJECT.to_string()));
@@ -671,6 +676,15 @@ impl App {
             }
             Err(e) => self.state.status = Status::Problem(e),
         }
+    }
+
+    /// Whether the bed, the printer or a setting changed since the plan on view was made: such a plan is neither exported nor queued.
+    fn plan_is_stale(&self) -> bool {
+        self.studio.stale
+            || self
+                .sliced_with
+                .as_ref()
+                .is_some_and(|r| *r != self.recipe())
     }
 
     /// What a slice would be made with now.
@@ -908,9 +922,11 @@ impl App {
         if self.server.is_lent() {
             return;
         }
-        self.device.refresh(self.server.device_client());
+        // the age is the one of the last read that worked
+        if self.device.refresh(self.server.device_client()) {
+            self.device_read_at = Some(std::time::Instant::now());
+        }
         self.device_read = true;
-        self.device_read_at = Some(std::time::Instant::now());
     }
 
     /// Forgets the live stream (the server or the printer changed).
@@ -2958,13 +2974,16 @@ impl App {
     }
 
     fn send_to_queue(&mut self) {
-        let Some(printer) = self.state.printer() else {
+        let lang = self.lang();
+        // the G-code as it was sliced, with the start and end G-code of that slice, and the limits of the printer it was made for
+        let (Some(plan), Some(gcode)) = (&self.preview.plan, self.preview.gcode.clone()) else {
             return;
         };
-        // the G-code as it was sliced, with the start and end G-code of that slice
-        let (Some(limits), Some(gcode)) = (printer.limits, self.preview.gcode.clone()) else {
+        let (limits, made_for) = (plan.machine.limits, plan.machine.id.clone());
+        if self.plan_is_stale() {
+            self.state.status = Status::Problem(Msg::PlanStale.tr(lang).to_string());
             return;
-        };
+        }
         let name = if self.state.model_name.is_empty() {
             "job".to_string()
         } else {
@@ -2972,6 +2991,14 @@ impl App {
         };
         if !self.device_read {
             self.refresh_device();
+        }
+        // a machine of a model the server knows takes only what was sliced for it
+        if let Some(m) = self.device.machine() {
+            if m.model != "generic" && m.model != server_model_for(&made_for) {
+                let why = fill(Msg::WrongMachine.tr(lang), &[&made_for, &m.name, &m.model]);
+                self.state.status = Status::Problem(why);
+                return;
+            }
         }
         if self
             .device
@@ -2999,6 +3026,7 @@ impl App {
                         self.device.clear();
                         self.device.preferred = self.state.config.server.server_machine.clone();
                         self.device_read = false;
+                        self.device_read_at = None;
                         self.drop_live();
                     }
                 }
@@ -3173,7 +3201,12 @@ impl App {
                 ui.add_space(10.0);
                 if let Some(at) = self.device_read_at {
                     let text = device::read_age_text(at.elapsed().as_secs(), lang);
-                    ui.label(egui::RichText::new(text).small().color(col(pal.dim)));
+                    let colour = if self.device.error_text(lang).is_some() {
+                        col(self.look.danger)
+                    } else {
+                        col(pal.dim)
+                    };
+                    ui.label(egui::RichText::new(text).small().color(colour));
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_secs(1));
                 }

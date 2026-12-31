@@ -265,16 +265,20 @@ impl DevicePanel {
     }
 
     /// Reads the machines, and for the one chosen its queue, heaters and layer. Without a client everything is cleared. The first failure is kept and the rest is left as it was read.
-    pub fn refresh(&mut self, client: Option<&mut ServerClient>) {
+    /// `true` when the machines and what is shown of the chosen one were read now; `false` leaves what was read before.
+    pub fn refresh(&mut self, client: Option<&mut ServerClient>) -> bool {
         let Some(c) = client else {
             self.clear();
-            return;
+            return false;
         };
         self.error = None;
         self.refresh_needed = false;
         match c.printers() {
             Ok(list) => self.machines = list,
-            Err(e) => return self.fail(e),
+            Err(e) => {
+                self.fail(e);
+                return false;
+            }
         }
         // the progress of every machine, for the view of all the printers: a view only, so a failure here leaves it without progress and is not an error of the tab
         self.all_jobs = c.queue(None).unwrap_or_default();
@@ -284,12 +288,15 @@ impl DevicePanel {
             self.queue.clear();
             self.heaters.clear();
             self.layer = None;
-            return;
+            return true;
         };
         let online = self.machine().is_some_and(|m| m.online);
         match c.queue(Some(&id)) {
             Ok(q) => self.queue = q,
-            Err(e) => return self.fail(e),
+            Err(e) => {
+                self.fail(e);
+                return false;
+            }
         }
         if self
             .asking
@@ -303,11 +310,15 @@ impl DevicePanel {
         if online {
             match c.temperatures(&id) {
                 Ok(h) => self.heaters = h,
-                Err(e) => return self.fail(e),
+                Err(e) => {
+                    self.fail(e);
+                    return false;
+                }
             }
             // a printer that is not printing has no layer: that is not a failure
             self.layer = c.layer(&id).ok();
         }
+        true
     }
 
     /// Keeps the machine chosen while the server lists it. With none, the one of `server_machine` is taken, and with no such setting the first. A machine that was wanted and is
@@ -607,6 +618,16 @@ mod tests {
         assert_eq!(d.enqueue(None, "x", SAFE, &limits()), None);
         assert!(d.question(Lang::En).is_none());
         assert!(d.lines(Lang::En).is_empty());
+    }
+
+    #[test]
+    fn a_read_that_fails_says_so_and_so_does_one_that_works() {
+        let mut d = DevicePanel::new();
+        let (mut good, _sim) = client(TOKEN);
+        assert!(d.refresh(Some(&mut good)));
+        let (mut bad, _sim) = client("not-the-token-of-this-server");
+        assert!(!d.refresh(Some(&mut bad)));
+        assert!(!d.machines.is_empty(), "what was read stays on view");
     }
 
     #[test]
