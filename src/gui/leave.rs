@@ -72,6 +72,23 @@ impl App {
         if self.shot.is_some() {
             return;
         }
+        // a stop on its way dies with the window: the first close waits for its answer, a second one is taken as said
+        if ctx.input(|i| i.viewport().close_requested())
+            && self.stop_in_flight()
+            && !self.close_held
+        {
+            self.close_held = true;
+            self.leaving = false;
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            return;
+        }
+        if self.close_held && !self.stop_in_flight() {
+            self.close_held = false;
+            // what has not arrived is read before anything else; otherwise the close goes on
+            if !self.stop_state.is_some_and(|s| s.alarm()) {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
         if ctx.input(|i| i.viewport().close_requested()) && !self.leaving {
             match self.leave {
                 None if self.print_carried() => self.leave = Some(Leave::Printing),
@@ -191,12 +208,19 @@ mod tests {
     use super::*;
     use crate::bambu_direct::{Connectors, DirectLink};
     use crate::config::AppConfig;
+    use crate::server_ui::ServerUi;
+    use crate::stop::Reach;
+    use eh3d_serverclient as sc;
     use p3dp_core::Secret;
     use p3dp_link::bambu_orders::Order;
     use p3dp_link::pin::Fingerprint;
     use p3dp_link::tls::sim::{Failure, Machine, SimPrinter};
     use p3dp_link::tls::TlsConnector;
+    use p3dp_server_bridge::sim::{SimPrinterServer, TOKEN};
+    use p3dp_server_bridge::{ServerClient, Settings};
+    use std::sync::mpsc::{self, Receiver, Sender};
     use std::sync::Arc;
+    use std::sync::Mutex;
 
     const CERT: &[u8] = b"the certificate of the simulated printer";
     const SERIAL: &str = "01P00A123456789";
@@ -403,5 +427,90 @@ mod tests {
         assert_eq!(s.app.borrow().leave, Some(Leave::Unsure));
         s.app.borrow_mut().leave_anyway();
         assert!(frame(&mut s, &ctx, false).contains(&ViewportCommand::Close));
+    }
+
+    /// The server in memory with a stop that is held until the test lets it go.
+    struct Held {
+        inner: SimPrinterServer,
+        gate: Mutex<Receiver<()>>,
+    }
+
+    impl sc::Transport for Held {
+        fn send(&self, request: &sc::Request) -> Result<sc::Reply, sc::TransportError> {
+            if request.path.ends_with("/emergency-stop") {
+                // the gate opens by itself, so that a test that fails does not hang
+                let _ = self
+                    .gate
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5));
+            }
+            self.inner.send(request)
+        }
+    }
+
+    /// Gives a window a server with `machine` chosen; the sender lets its stop go.
+    fn with_server(a: &mut App, machine: &str) -> Sender<()> {
+        let (open, gate) = mpsc::channel();
+        let mut s = Settings::default();
+        s.set("server_address", "10.0.0.5:18200").unwrap();
+        s.set("server_token", TOKEN).unwrap();
+        let held = Held {
+            inner: SimPrinterServer::new(),
+            gate: Mutex::new(gate),
+        };
+        a.server = ServerUi::with_bridge(ServerClient::new(s, Box::new(held)).unwrap());
+        a.device.selected = Some(machine.to_string());
+        open
+    }
+
+    fn answered(s: &mut Shell, ctx: &egui::Context) -> crate::stop::StopState {
+        for _ in 0..1000 {
+            frame(s, ctx, false);
+            let state = s.app.borrow().stop_state.expect("a stop was asked");
+            if !state.sending() {
+                return state;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the stop was not answered");
+    }
+
+    #[test]
+    fn a_server_that_hangs_holds_neither_the_window_nor_the_direct_stop() {
+        let mut a = linked(Machine::idle(), false);
+        let open = with_server(&mut a, "p1s-1");
+        let asked = std::time::Instant::now();
+        a.stop_all();
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        assert!(a.note.is_none(), "nothing is said to have arrived yet");
+        let mut s = Shell::new(a, false);
+        let ctx = egui::Context::default();
+        let direct = (0..200).any(|_| {
+            frame(&mut s, &ctx, false);
+            std::thread::sleep(Duration::from_millis(5));
+            let state = s.app.borrow().stop_state.unwrap();
+            state.direct == Some(Reach::Unconfirmed) && state.server == Some(Reach::Sending)
+        });
+        assert!(direct, "the direct stop waited for the server");
+        // a close now would take the stop with it: it is held
+        assert!(frame(&mut s, &ctx, true).contains(&ViewportCommand::CancelClose));
+        assert!(!s.app.borrow().leaving);
+        open.send(()).unwrap();
+        assert_eq!(answered(&mut s, &ctx).server, Some(Reach::Confirmed));
+        assert!(s.app.borrow().server.has_server() && !s.app.borrow().server.is_lent());
+    }
+
+    #[test]
+    fn a_stop_the_printer_did_not_get_is_an_alarm() {
+        let mut a = app();
+        let open = with_server(&mut a, "mk4-1");
+        open.send(()).unwrap();
+        a.stop_all();
+        let mut s = Shell::new(a, false);
+        let ctx = egui::Context::default();
+        let state = answered(&mut s, &ctx);
+        assert_eq!(state.server, Some(Reach::NotDelivered));
+        assert!(state.alarm());
     }
 }

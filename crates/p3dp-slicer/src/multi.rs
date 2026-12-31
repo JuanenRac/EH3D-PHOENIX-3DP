@@ -22,9 +22,9 @@ use p3dp_core::kv;
 use p3dp_core::machine::Zone;
 use p3dp_core::CoreError;
 use p3dp_profiles::filament::FilamentProfile;
-use p3dp_profiles::multi::MultiCaps;
+use p3dp_profiles::multi::{MultiCaps, MultiKind};
 
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "tower_x_mm",
     "tower_y_mm",
     "tower_width_mm",
@@ -38,6 +38,7 @@ const KEYS: [&str; 13] = [
     "max_changes",
     "max_temp_step_c",
     "equipment_present",
+    "head_standby_c",
 ];
 
 /// The settings of a print with several materials.
@@ -66,6 +67,8 @@ pub struct MultiConfig {
     pub max_temp_step_c: f64,
     /// A system that is only optional (a kit) is there: the owner says it.
     pub equipment_present: bool,
+    /// On a printer whose heads each have a heater, the temperature a head is kept at while another prints (never above its own); 0 turns it off.
+    pub head_standby_c: f64,
 }
 
 impl Default for MultiConfig {
@@ -84,6 +87,7 @@ impl Default for MultiConfig {
             max_changes: 100,
             max_temp_step_c: 50.0,
             equipment_present: false,
+            head_standby_c: 150.0,
         }
     }
 }
@@ -106,6 +110,7 @@ impl MultiConfig {
             "max_changes" => self.max_changes = kv::int_in(key, value, 1, 10_000)? as u32,
             "max_temp_step_c" => self.max_temp_step_c = f(0.0, 300.0)?,
             "equipment_present" => self.equipment_present = kv::on_off(key, value)?,
+            "head_standby_c" => self.head_standby_c = f(0.0, 300.0)?,
             other => {
                 return Err(CoreError::Invalid(format!(
                     "{other}: not a setting of a print with several materials"
@@ -131,6 +136,7 @@ impl MultiConfig {
             "max_changes" => self.max_changes.to_string(),
             "max_temp_step_c" => self.max_temp_step_c.to_string(),
             "equipment_present" => if self.equipment_present { "on" } else { "off" }.to_string(),
+            "head_standby_c" => self.head_standby_c.to_string(),
             _ => return None,
         })
     }
@@ -530,6 +536,9 @@ pub fn apply(
     }
     next.config.nozzle_c = first.nozzle_c;
     next.first_tool = Some(first.slot);
+    next.head_standby_c = caps
+        .filter(|c| c.kind == MultiKind::Heads)
+        .map(|_| job.config.head_standby_c);
     next.tool_changes = events;
     next.layer_scales = next.compute_layer_scales();
     // what each tool prints: the lines of a layer go to the tool that is on it
@@ -741,6 +750,48 @@ mod tests {
         assert!(g.contains("TYPE:purge tower"));
         // the program stays within the limits of the machine
         assert!(p3dp_gcode::check_program(&g, &machine().limits).is_empty());
+    }
+
+    #[test]
+    fn a_head_with_its_own_heater_is_heated_by_its_number_and_the_one_left_is_not() {
+        let xl = caps_of(Catalog::builtin().unwrap().find("prusa-xl").unwrap()).unwrap();
+        let petg = tools()[1].nozzle_c;
+        let pla = tools()[0].nozzle_c;
+        for dialect in [Dialect::Marlin, Dialect::Klipper] {
+            let mut p = base();
+            p.machine.dialect = dialect;
+            let n = p.layers.len();
+            apply(&mut p, &job(vec![(n / 3, 1), (2 * n / 3, 0)]), Some(&xl)).unwrap();
+            let g = p.gcode("test").unwrap();
+            let lines: Vec<&str> = g.lines().collect();
+            let change = lines.iter().position(|l| *l == "T1").expect("T1");
+            // the new head is told and waited for by its number; the one that is left goes to its standby
+            assert_eq!(lines[change - 2], format!("M104 T1 S{petg}"), "{dialect}");
+            assert_eq!(lines[change - 1], "M104 T0 S150", "{dialect}");
+            assert_eq!(lines[change + 1], format!("M109 T1 S{petg}"), "{dialect}");
+            // the second change: the head that is not used again is turned off
+            let back = change + lines[change..].iter().position(|l| *l == "T0").expect("T0");
+            assert_eq!(lines[back - 2], format!("M104 T0 S{pla}"), "{dialect}");
+            assert_eq!(lines[back - 1], "M104 T1 S0", "{dialect}");
+            // no temperature of a nozzle is left to whichever head is picked
+            assert!(
+                !lines
+                    .iter()
+                    .any(|l| l.starts_with("M104 S") || l.starts_with("M109 S")),
+                "{dialect}: {g}"
+            );
+            assert!(lines[back..].contains(&"M104 T0 S0"), "{dialect}");
+            assert!(p3dp_gcode::check_program(&g, &machine().limits).is_empty());
+        }
+        // a print that starts with the second head heats that one before the first line it lays
+        let mut p = base();
+        p.machine.dialect = Dialect::Marlin;
+        let mut j = job(Vec::new());
+        j.first = 1;
+        apply(&mut p, &j, Some(&xl)).unwrap();
+        let g = p.gcode("test").unwrap();
+        let wait = g.find(&format!("M109 T1 S{petg}")).expect("waits for T1");
+        assert!(wait < g.find("G1 X").expect("moves"), "{g}");
     }
 
     #[test]

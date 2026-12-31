@@ -538,6 +538,16 @@ impl Outcome {
     }
 }
 
+/// How far a stop got: the printer confirms none, so the most that is known is that it was written to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Sending,
+    /// Written on the open conversation or on the connection of its own.
+    Written,
+    /// The connection of its own could not write it, and the open conversation has not either.
+    Failed,
+}
+
 /// What the window reads of the link.
 #[derive(Debug, Clone)]
 pub struct Snapshot {
@@ -549,6 +559,8 @@ pub struct Snapshot {
     /// The same certificate, kept for as long as the link lives: it is the only one taken from then on.
     pub first_seen: Option<String>,
     pub outcome: Option<Outcome>,
+    /// What became of the last stop that was asked for.
+    pub stop: Option<Delivery>,
     /// How many reports had been read when the order that turns the nozzle off, and the one of the bed, of `heaters_off` were written.
     pub heat_off_at: [Option<u64>; 2],
 }
@@ -593,6 +605,7 @@ impl DirectLink {
             remember: None,
             first_seen: None,
             outcome: None,
+            stop: None,
             heat_off_at: [None; 2],
         }));
         let (tx, rx) = mpsc::channel();
@@ -704,6 +717,7 @@ impl DirectLink {
     /// The stop: written at once on the open conversation and also on a connection of its own, so it neither waits behind a reading nor depends on one of the two. A stop that
     /// arrives twice stops once.
     pub fn stop(&self) {
+        lock(&self.shared).stop = Some(Delivery::Sending);
         let _ = self.tx.send(Message::Order(Order::Stop, self.switches));
         let mut target = self.target.clone();
         // after a first connection the certificate is known: the stop goes only to it
@@ -717,14 +731,21 @@ impl DirectLink {
         let connectors = self.connectors.clone();
         let shared = self.shared.clone();
         thread::spawn(move || {
-            let outcome = match send_once(&mut *connectors(), &target, &Order::Stop) {
-                Ok(()) => Outcome::Sent(Order::Stop.short()),
+            let sent = send_once(&mut *connectors(), &target, &Order::Stop);
+            let mut s = lock(&shared);
+            s.outcome = Some(match sent {
+                Ok(()) => {
+                    s.stop = Some(Delivery::Written);
+                    Outcome::Sent(Order::Stop.short())
+                }
                 Err(problem) => {
-                    lock(&shared).problem = Some(problem);
+                    s.problem = Some(problem);
+                    if s.stop != Some(Delivery::Written) {
+                        s.stop = Some(Delivery::Failed);
+                    }
                     Outcome::Failed(Order::Stop.short())
                 }
-            };
-            lock(&shared).outcome = Some(outcome);
+            });
         });
     }
 
@@ -847,6 +868,9 @@ impl Worker {
                         };
                         let failed = matches!(outcome, Outcome::Failed(_));
                         let written = matches!(outcome, Outcome::Sent(_));
+                        if written && order == Order::Stop {
+                            lock(&self.shared).stop = Some(Delivery::Written);
+                        }
                         lock(&self.shared).outcome = Some(outcome);
                         if failed {
                             return false;

@@ -415,6 +415,15 @@ impl Plan {
         let or_all = |first: f64, rest: f64| if first > 0.0 { first } else { rest };
         let first_nozzle = or_all(c.first_layer_nozzle_c, c.nozzle_c);
         let first_bed = or_all(c.first_layer_bed_c, c.bed_c);
+        // heads with a heater each: given offsets also say that there are heads
+        let standby = self.head_standby_c.or_else(|| {
+            self.head_offsets
+                .as_ref()
+                .map(|_| crate::multi::MultiConfig::default().head_standby_c)
+        });
+        if standby.is_some() {
+            w.separate_heads(self.first_tool.unwrap_or(0))?;
+        }
         w.preamble(&JobParams {
             nozzle_c: first_nozzle,
             bed_c: first_bed,
@@ -459,6 +468,9 @@ impl Plan {
         if self.head_offsets.is_some() {
             w.comment("head offsets applied by the slicer: the firmware must have none")?;
         }
+        // the head that prints and the temperature it was last given, to keep it at its standby when it is left
+        let mut head = self.first_tool.unwrap_or(0);
+        let mut head_c = first_nozzle;
         let area_filament = c.filament_area_mm2();
         let mut carry = 0.0f64;
         let mut at: P = [0.0, 0.0];
@@ -489,6 +501,7 @@ impl Plan {
                 }
                 if (first_nozzle - c.nozzle_c).abs() > 1e-9 {
                     w.set_nozzle(c.nozzle_c, false)?;
+                    head_c = c.nozzle_c;
                 }
             }
             let pause = c.pause_at_layers.contains(&(number as u32 + 1));
@@ -514,7 +527,17 @@ impl Plan {
                     e.tool, e.purge_mm3
                 ))?;
                 // the new tool is brought to its temperature, and waited for, before the purge
-                w.change_tool(e.tool, e.nozzle_c)?;
+                let used_again = self
+                    .tool_changes
+                    .iter()
+                    .any(|n| n.layer > e.layer && n.tool == head);
+                let leave = match standby {
+                    Some(s) if used_again => s.min(head_c).min(m.limits.nozzle_c),
+                    _ => 0.0,
+                };
+                w.change_head(e.tool, e.nozzle_c, leave)?;
+                head = e.tool;
+                head_c = e.nozzle_c;
                 if self.head_offsets.is_some() {
                     off = offset_of(e.tool)?;
                     // the new head is not where the old one was: the height first, then back over the place the plan is at
