@@ -167,6 +167,21 @@ impl Model {
         }
         match tag.name {
             "model" => {
+                // an extension a file says it cannot be read without: what it adds to the shape would be lost without a word
+                if let Some(needed) = tag.attr("requiredextensions") {
+                    for prefix in needed.split_whitespace() {
+                        let space = tag.attr(&format!("xmlns:{prefix}"));
+                        if !space
+                            .as_deref()
+                            .is_some_and(|s| KNOWN_EXTENSIONS.contains(&s))
+                        {
+                            return Err(bad(format!(
+                                "the file needs the extension {prefix} ({}), which is not read here",
+                                space.as_deref().unwrap_or("not named")
+                            )));
+                        }
+                    }
+                }
                 if let Some(u) = tag.attr("unit") {
                     self.scale = unit_scale(&u)?;
                 }
@@ -478,6 +493,12 @@ impl Walk<'_, '_> {
         Ok(())
     }
 }
+
+/// The extensions a package may require: the objects in other files are read, and the colours and materials do not change the shape.
+const KNOWN_EXTENSIONS: [&str; 2] = [
+    "http://schemas.microsoft.com/3dmanufacturing/production/2015/06",
+    "http://schemas.microsoft.com/3dmanufacturing/material/2015/02",
+];
 
 /// What a package holds, with what its parts and its paint say.
 #[derive(Debug, Clone, PartialEq)]
@@ -1197,6 +1218,21 @@ mod tests {
         assert_eq!((d.mesh.triangles.len(), d.left_out), (1, 1));
         let all = text.replace("<item objectid=\"1\"/>", "");
         assert!(read(&package(&all), &Limits::default()).is_err());
+    }
+
+    #[test]
+    fn an_item_left_out_is_noted_and_an_unknown_required_extension_is_refused() {
+        let body = format!("<resources><object id=\"1\"><mesh>{CORNER}</mesh></object></resources><build><item objectid=\"1\"/><item objectid=\"1\" printable=\"0\"/></build></model>");
+        let limits = Limits::default();
+        let (_, notes) =
+            crate::read_mesh_noted(&package(&format!("<model>{body}")), Some("a.3mf"), &limits)
+                .unwrap();
+        assert_eq!(notes, [crate::ReadNote::LeftOut(1)]);
+        let beams = format!("<model requiredextensions=\"b\" xmlns:b=\"http://schemas.microsoft.com/3dmanufacturing/beamlattice/2017/02\">{body}");
+        let why = read(&package(&beams), &limits).unwrap_err().to_string();
+        assert!(why.contains("extension b"), "{why}");
+        let parts = format!("<model requiredextensions=\"p\" xmlns:p=\"http://schemas.microsoft.com/3dmanufacturing/production/2015/06\">{body}");
+        assert!(read(&package(&parts), &limits).is_ok());
     }
 
     #[test]

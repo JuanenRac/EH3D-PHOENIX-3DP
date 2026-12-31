@@ -432,6 +432,8 @@ pub enum Msg {
     ProjectProgramFilamentBad,
     ProjectProgramPauses,
     ReadMissingEndsolid,
+    ReadLeftOut,
+    ReadPaintedPartly,
     ResinNotTested,
     DeviceLivePushed,
     DeviceLiveEvents,
@@ -475,7 +477,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 393] = [
+    pub const ALL: [Msg; 395] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -829,6 +831,8 @@ impl Msg {
         Msg::ProjectProgramFilamentBad,
         Msg::ProjectProgramPauses,
         Msg::ReadMissingEndsolid,
+        Msg::ReadLeftOut,
+        Msg::ReadPaintedPartly,
         Msg::ResinNotTested,
         Msg::DeviceLivePushed,
         Msg::DeviceLiveEvents,
@@ -1245,6 +1249,8 @@ impl Msg {
             Msg::ProjectProgramFilamentBad => ["{} lines push or pull an absurd length of filament", "{} líneas empujan o recogen una longitud absurda de filamento", "{} Zeilen schieben oder ziehen eine absurde Länge Filament", "{} lignes poussent ou retirent une longueur de filament absurde", "{} righe spingono o ritraggono una lunghezza assurda di filamento", "{} 行が非常識な長さのフィラメントを送り出す、または引き戻しています", "有 {} 行推出或回抽的耗材长度不合理", "{} linhas empurram ou recolhem um comprimento absurdo de filamento"],
             Msg::ProjectProgramPauses => ["{} lines stop the print and wait for a person (change of filament or pause)", "{} líneas detienen la impresión y esperan a una persona (cambio de filamento o pausa)", "{} Zeilen halten den Druck an und warten auf eine Person (Filamentwechsel oder Pause)", "{} lignes arrêtent l'impression et attendent une personne (changement de filament ou pause)", "{} righe fermano la stampa e attendono una persona (cambio di filamento o pausa)", "{} 行が印刷を止めて人を待ちます（フィラメント交換または一時停止）", "有 {} 行会停止打印并等待人工操作（更换耗材或暂停）", "{} linhas param a impressão e esperam por uma pessoa (troca de filamento ou pausa)"],
             Msg::ReadMissingEndsolid => ["`endsolid` is missing: the file may be incomplete", "falta `endsolid`: el archivo puede estar incompleto", "`endsolid` fehlt: die Datei ist möglicherweise unvollständig", "`endsolid` est absent : le fichier est peut-être incomplet", "manca `endsolid`: il file potrebbe essere incompleto", "`endsolid` がありません。ファイルが不完全な可能性があります", "缺少 `endsolid`：文件可能不完整", "falta `endsolid`: o ficheiro pode estar incompleto"],
+            Msg::ReadLeftOut => ["{} regions or items that are not to be printed were left out", "se han dejado fuera {} regiones o elementos que no se imprimen", "{} Bereiche oder Elemente, die nicht gedruckt werden, wurden weggelassen", "{} zones ou éléments non imprimables ont été laissés de côté", "{} regioni o elementi da non stampare sono stati esclusi", "印刷しない領域や項目を {} 件除外しました", "已忽略 {} 个不打印的区域或项目", "foram deixadas de fora {} regiões ou elementos que não se imprimem"],
+            Msg::ReadPaintedPartly => ["{} triangles painted only in part keep the filament of their object", "{} triángulos pintados solo en parte conservan el filamento de su objeto", "{} nur teilweise bemalte Dreiecke behalten das Filament ihres Objekts", "{} triangles peints en partie seulement gardent le filament de leur objet", "{} triangoli colorati solo in parte mantengono il filamento del loro oggetto", "一部だけ塗られた {} 個の三角形は、オブジェクトのフィラメントのままです", "{} 个仅部分涂色的三角形保留其对象的耗材", "{} triângulos pintados só em parte mantêm o filamento do seu objeto"],
             Msg::ResinNotTested => ["NOT TESTED: version 3 of .ctb has not been checked against real files; do not trust these figures", "SIN COMPROBAR: la versión 3 de .ctb no se ha comprobado con archivos reales; no se fíe de estas cifras", "NICHT GEPRÜFT: Version 3 von .ctb wurde nicht mit echten Dateien geprüft; verlassen Sie sich nicht auf diese Werte", "NON VÉRIFIÉ : la version 3 de .ctb n'a pas été vérifiée avec de vrais fichiers ; ne vous fiez pas à ces valeurs", "NON VERIFICATO: la versione 3 di .ctb non è stata verificata con file reali; non si fidi di questi valori", "未検証：.ctb のバージョン 3 は実際のファイルで確認していません。これらの数値を信用しないでください", "未经验证：.ctb 版本 3 尚未用真实文件核对，请勿信赖这些数值", "NÃO COMPROVADO: a versão 3 de .ctb não foi comprovada com ficheiros reais; não confie nestes valores"],
             Msg::DeviceLivePushed => ["Live: the state is pushed over a WebSocket, not asked for again and again", "En vivo: el estado llega empujado por un WebSocket, sin preguntarlo una y otra vez", "Live: Der Zustand kommt per WebSocket vom Gerät, ohne ständiges Nachfragen", "En direct : l'état arrive poussé par un WebSocket, sans le redemander sans cesse", "In diretta: lo stato arriva spinto da un WebSocket, senza richiederlo di continuo", "ライブ：状態は WebSocket で送られてきます。何度も問い合わせることはしません", "实时：状态通过 WebSocket 推送，不再反复查询", "Em direto: o estado chega empurrado por um WebSocket, sem o pedir vezes sem conta"],
             Msg::DeviceLiveEvents => ["Live: the stream of events of the server, opened with a ticket (the token is not in the address)", "En vivo: el flujo de eventos del servidor, abierto con un ticket (el token no va en la dirección)", "Live: der Ereignisstrom des Servers, mit einem Ticket geöffnet (das Token steht nicht in der Adresse)", "En direct : le flux d'événements du serveur, ouvert avec un ticket (le jeton n'est pas dans l'adresse)", "In diretta: il flusso di eventi del server, aperto con un ticket (il token non è nell'indirizzo)", "ライブ：サーバーのイベントストリームをチケットで開いています（トークンはアドレスに含まれません）", "实时：服务器的事件流，使用票据打开（令牌不在地址中）", "Em direto: o fluxo de eventos do servidor, aberto com um bilhete (o token não vai no endereço)"],

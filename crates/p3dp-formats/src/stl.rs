@@ -17,6 +17,10 @@ fn bad(reason: impl Into<String>) -> FormatError {
 pub enum ReadNote {
     /// A text STL that has no `endsolid` after its last vertex: it may have been cut, and the model may be smaller than it was.
     MissingEndsolid,
+    /// Regions or items of a 3MF package that are not part of the shape (modifiers, support regions, items marked as not to be printed): how many were left out.
+    LeftOut(usize),
+    /// Triangles of a 3MF package painted only in part, which keep the filament of their object: how many.
+    PaintedPartly(usize),
 }
 
 impl ReadNote {
@@ -24,6 +28,8 @@ impl ReadNote {
     pub fn code(self) -> &'static str {
         match self {
             ReadNote::MissingEndsolid => "missing_endsolid",
+            ReadNote::LeftOut(_) => "left_out",
+            ReadNote::PaintedPartly(_) => "painted_partly",
         }
     }
 }
@@ -34,6 +40,14 @@ impl std::fmt::Display for ReadNote {
             ReadNote::MissingEndsolid => {
                 f.write_str("`endsolid` is missing: the file may be incomplete")
             }
+            ReadNote::LeftOut(n) => write!(
+                f,
+                "{n} regions or items that are not to be printed were left out"
+            ),
+            ReadNote::PaintedPartly(n) => write!(
+                f,
+                "{n} triangles painted only in part keep the filament of their object"
+            ),
         }
     }
 }

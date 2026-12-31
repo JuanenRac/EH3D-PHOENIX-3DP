@@ -102,6 +102,8 @@ pub enum Status {
 pub fn note_text(note: ReadNote, lang: Lang) -> String {
     match note {
         ReadNote::MissingEndsolid => Msg::ReadMissingEndsolid.tr(lang).to_string(),
+        ReadNote::LeftOut(n) => fill(Msg::ReadLeftOut.tr(lang), &[&n.to_string()]),
+        ReadNote::PaintedPartly(n) => fill(Msg::ReadPaintedPartly.tr(lang), &[&n.to_string()]),
     }
 }
 

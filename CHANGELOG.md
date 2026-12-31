@@ -26,6 +26,7 @@ All notable changes to this project are documented here.
 - A purge tower crossed by a long line of the print, with both ends of the line away from it, is now refused.
 - Slicing for the three delta printers of the catalog is refused: their round bed with the origin at the centre was treated as a rectangle, so a centred part was sent off the bed.
 - Uploading a Bambu package that prints with several filaments now says that a start from here would take it all from the external spool, and the window does not start it.
+- Opening a 3MF package now says what was left out of it and which triangles are painted only in part, and a package that requires an extension that is not read, such as beam lattices, is refused.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
