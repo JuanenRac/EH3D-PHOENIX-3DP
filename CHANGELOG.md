@@ -6,7 +6,8 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- **Closing the window while the printer of the direct link is heating asks first (changes behaviour; not tried on a printer):** the close box and Quit no longer close with the nozzle or the bed on. You choose to stop and leave (both heaters are turned off and the window closes once the printer reports both targets at zero, waited for `leave_stop_wait` seconds, 10 by default) or to keep working; without that confirmation you can retry, keep working or leave without it. A print that the printer carries and a job on the EH3D server go on, with no question, as before. Tests in `src/gui/leave.rs`.
+- **Closing the window while the printer of the direct link is heating asks first (changes behaviour; not tried on a printer):** the close box and Quit no longer close with the nozzle or the bed on. You choose to stop and leave (both heaters are turned off and the window closes once the printer reports both targets at zero, waited for `leave_stop_wait` seconds, 10 by default) or to keep working; without that confirmation you can retry, keep working or leave without it. A job on the EH3D server goes on, with no question, as before. Tests in `src/gui/leave.rs`.
+- **Closing the window during a print of the direct link says that it goes on (changes behaviour; not tried on a printer):** with the printer preparing, printing or paused, the close box and Quit now say that the print goes on in the printer and offer to close the window or to keep working. Nothing is stopped and no stop is offered. Eight languages. Tests in `src/gui/leave.rs`.
 
 ### Added
 

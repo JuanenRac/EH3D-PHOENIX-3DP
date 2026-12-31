@@ -3,9 +3,10 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! Closing the window while the printer of the direct link is heating. The close box of the window and Quit are held while the nozzle or the bed is on: the person chooses to stop and
-//! leave (both heaters are turned off) or to keep working. After "stop and leave" the window closes only once the printer reports both targets at zero; when it does not say so in
-//! time the person decides. A print that the printer carries, and a job on the EH3D server, do not depend on this window: it closes without a question and they go on.
+//! Closing the window while the printer of the direct link is heating or printing. The close box of the window and Quit are held while the nozzle or the bed is on: the person chooses
+//! to stop and leave (both heaters are turned off) or to keep working. After "stop and leave" the window closes only once the printer reports both targets at zero; when it does not
+//! say so in time the person decides. A print that the printer carries does not depend on this window: it is only told that it goes on, nothing is stopped and no stop is offered.
+//! A job on the EH3D server does not depend on it either: the window closes without a word and the job goes on.
 
 use super::*;
 use eframe::egui::ViewportCommand;
@@ -20,6 +21,8 @@ const ASK_EVERY: Duration = Duration::from_millis(100);
 pub(super) enum Leave {
     /// Stop and leave, or keep working.
     Asking,
+    /// The printer carries a print: it is told that it goes on; close, or keep working.
+    Printing,
     /// The heaters are being turned off; `sent` once the orders went to the link.
     Stopping { since: Instant, sent: bool },
     /// The printer did not confirm in time that its heaters are off.
@@ -28,17 +31,33 @@ pub(super) enum Leave {
     Closing,
 }
 
+/// Whether the printer says it has a print under way, which it carries with or without this window.
+fn carried(state: Option<JobState>) -> bool {
+    matches!(
+        state,
+        Some(
+            JobState::Preparing
+                | JobState::Printing
+                | JobState::Pausing
+                | JobState::Paused
+                | JobState::Finishing
+        )
+    )
+}
+
 impl App {
+    /// Whether the printer of the direct link has a print under way.
+    fn print_carried(&self) -> bool {
+        self.link_snapshot().is_some_and(|l| carried(l.state.state))
+    }
+
     /// Whether a heater of the printer of the direct link is on, or was asked on from here and not yet reported, with no print on the printer that holds it.
     fn heaters_held(&self) -> bool {
         let Some(snapshot) = self.link_snapshot() else {
             return false;
         };
         let state = &snapshot.state;
-        if matches!(
-            state.state,
-            Some(JobState::Printing | JobState::Preparing | JobState::Paused)
-        ) {
+        if carried(state.state) {
             return false;
         }
         self.direct.heat_pending.contains(&true)
@@ -55,16 +74,15 @@ impl App {
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.leaving {
             match self.leave {
-                None if self.heaters_held() => {
-                    self.leave = Some(Leave::Asking);
-                    // the question has to be seen, also when the window was minimised
-                    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(ViewportCommand::Focus);
-                }
+                None if self.print_carried() => self.leave = Some(Leave::Printing),
+                None if self.heaters_held() => self.leave = Some(Leave::Asking),
                 None | Some(Leave::Closing) => self.leaving = true,
                 Some(_) => {}
             }
             if !self.leaving {
+                // the question has to be seen, also when the window was minimised
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(ViewportCommand::Focus);
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             }
         }
@@ -86,7 +104,7 @@ impl App {
         self.leave = None;
     }
 
-    /// The window closes with no confirmation: only offered when the printer did not give one.
+    /// The window closes and nothing is sent: after a print was told to go on, or when the printer did not confirm that its heaters are off.
     pub(super) fn leave_anyway(&mut self) {
         self.leave = Some(Leave::Closing);
     }
@@ -121,6 +139,7 @@ impl App {
         let lang = self.lang();
         let text = match leave {
             Leave::Asking => BambuNote::LeaveAsk,
+            Leave::Printing => BambuNote::LeavePrinting,
             Leave::Stopping { .. } => BambuNote::LeaveStopping,
             Leave::Unsure => BambuNote::LeaveUnsure,
             Leave::Closing => return,
@@ -142,6 +161,9 @@ impl App {
                     match leave {
                         Leave::Asking => {
                             stop = ui.button(BambuNote::LeaveStop.tr(lang)).clicked();
+                        }
+                        Leave::Printing => {
+                            anyway = ui.button(BambuNote::LeaveClose.tr(lang)).clicked();
                         }
                         Leave::Unsure => {
                             stop = ui.button(BambuNote::LeaveRetry.tr(lang)).clicked();
@@ -307,22 +329,51 @@ mod tests {
     }
 
     #[test]
-    fn cold_heaters_or_a_print_the_printer_carries_close_without_a_question() {
+    fn cold_heaters_close_without_a_question() {
         let ctx = egui::Context::default();
         let mut s = Shell::new(app(), false);
         assert!(!frame(&mut s, &ctx, true).contains(&ViewportCommand::CancelClose));
 
         let (mut s, ctx) = open(linked(Machine::idle(), false));
         assert!(!frame(&mut s, &ctx, true).contains(&ViewportCommand::CancelClose));
+    }
 
-        let mut printing = Machine::idle();
-        printing.gcode_state = "RUNNING".to_string();
-        printing.nozzle_target = 220.0;
-        printing.bed_target = 60.0;
-        let (mut s, ctx) = open(linked(printing, false));
-        let asked = frame(&mut s, &ctx, true);
-        assert!(!asked.contains(&ViewportCommand::CancelClose), "{asked:?}");
-        assert_eq!(s.app.borrow().leave, None);
+    #[test]
+    fn a_print_the_printer_carries_is_told_to_go_on_and_is_never_stopped() {
+        for gcode_state in ["PREPARE", "RUNNING", "PAUSE"] {
+            let mut printing = Machine::idle();
+            printing.gcode_state = gcode_state.to_string();
+            printing.nozzle_target = 220.0;
+            printing.bed_target = 60.0;
+            let (mut s, ctx) = open(linked(printing, false));
+            let asked = frame(&mut s, &ctx, true);
+            assert!(
+                asked.contains(&ViewportCommand::CancelClose),
+                "{gcode_state}: {asked:?}"
+            );
+            assert_eq!(s.app.borrow().leave, Some(Leave::Printing), "{gcode_state}");
+            for lang in [
+                Lang::En,
+                Lang::Es,
+                Lang::It,
+                Lang::De,
+                Lang::Fr,
+                Lang::Pt,
+                Lang::Zh,
+                Lang::Ja,
+            ] {
+                s.app.borrow_mut().state.lang = lang;
+                frame(&mut s, &ctx, false);
+            }
+            s.app.borrow_mut().leave_anyway();
+            assert!(frame(&mut s, &ctx, false).contains(&ViewportCommand::Close));
+            // nothing was sent to the printer: its heaters are as they were
+            std::thread::sleep(Duration::from_millis(100));
+            let after = s.app.borrow().link_snapshot().unwrap();
+            assert_eq!(after.outcome, None, "{gcode_state}");
+            assert_eq!(after.state.nozzle.target, Some(220.0), "{gcode_state}");
+            assert_eq!(after.state.bed.target, Some(60.0), "{gcode_state}");
+        }
     }
 
     #[test]
