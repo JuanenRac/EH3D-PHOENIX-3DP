@@ -326,6 +326,24 @@ fn the_certificate_of_the_first_connection_is_remembered_and_then_required() {
 }
 
 #[test]
+fn a_stop_is_sent_even_when_the_certificate_cannot_be_kept() {
+    let printer = Printer::start();
+    let text = with_line(&printer.settings(""), "bambu_fingerprint", "");
+    let text = with_line(&text, "bambu_remember_certificate", "on");
+    let config = settings_file("stop_unwritable", &text);
+    // a folder where the file is written before it takes its place: the settings cannot be saved
+    let block = format!("{}.tmp-{}", config.display(), std::process::id());
+    std::fs::create_dir_all(&block).unwrap();
+    let (code, out, err) = run("stop", &config, &vault_with_code());
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("warning:"), "{out}");
+    wait_until("the stop", || {
+        printer.log().controls.iter().any(|l| l.contains("stop"))
+    });
+    std::fs::remove_dir(&block).unwrap();
+}
+
+#[test]
 fn orders_that_move_or_heat_need_their_switch_and_the_yes() {
     let printer = Printer::start();
     let config = settings_file("orders", &printer.settings(""));

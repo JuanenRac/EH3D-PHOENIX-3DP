@@ -593,7 +593,7 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
             "bambu_remembered_certificate",
             &bambu.remembered_value(&print),
         );
-        std::fs::write(&config_path, new).map_err(|e| format!("{config_path}: {e}"))?;
+        crate::package::write_whole(&config_path, new.as_bytes())?;
         out.push_str(&fill(D::CertRemembered.tr(lang), &[&print]));
         out.push('\n');
         Ok(())
@@ -611,7 +611,9 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
         Ok(s) => s,
         Err(e) => return failed(1, Problem::from_open(&e).text(lang)),
     };
-    if target.trust == Trust::FirstUse {
+    // an order that goes at once is written before the certificate is kept: a file that cannot be written must not hold a stop back
+    let urgent = order.as_ref().is_some_and(|o| o.group() == Group::Free);
+    if target.trust == Trust::FirstUse && !urgent {
         if let Err(e) = remember(session.fingerprint().to_hex(), &mut out) {
             return failed(1, e);
         }
@@ -647,6 +649,11 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
             }
         }
     };
+    if target.trust == Trust::FirstUse && urgent {
+        if let Err(e) = remember(session.fingerprint().to_hex(), &mut out) {
+            out.push_str(&format!("warning: {e}\n"));
+        }
+    }
     session.close();
     match result {
         Ok(()) => done(out),
