@@ -256,6 +256,22 @@ fn an_imported_model_is_kept_with_a_report_and_is_the_part_of_the_bed() {
 }
 
 #[test]
+fn a_second_model_is_added_to_the_bed_and_the_first_stays() {
+    let dir = folder("import_two");
+    let project = dir.join("job.eh3d");
+    let limits = Limits::default();
+    for (name, size) in [("first.stl", 15.0), ("second.stl", 7.0)] {
+        let source = file(&dir, name, &stl(size));
+        eh3dfile::import_file(&project, &source, &Identity::default(), &limits).unwrap();
+    }
+    let held = eh3dfile::held(&project, &limits).unwrap();
+    let names: Vec<&str> = held.parts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["first.stl", "second.stl"]);
+    assert_eq!(held.parts[0].mesh, read_stl(15.0));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_import_whose_plates_and_settings_cannot_be_read_says_so() {
     let dir = folder("metadata");
     let project = dir.join("job.eh3d");

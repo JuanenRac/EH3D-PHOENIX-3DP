@@ -1229,7 +1229,7 @@ fn convert(
     Ok((report, mesh))
 }
 
-/// Imports a model or a G-code program of another program: the original is kept byte for byte under `3dp/origin/` with a report of the conversion. A model becomes the part of the bed;
+/// Imports a model or a G-code program of another program: the original is kept byte for byte under `3dp/origin/` with a report of the conversion. A model is added to the parts of the bed;
 /// a program becomes the G-code of the work and the parts stay.
 pub fn import_file(
     path: &Path,
@@ -1246,7 +1246,12 @@ pub fn import_file(
         .import(path, identity, bytes, &report, |copy, original| {
             match mesh {
                 Some(mesh) => {
-                    write_plate(copy, &[Part::loaded(&name, mesh)], limits)?;
+                    let mut parts = before.clone();
+                    if parts.len() >= MAX_OBJECTS {
+                        return Err(BranchError::Refused("the bed holds all it can".to_string()));
+                    }
+                    parts.push(Part::loaded(&name, mesh));
+                    write_plate(copy, &parts, limits)?;
                     drop_program(copy);
                 }
                 None => {

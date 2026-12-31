@@ -678,8 +678,8 @@ impl App {
                 placed.scale = part.scale;
             }
         }
-        // parts that were never placed would lie one over another
-        if held.parts.len() > 1 && held.parts.iter().all(|p| p.pos.is_none()) {
+        // a part that was never placed would lie over another one
+        if held.parts.len() > 1 && held.parts.iter().any(|p| p.pos.is_none()) {
             self.studio.arrange(volume, &self.state.config);
         }
         self.studio.mark_edited();
@@ -2534,8 +2534,10 @@ mod tests {
         a.open_path(&model(&d, "part.stl", 10.0).display().to_string());
         assert_eq!(a.suite_save_as(&project), Step::Done);
         assert_eq!(a.suite_import(&source), Step::Done, "{:?}", a.state.status);
-        assert_eq!(a.studio.plate.len(), 1);
-        assert_eq!(a.studio.plate.objects[0].name, "other.stl");
+        // the imported model is added: the part that was there stays
+        assert_eq!(a.studio.plate.len(), 2);
+        assert_eq!(a.studio.plate.objects[1].name, "other.stl");
+        assert_ne!(a.studio.plate.objects[0].pos, a.studio.plate.objects[1].pos);
         assert!(a
             .suite_banner()
             .iter()

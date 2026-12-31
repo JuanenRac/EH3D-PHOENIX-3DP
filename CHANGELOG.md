@@ -20,6 +20,7 @@ All notable changes to this project are documented here.
 - Upload and print on Moonraker and OctoPrint now says when the printer kept the file but did not start the print.
 - The flow calibration prints its boxes layer by layer, so the head no longer comes down beside a finished tall box. The Marlin temperature tower waits with `M109 R` when the temperature falls.
 - Saving a project or the settings writes a temporary file first and then takes its place. A settings file that cannot be read is left as it is instead of being replaced by a nearly empty one.
+- Importing a model into a project adds it to the parts of the bed instead of replacing them all, and parts that were never placed are arranged so they do not lie over one another.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 

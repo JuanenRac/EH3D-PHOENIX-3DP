@@ -2307,7 +2307,8 @@ fn mesh_of_parts(
             placed.scale = part.scale;
         }
     }
-    if parts.len() > 1 && parts.iter().all(|p| p.pos.is_none()) {
+    // a part that was never placed would lie over another one
+    if parts.len() > 1 && parts.iter().any(|p| p.pos.is_none()) {
         let arranged = plate.arrange(bed, config.arrange_gap_mm, 2.0);
         if !arranged.left_out.is_empty() {
             return Err("the parts of the project do not all fit on the bed".to_string());
