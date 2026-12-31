@@ -28,12 +28,21 @@ pub struct Machine {
     pub limits: TempLimits,
 }
 
+/// The delta printers of the catalog: their bed is round and its origin is at the centre, and the slicer only knows a rectangle that starts at a corner.
+const ROUND_BEDS: [&str; 3] = ["flsun-v400", "flsun-flsun-t1", "flsun-flsun-s1"];
+
 impl Machine {
     /// The machine of a profile. A resin printer takes layers of an image and not G-code, and a profile with no temperature limits gives nothing to keep to: both are refused.
     pub fn from_profile(p: &PrinterProfile) -> Result<Machine, SliceError> {
         if p.technology != Technology::Fdm || p.dialect == Dialect::Msla {
             return Err(SliceError::Machine(format!(
                 "{} is not a filament printer: this slicer writes G-code only",
+                p.title()
+            )));
+        }
+        if ROUND_BEDS.contains(&p.id.as_str()) {
+            return Err(SliceError::Machine(format!(
+                "{} is a delta printer with a round bed, which this slicer cannot place a part on yet",
                 p.title()
             )));
         }

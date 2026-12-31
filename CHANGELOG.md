@@ -24,6 +24,7 @@ All notable changes to this project are documented here.
 - A plan made before the last change of the bed or the settings is no longer exported or queued. G-code sliced for another printer model is not queued, and the queue check uses the limits of the printer it was sliced for. The age of a reading of the server is no longer reset by a read that failed.
 - `slice` and the other commands that take `--nozzle` now use it without a process or a filament, and refuse it when the settings ask for another nozzle.
 - A purge tower crossed by a long line of the print, with both ends of the line away from it, is now refused.
+- Slicing for the three delta printers of the catalog is refused: their round bed with the origin at the centre was treated as a rectangle, so a centred part was sent off the bed.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
