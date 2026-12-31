@@ -2022,6 +2022,11 @@ fn job_config_over(
     if let Some(base) = base.filter(|_| !p.flags.contains_key("nozzle")) {
         nozzle.diameter_mm = base.nozzle_diameter_mm;
     }
+    // the nozzle of the command is the one the slice is made for, with or without a process or a filament
+    let asked_nozzle = p.flags.contains_key("nozzle");
+    if asked_nozzle {
+        config.nozzle_diameter_mm = nozzle.diameter_mm;
+    }
     if let Some(name) = p.flags.get("process") {
         let Some(level) = Level::from_name(name) else {
             return Err(Outcome::usage(
@@ -2057,6 +2062,12 @@ fn job_config_over(
                 .set(key, value)
                 .map_err(|e| Outcome::fail(format!("--set: {e}")))?;
         }
+    }
+    if asked_nozzle && (config.nozzle_diameter_mm - nozzle.diameter_mm).abs() > 1e-9 {
+        return Err(Outcome::fail(format!(
+            "--nozzle {} does not go with nozzle_diameter_mm {} of the settings",
+            nozzle.diameter_mm, config.nozzle_diameter_mm
+        )));
     }
     config.check().map_err(|e| Outcome::fail(e.to_string()))?;
     let mut notes = String::new();
@@ -4145,6 +4156,28 @@ mod tests {
             let r = run(&args(&format!("calibrate flow --printer {id}")), None);
             assert_eq!(r.code, 1, "{}", r.err);
         }
+    }
+
+    #[test]
+    fn the_nozzle_of_the_command_is_the_one_sliced_for() {
+        let model = tmp("nozzle.stl");
+        std::fs::write(&model, write_mesh(&cube(10.0), Format::Stl, "").unwrap()).unwrap();
+        let kept = tmp("nozzle.cfg");
+        let mut a = args("slice");
+        a.push(model.clone());
+        a.extend(args("--printer creality-k1c --nozzle 0.6 --save-settings"));
+        a.push(kept.clone());
+        a.push("--force".to_string());
+        let r = run(&a, None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        let text = std::fs::read_to_string(&kept).unwrap();
+        assert!(text.contains("nozzle_diameter_mm = 0.6"), "{text}");
+        a.extend(args("--set nozzle_diameter_mm=0.4"));
+        let r = run(&a, None);
+        assert_eq!(r.code, 1, "{}", r.out);
+        assert!(r.err.contains("--nozzle 0.6"), "{}", r.err);
+        let _ = std::fs::remove_file(&model);
+        let _ = std::fs::remove_file(&kept);
     }
 
     #[test]

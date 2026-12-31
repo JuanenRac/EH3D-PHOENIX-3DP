@@ -22,6 +22,7 @@ All notable changes to this project are documented here.
 - Saving a project or the settings writes a temporary file first and then takes its place. A settings file that cannot be read is left as it is instead of being replaced by a nearly empty one.
 - Importing a model into a project adds it to the parts of the bed instead of replacing them all, and parts that were never placed are arranged so they do not lie over one another.
 - A plan made before the last change of the bed or the settings is no longer exported or queued. G-code sliced for another printer model is not queued, and the queue check uses the limits of the printer it was sliced for. The age of a reading of the server is no longer reset by a read that failed.
+- `slice` and the other commands that take `--nozzle` now use it without a process or a filament, and refuse it when the settings ask for another nozzle.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
