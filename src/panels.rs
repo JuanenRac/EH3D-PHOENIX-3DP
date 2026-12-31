@@ -453,22 +453,22 @@ pub struct MenuFacts {
     pub has_plan: bool,
     /// A server is set.
     pub has_server: bool,
+    /// There is an edit of the bed to undo.
+    pub can_undo: bool,
+    /// There is an undone edit to do again.
+    pub can_redo: bool,
 }
 
-/// The ids of the entries that cannot be chosen now. The ones for things the program does not have (undo, redo, cut, copy, paste) are always off.
+/// The ids of the entries that cannot be chosen now. The ones for things the program does not have (cut, copy, paste) are always off.
 pub fn disabled_entries(f: &MenuFacts) -> Vec<String> {
-    let mut off: Vec<&str> = vec![
-        "edit.undo",
-        "edit.redo",
-        "edit.cut",
-        "edit.copy",
-        "edit.paste",
-    ];
+    let mut off: Vec<&str> = vec!["edit.cut", "edit.copy", "edit.paste"];
     let mut when = |cond: bool, ids: &[&'static str]| {
         if cond {
             off.extend_from_slice(ids);
         }
     };
+    when(!f.can_undo, &["edit.undo"]);
+    when(!f.can_redo, &["edit.redo"]);
     when(!f.has_parts, &["file.new", "file.save", "file.save_as"]);
     when(!f.has_plan, &["file.export", "tools.queue"]);
     when(!f.has_parts || f.slicing, &["tools.slice"]);
@@ -895,17 +895,10 @@ mod tests {
             slicing: false,
             has_plan: true,
             has_server: true,
+            can_undo: true,
+            can_redo: true,
         });
-        assert_eq!(
-            all,
-            [
-                "edit.copy",
-                "edit.cut",
-                "edit.paste",
-                "edit.redo",
-                "edit.undo"
-            ]
-        );
+        assert_eq!(all, ["edit.copy", "edit.cut", "edit.paste"]);
         // a slice that is running cannot be started again
         let slicing = disabled_entries(&MenuFacts {
             has_parts: true,

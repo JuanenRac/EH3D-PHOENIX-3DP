@@ -572,6 +572,8 @@ impl App {
             ..self.suite_work()
         });
         self.suite_offer(&held);
+        // what was on the bed before the project is not brought back by undo
+        self.history.reset(&self.studio.plate);
         self.recent_added.push(path.display().to_string());
         self.state.tab = Tab::Prepare;
         self.state.status = Status::Loaded(name_of(path));

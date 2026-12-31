@@ -17,7 +17,9 @@ use crate::config::AppConfig;
 use crate::demo;
 use crate::device::{self, DevicePanel, Done};
 use crate::device_live::{DeviceLive, EventsSource, LiveKind};
+use crate::grab::Grab;
 use crate::held::{self, Recipe};
+use crate::history::History;
 use crate::i18n::{fill, state_text, Lang, Msg};
 use crate::keys::{Action, Chord, Scheme, SchemeId};
 use crate::limits_ui::{self, LimitsDraft};
@@ -286,6 +288,10 @@ struct App {
     exported_path: Option<String>,
     /// What the menus asked of the frame (show a panel, switch workspace), done after the frame is drawn.
     pending_dock: Vec<DockAction>,
+    /// The steps of undo and redo of the bed.
+    history: History,
+    /// The part that is being dragged over the bed.
+    grab: Option<Grab>,
     /// Files that were opened or saved, for the list of recent files of the frame.
     recent_added: Vec<String>,
     /// Keep the proportions when one size of a part is typed.
@@ -492,6 +498,8 @@ impl App {
             saved_path: None,
             exported_path: None,
             pending_dock: Vec::new(),
+            history: History::default(),
+            grab: None,
             recent_added: Vec::new(),
             keep_ratio: true,
             limits: None,
@@ -678,7 +686,15 @@ impl App {
             slicing: self.studio.is_slicing(),
             has_plan: self.preview.plan.is_some(),
             has_server: self.server.has_server(),
+            can_undo: self.history.can_undo(),
+            can_redo: self.history.can_redo(),
         }
+    }
+
+    /// The parts were put back by undo or redo.
+    fn bed_put_back(&mut self) {
+        self.studio.left_out = 0;
+        self.studio.mark_edited();
     }
 
     /// Does what an entry of the menus asks.
@@ -709,11 +725,17 @@ impl App {
                 StdAction::CheckUpdates => {
                     self.note = Some(Msg::UpdatesViaUpdater.tr(self.lang()).to_string());
                 }
-                StdAction::Undo
-                | StdAction::Redo
-                | StdAction::Cut
-                | StdAction::Copy
-                | StdAction::Paste => {}
+                StdAction::Undo => {
+                    if self.history.undo(&mut self.studio.plate) {
+                        self.bed_put_back();
+                    }
+                }
+                StdAction::Redo => {
+                    if self.history.redo(&mut self.studio.plate) {
+                        self.bed_put_back();
+                    }
+                }
+                StdAction::Cut | StdAction::Copy | StdAction::Paste => {}
             },
             Cmd::Slice => self.slice(),
             Cmd::SendToQueue => self.send_to_queue(),
@@ -2406,11 +2428,37 @@ impl App {
             self.studio.look_from(v, volume, vp);
         }
         self.studio.fit_if_asked(volume, vp);
+        let local = |p: Pos2| [f64::from(p.x - rect.min.x), f64::from(p.y - rect.min.y)];
+        // a drag that starts on a part moves it over the bed; anywhere else it turns the view
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            let from = ui.input(|i| i.pointer.press_origin());
+            let (boxes, cam) = (self.studio.boxes(), self.studio.camera);
+            self.grab = from.and_then(|p| Grab::at(&self.studio.plate, &boxes, &cam, vp, local(p)));
+            if let Some(g) = &self.grab {
+                self.studio.plate.select(g.id);
+            }
+        }
         if response.dragged_by(egui::PointerButton::Primary) {
-            let d = response.drag_delta();
-            self.studio
-                .camera
-                .orbit(f64::from(d.x), f64::from(d.y), 0.01);
+            if let Some(grab) = self.grab {
+                let cam = self.studio.camera;
+                let to = response
+                    .interact_pointer_pos()
+                    .and_then(|p| grab.to(&cam, vp, local(p), [volume[0], volume[1]]));
+                if let (Some(to), Some(part)) = (to, self.studio.plate.get_mut(grab.id)) {
+                    if part.pos != to {
+                        part.pos = to;
+                        self.studio.mark_edited();
+                    }
+                }
+            } else {
+                let d = response.drag_delta();
+                self.studio
+                    .camera
+                    .orbit(f64::from(d.x), f64::from(d.y), 0.01);
+            }
+        }
+        if response.drag_stopped() {
+            self.grab = None;
         }
         if response.dragged_by(egui::PointerButton::Secondary)
             || response.dragged_by(egui::PointerButton::Middle)
@@ -3433,7 +3481,17 @@ impl Shell {
                 let a = &mut *app;
                 a.studio.sync(&mut a.state);
             }
-            (app.lang(), app.menu_facts())
+            // a finished edit is a step of undo; while a button of the pointer is down the edit goes on
+            if !ctx.input(|i| i.pointer.any_down()) {
+                let a = &mut *app;
+                a.history.observe(&a.studio.plate);
+            }
+            let mut facts = app.menu_facts();
+            // in a text field Ctrl+Z and Ctrl+Y are the ones of the text
+            if ctx.text_edit_focused() {
+                (facts.can_undo, facts.can_redo) = (false, false);
+            }
+            (app.lang(), facts)
         };
         self.sync_tab();
         {
