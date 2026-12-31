@@ -25,6 +25,7 @@ All notable changes to this project are documented here.
 - `slice` and the other commands that take `--nozzle` now use it without a process or a filament, and refuse it when the settings ask for another nozzle.
 - A purge tower crossed by a long line of the print, with both ends of the line away from it, is now refused.
 - Slicing for the three delta printers of the catalog is refused: their round bed with the origin at the centre was treated as a rectangle, so a centred part was sent off the bed.
+- Uploading a Bambu package that prints with several filaments now says that a start from here would take it all from the external spool, and the window does not start it.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 

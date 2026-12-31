@@ -16,7 +16,8 @@ use crate::cli::Outcome;
 use crate::config::AppConfig;
 use crate::i18n::{fill, Lang};
 use eh3d_serverclient::keychain::Vault;
-use p3dp_core::Secret;
+use p3dp_core::{Limits, Secret};
+use p3dp_formats::gcode3mf;
 use p3dp_link::bambu_camera::{self, MAX_PICTURES};
 use p3dp_link::bambu_feed::Evidence;
 use p3dp_link::bambu_ftps;
@@ -40,6 +41,8 @@ pub(crate) struct Sent {
     pub name: String,
     pub told: String,
     pub data: Vec<u8>,
+    /// Whether it is a package that prints with more than one filament.
+    pub several: bool,
 }
 
 /// Uploads a file of this computer to the storage of the printer: with its switch on, with `--yes` (the window asks its own question), with a pinned certificate, a file under the
@@ -137,14 +140,25 @@ pub(crate) fn upload_file(
         return Err(failed(1, upload_refusal_text(&r, lang)));
     }
     match bambu_ftps::upload(&mut *connectors(), &target, &name, &data, &limits) {
-        Ok(report) => Ok(Sent {
-            told: fill(
+        Ok(report) => {
+            let mut told = fill(
                 D::UploadDone.tr(lang),
                 &[&report.name, &report.bytes.to_string()],
-            ),
-            name: report.name,
-            data,
-        }),
+            );
+            // the order that starts a project from here names no spool: the printer would take all of it from the external one
+            let several = report.name.to_ascii_lowercase().ends_with(".3mf")
+                && gcode3mf::filament_count(&data, &Limits::default()).is_ok_and(|n| n > 1);
+            if several {
+                told.push('\n');
+                told.push_str(D::SeveralFilaments.tr(lang));
+            }
+            Ok(Sent {
+                told,
+                name: report.name,
+                data,
+                several,
+            })
+        }
         Err(e) => Err(failed(
             1,
             fill(
