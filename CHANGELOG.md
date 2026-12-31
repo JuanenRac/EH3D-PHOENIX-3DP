@@ -18,6 +18,7 @@ All notable changes to this project are documented here.
 - A hollow part with a wall too thin for the perimeters of its two faces, where the lines of one face lie on those of the other and far more plastic is laid than fits, is now told as a thin region, or refused with `thin_regions = refuse`.
 - A Bambu stop, pause or light order from the command line is sent before the certificate of a first connection is kept, so a settings file that cannot be written only warns. In the window, a stop that one of its two connections wrote stays told as sent when the other one fails, and is not written a second time later.
 - Upload and print on Moonraker and OctoPrint now says when the printer kept the file but did not start the print.
+- The flow calibration prints its boxes layer by layer, so the head no longer comes down beside a finished tall box. The Marlin temperature tower waits with `M109 R` when the temperature falls.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 

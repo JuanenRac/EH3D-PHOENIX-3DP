@@ -233,6 +233,16 @@ impl Writer {
         Ok(())
     }
 
+    /// Sets the nozzle and waits until it is there when it has to cool down to it. Marlin waits only for heating with `S`: a falling temperature is waited for with `R`.
+    pub fn cool_nozzle_to(&mut self, celsius: f64) -> Result<(), GcodeError> {
+        let t = self.limits.check(Zone::Nozzle, celsius)?;
+        if self.dialect == Dialect::Marlin && self.heads.is_none() && t > 0.0 {
+            self.push(format!("M109 R{}", num(t)));
+            return Ok(());
+        }
+        self.set_nozzle(t, true)
+    }
+
     /// Sets (and, if asked, waits for) the temperature of the bed.
     pub fn set_bed(&mut self, celsius: f64, wait: bool) -> Result<(), GcodeError> {
         let t = self.limits.check(Zone::Bed, celsius)?;

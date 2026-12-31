@@ -503,6 +503,9 @@ fn tower(
                 kind.unit()
             ))?;
             match kind {
+                Kind::TemperatureTower if step > 0 && v < values[step - 1] => {
+                    w.cool_nozzle_to(v)?;
+                }
                 Kind::TemperatureTower => w.set_nozzle(v, true)?,
                 Kind::PressureAdvance => w.set_pressure_advance(v)?,
                 Kind::Retraction => retract = v,
@@ -556,34 +559,31 @@ fn flow_boxes(
     let count = f64::from(sweep.steps);
     let row = count * side + (count - 1.0) * gap;
     let x0 = centre.0 - row / 2.0;
-    for (i, factor) in values.iter().enumerate() {
-        let o = (x0 + (i as f64) * (side + gap), centre.1 - side / 2.0);
-        w.comment(&format!(
-            "box {} of {}: flow factor {}",
-            i + 1,
-            sweep.steps,
-            num(*factor)
-        ))?;
-        // the top of the box before this one: the nozzle goes up from there, never down on it
-        let previous_top = s.layer_mm * f64::from(sweep.layers_per_step);
-        for layer in 0..sweep.layers_per_step {
-            let z = s.layer_mm * f64::from(layer + 1);
-            w.layer(layer, z)?;
+    // all the boxes grow together, a layer at a time: the head never has to come down beside a finished one
+    for layer in 0..sweep.layers_per_step {
+        let z = s.layer_mm * f64::from(layer + 1);
+        w.layer(layer, z)?;
+        w.linear_move(None, None, Some(z), None, Some(1000.0))?;
+        if layer == 1 {
+            w.set_fan(s.fan_pct)?;
+        }
+        let f = if layer == 0 {
+            feed.min(first_feed)
+        } else {
+            feed
+        };
+        for (i, factor) in values.iter().enumerate() {
+            let o = (x0 + (i as f64) * (side + gap), centre.1 - side / 2.0);
             if layer == 0 {
-                let from = if i == 0 { z } else { previous_top };
-                lift_travel(w, o, if i == 0 { 0.0 } else { 1.0 }, from, z, z_max)?;
-            } else {
-                w.linear_move(None, None, Some(z), None, Some(1000.0))?;
-                travel(w, o)?;
+                w.comment(&format!(
+                    "box {} of {}: flow factor {}",
+                    i + 1,
+                    sweep.steps,
+                    num(*factor)
+                ))?;
             }
-            if i == 0 && layer == 1 {
-                w.set_fan(s.fan_pct)?;
-            }
-            let f = if layer == 0 {
-                feed.min(first_feed)
-            } else {
-                feed
-            };
+            let retract = if layer == 0 && i == 0 { 0.0 } else { 1.0 };
+            lift_travel(w, o, retract, z, z, z_max)?;
             wall(w, o, side, e_mm * factor, f)?;
         }
     }
@@ -704,8 +704,15 @@ mod tests {
         let c = make(Kind::TemperatureTower, Dialect::Marlin);
         assert_eq!(c.values, [210.0, 205.0, 200.0, 195.0, 190.0]);
         assert_eq!(c.layers, 100);
-        for t in ["210", "205", "200", "195", "190"] {
-            assert!(c.gcode.contains(&format!("M109 S{t}\n")), "{t}");
+        // the first step heats, the others cool down to their temperature
+        for code in [
+            "M109 S210",
+            "M109 R205",
+            "M109 R200",
+            "M109 R195",
+            "M109 R190",
+        ] {
+            assert!(c.gcode.contains(&format!("{code}\n")), "{code}");
         }
         // the first heating is the one of the first step
         let first = c.gcode.lines().find(|l| l.starts_with("M109")).unwrap();
@@ -764,12 +771,53 @@ mod tests {
             .map(|f| 8.0 * 4.0 * side * s.e_per_mm() * f)
             .sum();
         let got = pushed(&c.gcode);
-        // the filament that goes back in after a retraction is also pushed forward
-        let back: f64 = 4.0 * 1.0;
+        // the filament that goes back in after a retraction is also pushed forward: before every box of every layer but the very first
+        let back: f64 = (5.0 * 8.0 - 1.0) * 1.0;
         assert!(
             (got - back - want).abs() < want * 0.02,
             "{got} {back} {want}"
         );
+    }
+
+    #[test]
+    fn tall_flow_boxes_grow_together_and_no_travel_goes_below_what_is_printed() {
+        let s = CalibrationSettings::default();
+        let sweep = Sweep {
+            start: 0.9,
+            end: 1.1,
+            steps: 5,
+            layers_per_step: 200,
+        };
+        let c = generate(Kind::Flow, &sweep, &s, Dialect::Marlin, L, VOL).unwrap();
+        let (mut z, mut printed) = (0.0_f64, 0.0_f64);
+        for line in c.gcode.lines().filter(|l| l.starts_with("G1 ")) {
+            let word = |letter: char| {
+                line.split_whitespace()
+                    .find_map(|w| w.strip_prefix(letter)?.parse::<f64>().ok())
+            };
+            z = word('Z').unwrap_or(z);
+            if word('X').is_some() {
+                assert!(
+                    z >= printed - 1e-9,
+                    "{line} at {z}, printed up to {printed}"
+                );
+                if word('E').is_some_and(|e| e > 0.0) {
+                    printed = printed.max(z);
+                }
+            }
+        }
+        assert!(printed > 39.0, "{printed}");
+    }
+
+    #[test]
+    fn a_marlin_tower_that_cools_waits_for_each_fall() {
+        let c = make(Kind::TemperatureTower, Dialect::Marlin);
+        let waits: Vec<&str> = c
+            .gcode
+            .lines()
+            .filter(|l| l.starts_with("M109 R"))
+            .collect();
+        assert_eq!(waits, ["M109 R205", "M109 R200", "M109 R195", "M109 R190"]);
     }
 
     #[test]
