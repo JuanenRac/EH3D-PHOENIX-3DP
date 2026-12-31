@@ -390,17 +390,46 @@ fn check_tower(plan: &Plan, c: &MultiConfig) -> Result<(), SliceError> {
         )));
     }
     let k = c.tower_clearance_mm;
+    let (lo, hi) = ([x0 - k, y0 - k], [x1 + k, y1 + k]);
     for l in &plan.layers {
-        for p in l.paths.iter().flat_map(|p| &p.points) {
-            if p[0] > x0 - k && p[0] < x1 + k && p[1] > y0 - k && p[1] < y1 + k {
-                return Err(refuse(format!(
-                    "the print comes within {k} mm of the tower at layer {}, at ({:.2}, {:.2})",
-                    l.index, p[0], p[1]
-                )));
+        for path in &l.paths {
+            let n = path.points.len();
+            // every stretch of a line, not only its ends: a long line may cross the tower with both ends away from it
+            let stretches = if path.closed {
+                n
+            } else {
+                n.saturating_sub(1).max(1)
+            };
+            for i in 0..stretches.min(n) {
+                let (a, b) = (path.points[i], path.points[(i + 1) % n]);
+                if let Some(p) = enters(a, b, lo, hi) {
+                    return Err(refuse(format!(
+                        "the print comes within {k} mm of the tower at layer {}, at ({:.2}, {:.2})",
+                        l.index, p[0], p[1]
+                    )));
+                }
             }
         }
     }
     Ok(())
+}
+
+/// The first point of the stretch from `a` to `b` that is inside the box, when it goes into it (touching its edge does not count).
+fn enters(a: P, b: P, lo: P, hi: P) -> Option<P> {
+    let (mut from, mut to) = (0.0_f64, 1.0_f64);
+    for axis in 0..2 {
+        let d = b[axis] - a[axis];
+        if d.abs() < 1e-12 {
+            if a[axis] <= lo[axis] || a[axis] >= hi[axis] {
+                return None;
+            }
+            continue;
+        }
+        let (t0, t1) = ((lo[axis] - a[axis]) / d, (hi[axis] - a[axis]) / d);
+        from = from.max(t0.min(t1));
+        to = to.min(t0.max(t1));
+    }
+    (to - from > 1e-9).then(|| [a[0] + (b[0] - a[0]) * from, a[1] + (b[1] - a[1]) * from])
 }
 
 /// The lines of the wall of the tower on a layer.
@@ -600,6 +629,16 @@ mod tests {
                 chamber_c: None,
             },
         }
+    }
+
+    #[test]
+    fn a_long_line_across_the_tower_goes_into_it_with_both_ends_away() {
+        let (lo, hi) = ([10.0, 10.0], [50.0, 50.0]);
+        assert!(enters([0.0, 30.0], [215.0, 30.0], lo, hi).is_some());
+        assert!(enters([0.0, 0.0], [60.0, 60.0], lo, hi).is_some());
+        assert!(enters([0.0, 60.0], [215.0, 60.0], lo, hi).is_none());
+        assert!(enters([0.0, 10.0], [215.0, 10.0], lo, hi).is_none());
+        assert!(enters([30.0, 30.0], [30.0, 30.0], lo, hi).is_some());
     }
 
     fn base() -> Plan {
