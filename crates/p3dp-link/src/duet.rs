@@ -5,14 +5,16 @@
 // =============================================================================
 //! The Duet driver (RepRapFirmware): the `rr_` HTTP interface of the board running alone, written from its public documentation. It works over any `HttpTransport`.
 //! The session is opened with `rr_connect` before the first request and opened again after the board refuses one. Every command is turned into a line of G-code that the
-//! firmware documents (M24, M25, M0, M32, M112, M140, M141, G10, M106). Not tried against a real board.
+//! firmware documents (M24, M25, M0, M32, M112, M140, M141, G10, M106). What the firmware says about a command is read with `rr_reply`, and a cancel is done only when the board
+//! shows that it has paused and then that the print is over. Not tried against a real board.
 
 use crate::driver::{guard, PrinterDriver};
 use crate::error::LinkError;
 use crate::moonraker::check_status;
+use crate::retry::{Sleeper, ThreadSleeper};
 use crate::state_map;
 use crate::transport::{percent_encode, safe_file_name, HttpRequest, HttpTransport, Method};
-use crate::types::{Caps, Command, Family, JobInfo, PrinterState, Temperature};
+use crate::types::{Caps, Command, Family, JobInfo, JobState, PrinterState, Temperature};
 use p3dp_core::json::{self, Value};
 use p3dp_core::machine::Zone;
 use p3dp_core::{Secret, TempLimits};
@@ -38,6 +40,13 @@ pub const DEFAULT_DIRECTORY: &str = "0:/gcodes";
 /// The most pages of a list of files that are read (a board with more files than this is not listed whole).
 const MAX_LIST_PAGES: usize = 20;
 
+/// How often the board is asked while a cancel waits for it, and how many times: a minute for the pause (the moves that are queued finish first) and another for the end.
+const WAIT_STEP_MS: u64 = 500;
+const WAIT_STEPS: u32 = 120;
+
+/// The most of a line of the board that is put in an error.
+const MAX_SAID_CHARS: usize = 200;
+
 /// The Duet driver.
 pub struct DuetDriver<T: HttpTransport> {
     transport: T,
@@ -46,6 +55,7 @@ pub struct DuetDriver<T: HttpTransport> {
     allow_raw_gcode: bool,
     directory: String,
     connected: bool,
+    sleeper: Box<dyn Sleeper>,
 }
 
 impl<T: HttpTransport> DuetDriver<T> {
@@ -63,7 +73,14 @@ impl<T: HttpTransport> DuetDriver<T> {
             allow_raw_gcode,
             directory: DEFAULT_DIRECTORY.to_string(),
             connected: false,
+            sleeper: Box::new(ThreadSleeper),
         }
+    }
+
+    /// Another way to wait between two looks at the board (the tests give one that only counts).
+    pub fn with_sleeper(mut self, sleeper: Box<dyn Sleeper>) -> DuetDriver<T> {
+        self.sleeper = sleeper;
+        self
     }
 
     /// The folder of the board for the files: a drive number, a colon and a path (`0:/gcodes`), with letters, digits and `/ _ - .` only, at most 64 bytes.
@@ -146,9 +163,79 @@ impl<T: HttpTransport> DuetDriver<T> {
             .ok_or_else(|| LinkError::BadReply(format!("no result for {key}")))
     }
 
-    fn gcode(&mut self, line: &str) -> Result<(), LinkError> {
+    fn send_line(&mut self, line: &str) -> Result<(), LinkError> {
         let path = format!("/rr_gcode?gcode={}", percent_encode(line));
         self.call(Method::Get, &path, Vec::new()).map(|_| ())
+    }
+
+    /// What the board has said since it was last asked.
+    fn said(&mut self) -> Result<String, LinkError> {
+        Ok(self.call(Method::Get, "/rr_reply", Vec::new())?.text())
+    }
+
+    /// Sends a line of G-code and reads what the firmware says: a refusal is an error. The HTTP answer alone only says that the board took the line.
+    fn gcode(&mut self, line: &str) -> Result<(), LinkError> {
+        // what was left unread belongs to an earlier line
+        self.said()?;
+        self.send_line(line)?;
+        let said = self.said()?;
+        refusal(&said)
+    }
+
+    /// The emergency stop goes first, with nothing asked before it; a board that no longer answers afterwards is not a failure of the stop.
+    fn stop_now(&mut self) -> Result<(), LinkError> {
+        self.send_line("M112")?;
+        match self.said() {
+            Ok(said) => refusal(&said),
+            Err(_) => Ok(()),
+        }
+    }
+
+    fn job_state(&mut self) -> Result<JobState, LinkError> {
+        let state = self.model("state")?;
+        state
+            .get("status")
+            .and_then(Value::as_str)
+            .map(state_map::rrf)
+            .ok_or_else(|| LinkError::BadReply("no status".to_string()))
+    }
+
+    /// Looks at the board until `wanted` says that it got there; `false` when it never did.
+    fn wait_for(&mut self, wanted: fn(JobState) -> bool) -> Result<bool, LinkError> {
+        for step in 0..WAIT_STEPS {
+            if step > 0 {
+                self.sleeper.sleep_ms(WAIT_STEP_MS);
+            }
+            if wanted(self.job_state()?) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// RepRapFirmware cancels a print only once it is paused: it is paused, seen to be paused, cancelled and seen to be over.
+    fn cancel(&mut self) -> Result<(), LinkError> {
+        let state = self.job_state()?;
+        if !carries_a_print(state) {
+            return self.gcode("M0");
+        }
+        if !matches!(state, JobState::Paused | JobState::Cancelling) {
+            if state != JobState::Pausing {
+                self.gcode("M25")?;
+            }
+            if !self.wait_for(|s| s == JobState::Paused || !carries_a_print(s))? {
+                return Err(not_done(
+                    "the board did not pause, so the print was not cancelled: it may still be printing",
+                ));
+            }
+        }
+        self.gcode("M0")?;
+        if !self.wait_for(|s| !carries_a_print(s))? {
+            return Err(not_done(
+                "the board still shows a print after the cancel: look at the printer",
+            ));
+        }
+        Ok(())
     }
 
     fn file_in_directory(&self, name: &str) -> Result<String, LinkError> {
@@ -159,6 +246,29 @@ impl<T: HttpTransport> DuetDriver<T> {
             )));
         }
         Ok(format!("{}/{name}", self.directory))
+    }
+}
+
+/// Whether the board may have a print under way (a change of tool shows as busy).
+fn carries_a_print(state: JobState) -> bool {
+    state.is_active() || state == JobState::Busy
+}
+
+fn not_done(why: &str) -> LinkError {
+    LinkError::Http {
+        status: 409,
+        detail: why.to_string(),
+    }
+}
+
+/// The first line of a reply of the board that says that it did not do something.
+fn refusal(said: &str) -> Result<(), LinkError> {
+    match said.lines().find(|l| l.trim_start().starts_with("Error:")) {
+        None => Ok(()),
+        Some(line) => {
+            let line: String = line.trim().chars().take(MAX_SAID_CHARS).collect();
+            Err(not_done(&format!("the board refused the command: {line}")))
+        }
     }
 }
 
@@ -275,8 +385,8 @@ impl<T: HttpTransport> PrinterDriver for DuetDriver<T> {
             }
             Command::Pause => self.gcode("M25"),
             Command::Resume => self.gcode("M24"),
-            Command::Cancel => self.gcode("M0"),
-            Command::EmergencyStop => self.gcode("M112"),
+            Command::Cancel => self.cancel(),
+            Command::EmergencyStop => self.stop_now(),
             Command::SetTemp {
                 zone: Zone::Nozzle,
                 target_c,
@@ -360,6 +470,7 @@ impl<T: HttpTransport> PrinterDriver for DuetDriver<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::retry::CountingSleeper;
     use crate::transport::HttpResponse;
     use crate::types::JobState;
     use std::collections::VecDeque;
@@ -406,16 +517,35 @@ mod tests {
         r.query("gcode").unwrap_or_default()
     }
 
+    /// The lines of G-code that were sent, without the reads of the reply.
+    fn lines_of(d: &DuetDriver<Script>) -> Vec<String> {
+        d.transport()
+            .seen
+            .iter()
+            .filter_map(|r| r.query("gcode"))
+            .collect()
+    }
+
+    /// The answers of one command: the old reply is read, the line is taken and the reply is read again.
+    fn taken() -> [Result<HttpResponse, LinkError>; 3] {
+        [ok(""), ok("{}"), ok("")]
+    }
+
+    fn status(word: &str) -> Result<HttpResponse, LinkError> {
+        ok(&format!(r#"{{"result":{{"status":"{word}"}}}}"#))
+    }
+
     #[test]
     fn the_session_is_opened_once_with_the_password_encoded() {
-        let mut d = driver(vec![ok("{}"), ok("{}")]);
+        let mut d = driver([taken(), taken()].concat());
         d.command(&Command::Pause).unwrap();
         d.command(&Command::Resume).unwrap();
         let seen = &d.transport().seen;
-        assert_eq!(seen.len(), 3);
+        assert_eq!(seen.len(), 7);
         assert_eq!(seen[0].path, "/rr_connect?password=pa%20ss");
-        assert_eq!(gcode_of(&seen[1]), "M25");
-        assert_eq!(gcode_of(&seen[2]), "M24");
+        assert_eq!(gcode_of(&seen[2]), "M25");
+        assert_eq!(seen[3].path, "/rr_reply");
+        assert_eq!(gcode_of(&seen[5]), "M24");
     }
 
     #[test]
@@ -440,19 +570,19 @@ mod tests {
 
     #[test]
     fn a_refused_request_closes_the_session_so_the_next_one_opens_it_again() {
-        let mut d = driver(vec![Ok(HttpResponse::json(401, "")), ok(CONNECT), ok("{}")]);
+        let mut replies = vec![Ok(HttpResponse::json(401, "")), ok(CONNECT)];
+        replies.extend(taken());
+        let mut d = driver(replies);
         assert_eq!(d.command(&Command::Pause), Err(LinkError::Auth));
         d.command(&Command::Pause).unwrap();
         let seen = &d.transport().seen;
-        assert_eq!(seen.len(), 4);
+        assert_eq!(seen.len(), 6);
         assert!(seen[2].path.starts_with("/rr_connect"));
     }
 
     #[test]
     fn every_command_is_the_documented_line_of_gcode() {
         let cases: Vec<(Command, &str)> = vec![
-            (Command::Cancel, "M0"),
-            (Command::EmergencyStop, "M112"),
             (
                 Command::SetTemp {
                     zone: Zone::Nozzle,
@@ -478,10 +608,14 @@ mod tests {
             ),
         ];
         for (command, line) in cases {
-            let mut d = driver(vec![ok("{}")]);
+            let mut d = driver(taken().to_vec());
             d.command(&command).unwrap();
-            assert_eq!(gcode_of(&d.transport().seen[1]), line, "{command:?}");
+            assert_eq!(lines_of(&d), [line], "{command:?}");
         }
+        // the emergency stop goes with nothing asked before it, and a silent board afterwards does not fail it
+        let mut d = driver(vec![ok("{}")]);
+        d.command(&Command::EmergencyStop).unwrap();
+        assert_eq!(gcode_of(&d.transport().seen[1]), "M112");
     }
 
     #[test]
@@ -514,7 +648,7 @@ mod tests {
     #[test]
     fn raw_gcode_goes_through_when_it_is_allowed() {
         let t = Script {
-            replies: vec![ok(CONNECT), ok("{}")].into(),
+            replies: vec![ok(CONNECT), ok(""), ok("{}"), ok("")].into(),
             seen: Vec::new(),
         };
         let mut d = DuetDriver::new(t, Secret::default(), L, true);
@@ -522,7 +656,7 @@ mod tests {
             line: "G28 X".to_string(),
         })
         .unwrap();
-        assert_eq!(gcode_of(&d.transport().seen[1]), "G28 X");
+        assert_eq!(lines_of(&d), ["G28 X"]);
     }
 
     #[test]
@@ -589,13 +723,15 @@ mod tests {
 
     #[test]
     fn an_upload_puts_the_file_in_the_folder_and_may_start_it() {
-        let mut d = driver(vec![ok(r#"{"err":0}"#), ok("{}")]);
+        let mut replies = vec![ok(r#"{"err":0}"#)];
+        replies.extend(taken());
+        let mut d = driver(replies);
         d.upload("a.gcode", b"G28\n", true).unwrap();
         let seen = &d.transport().seen;
         assert_eq!(seen[1].method, Method::Post);
         assert_eq!(seen[1].query("name").as_deref(), Some("0:/gcodes/a.gcode"));
         assert_eq!(seen[1].body, b"G28\n");
-        assert_eq!(gcode_of(&seen[2]), "M32 \"0:/gcodes/a.gcode\"");
+        assert_eq!(gcode_of(&seen[3]), "M32 \"0:/gcodes/a.gcode\"");
         // the board did not keep it: it is not started
         let mut d = driver(vec![ok(r#"{"err":1}"#)]);
         assert!(d.upload("a.gcode", b"x", true).is_err());
@@ -650,5 +786,37 @@ mod tests {
         }
         let d = driver(vec![ok("{}")]).with_directory("1:/jobs/").unwrap();
         assert_eq!(d.directory, "1:/jobs");
+    }
+
+    #[test]
+    fn a_cancel_pauses_first_and_is_done_only_when_the_board_shows_it() {
+        let mut replies = vec![status("processing")];
+        replies.extend(taken()); // M25
+        replies.extend([status("pausing"), status("paused")]);
+        replies.extend(taken()); // M0
+        replies.push(status("idle"));
+        let mut d = driver(replies).with_sleeper(Box::new(CountingSleeper::default()));
+        d.command(&Command::Cancel).unwrap();
+        assert_eq!(lines_of(&d), ["M25", "M0"]);
+    }
+
+    #[test]
+    fn a_board_that_does_not_pause_is_not_told_cancelled() {
+        let mut replies = vec![status("processing")];
+        replies.extend(taken());
+        replies.extend((0..WAIT_STEPS).map(|_| status("processing")));
+        let mut d = driver(replies).with_sleeper(Box::new(CountingSleeper::default()));
+        assert!(d.command(&Command::Cancel).is_err());
+        assert_eq!(lines_of(&d), ["M25"]);
+    }
+
+    #[test]
+    fn a_line_the_firmware_refuses_is_an_error() {
+        let mut d = driver(vec![ok(""), ok("{}"), ok("Error: heater 0 fault\n")]);
+        let e = d.command(&Command::Pause).unwrap_err();
+        assert!(e.to_string().contains("heater 0 fault"), "{e}");
+        // an error that was left unread belongs to an earlier line
+        let mut d = driver(vec![ok("Error: old one"), ok("{}"), ok("")]);
+        d.command(&Command::Pause).unwrap();
     }
 }

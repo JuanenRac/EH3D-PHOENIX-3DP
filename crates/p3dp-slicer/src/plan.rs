@@ -149,6 +149,8 @@ pub struct Plan {
     /// Where each head of a toolchanger is from the first, for the G-code to move the carriage so the nozzle that prints is on the line. `None` (the default) writes the
     /// places of the plan as they are: it is what a feeder needs, and a toolchanger whose firmware already has the offsets.
     pub head_offsets: Option<Toolset>,
+    /// Set when the tools are heads with a heater each (a toolchanger, IDEX): the temperature a head that is left is kept at (0 turns it off). `None` is one nozzle.
+    pub head_standby_c: Option<f64>,
 }
 
 /// The heights of the layers: the first, then the height asked for, the last one whatever is left.
@@ -417,6 +419,7 @@ pub fn plan(mesh: &Mesh, machine: &Machine, config: &SliceConfig) -> Result<Plan
         first_tool: None,
         tool_changes: Vec::new(),
         head_offsets: None,
+        head_standby_c: None,
     };
     plan.layer_scales = plan.compute_layer_scales();
     Ok(plan)

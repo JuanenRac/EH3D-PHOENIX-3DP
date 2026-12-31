@@ -157,6 +157,8 @@ pub struct SimDuet {
     pub core: Shared,
     /// The password the board asks for in `rr_connect` (empty: any).
     pub password: String,
+    /// What the board has to say about the commands, until `rr_reply` is read.
+    pub reply: std::rc::Rc<std::cell::RefCell<String>>,
 }
 
 impl SimDuet {
@@ -164,6 +166,7 @@ impl SimDuet {
         SimDuet {
             core,
             password: String::new(),
+            reply: Default::default(),
         }
     }
 
@@ -267,12 +270,18 @@ impl SimDuet {
                     .next()
                     .unwrap_or("")
                     .to_ascii_uppercase();
+                let mut refused = None;
                 match word.as_str() {
                     "M25" => {
-                        let _ = c.pause();
+                        refused = c.pause().err();
                     }
                     "M24" => {
-                        let _ = c.resume();
+                        refused = c.resume().err();
+                    }
+                    // RepRapFirmware cancels a print only once it is paused
+                    "M0" if c.state == SimState::Printing => {
+                        refused =
+                            Some("Pause the print before attempting to cancel it".to_string());
                     }
                     "M0" => {
                         let _ = c.cancel();
@@ -284,11 +293,17 @@ impl SimDuet {
                             .and_then(|p| p.rsplit('/').next())
                             .unwrap_or("")
                             .to_string();
-                        let _ = c.start(&name);
+                        refused = c.start(&name).err();
                     }
                     _ => c.gcode(&line),
                 }
+                if let Some(why) = refused {
+                    self.reply.borrow_mut().push_str(&format!("Error: {why}\n"));
+                }
                 Self::reply(Value::object(vec![("buff", Value::Num(240.0))]))
+            }
+            (Method::Get, "/rr_reply") => {
+                HttpResponse::json(200, &std::mem::take(&mut *self.reply.borrow_mut()))
             }
             (Method::Post, "/rr_upload") => {
                 let name = req
@@ -411,5 +426,44 @@ mod tests {
         // a wrong password is refused
         let mut wrong = DuetDriver::new(sim, Secret::new("nope"), L, false);
         assert!(wrong.status().is_err());
+    }
+
+    /// A Duet with a print under way, and the simulated board it talks to.
+    fn printing_duet() -> (crate::sim::Shared, DuetDriver<SimDuet>) {
+        let core = SimCore::shared();
+        core.borrow_mut().store("a.gcode", b"G28\n".to_vec());
+        let mut d = DuetDriver::new(SimDuet::new(core.clone()), Secret::default(), L, false);
+        d.command(&Command::Start {
+            file: "a.gcode".to_string(),
+        })
+        .unwrap();
+        (core, d)
+    }
+
+    #[test]
+    fn a_cancel_of_a_running_print_ends_stopped_or_says_that_it_did_not() {
+        let (core, mut d) = printing_duet();
+        let done = d.command(&Command::Cancel);
+        let state = core.borrow().state;
+        assert!(
+            done.is_err() || state == crate::sim::SimState::Cancelled,
+            "Ok with the print alive: {state:?}"
+        );
+        assert_eq!(done, Ok(()));
+        assert_eq!(state, crate::sim::SimState::Cancelled);
+    }
+
+    #[test]
+    fn what_the_firmware_refuses_is_an_error_and_not_an_ok() {
+        let (_core, mut d) = printing_duet();
+        // the board is already printing, and a file it does not have
+        for file in ["a.gcode", "missing.gcode"] {
+            let done = d.command(&Command::Start {
+                file: file.to_string(),
+            });
+            assert!(done.is_err(), "{file}: {done:?}");
+        }
+        d.command(&Command::Pause).unwrap();
+        assert!(d.command(&Command::Pause).is_err());
     }
 }

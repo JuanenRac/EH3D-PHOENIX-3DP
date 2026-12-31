@@ -55,6 +55,7 @@ pub mod server_ui;
 pub mod shade;
 pub mod shot;
 pub mod slice_job;
+pub mod stop;
 pub mod studio;
 pub mod userkeys;
 pub mod view;
