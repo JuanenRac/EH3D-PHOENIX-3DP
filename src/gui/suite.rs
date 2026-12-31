@@ -20,7 +20,7 @@ use crate::eh3dfile::{
 use crate::project_use::{self, Block, Changed, Line};
 use crate::suitecore::{self, name_of, ProjectView};
 use crate::suitetext::{Said, S};
-use p3dp_gcode::{read_motion, Motion, RiskKind};
+use p3dp_gcode::{read_motion_for, Motion, RiskKind};
 use p3dp_profiles::{Bound, FilamentProfile, PrinterProfile};
 use p3dp_slicer::{SliceConfig, UserGcode};
 
@@ -1148,7 +1148,11 @@ impl App {
             // a program that cannot be read has no layers to draw; the section above says why it was not judged
             let text =
                 eh3dfile::program_text_of(bytes, &p3dp_core::Limits::default()).unwrap_or_default();
-            self.suite.motion = Some((id, read_motion(&text, Some(volume))));
+            let dialect = self
+                .state
+                .printer()
+                .map_or(p3dp_core::Dialect::Marlin, |p| p.dialect);
+            self.suite.motion = Some((id, read_motion_for(&text, Some(volume), dialect)));
         }
         let Some((_, motion)) = &self.suite.motion else {
             return;

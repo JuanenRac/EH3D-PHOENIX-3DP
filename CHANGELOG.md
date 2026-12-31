@@ -36,6 +36,8 @@ All notable changes to this project are documented here.
 - The nozzle chosen in the window is now the one of the settings: it is used with no filament and with several materials, a project opens with its own, the chosen process is applied again when it changes, and a nozzle the printer does not name is marked (changes behaviour).
 - The documents and the eight READMEs now say what there is: nine libraries, tree supports sliced when asked, TLS only to pinned certificates, `slice --tools` with the offsets of the heads, and `server_token_keychain`; a test keeps them so.
 - A change of documents alone now runs the tests that read them (workflow of the documents).
+- The pressure advance of RepRapFirmware goes to the extruder of each tool picked, and not always to the first one.
+- In programs for Klipper and RepRapFirmware, `G90` and `G91` no longer change how the extruder is read in the preview and in the filament check.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 

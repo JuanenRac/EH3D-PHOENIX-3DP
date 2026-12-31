@@ -31,8 +31,8 @@ use p3dp_formats::{bgcode, bgcode_gcode, gcode_meta, resin, resin_control, resin
 use p3dp_formats::{write_mesh, Format};
 use p3dp_gcode::calibration::{self, Kind as CalibrationKind};
 use p3dp_gcode::{
-    check_accelerations, check_block, check_extrusion, check_program, check_speeds, pauses,
-    read_motion, risky_commands, BlockJob, ExtrusionLimits, Place,
+    check_accelerations, check_block, check_extrusion_for, check_program, check_speeds, pauses,
+    read_motion_for, risky_commands, BlockJob, ExtrusionLimits, Place,
 };
 use p3dp_link::bambu_feed::{Evidence, FakeTransport};
 use p3dp_profiles::export::{
@@ -1561,7 +1561,7 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
             profile.id
         ));
     }
-    let motion = read_motion(&text, Some(profile.volume_mm));
+    let motion = read_motion_for(&text, Some(profile.volume_mm), profile.dialect);
     for o in &motion.outside {
         out.push_str(&format!(
             "{gpath}: line {}: {}{:.3} is outside the build volume\n",
@@ -1631,7 +1631,7 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
             profile.id
         )),
     }
-    let filament = check_extrusion(&text, &ExtrusionLimits::default());
+    let filament = check_extrusion_for(&text, &ExtrusionLimits::default(), profile.dialect);
     for v in &filament {
         out.push_str(&format!(
             "{gpath}: line {}: {} ({})\n",
