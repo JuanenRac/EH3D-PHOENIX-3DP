@@ -10,7 +10,7 @@ use crate::adhesion;
 use crate::config::{Adhesion, Placement, Seam, SliceConfig, ThinRegions};
 use crate::cut::Cutter;
 use crate::error::SliceError;
-use crate::geom::{self, inset, Loop, P};
+use crate::geom::{self, dist, inset, inside, Loop, P};
 use crate::infill::{fill_paths, order_paths, Fill};
 use crate::multi::ToolChange;
 use crate::support::support_paths;
@@ -123,7 +123,8 @@ pub struct Layer {
 /// Something the plan says that a person should know.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Warning {
-    /// A part of the layer is thinner than the perimeters asked for and has fewer of them, or none.
+    /// A part of the layer is thinner than the perimeters asked for: it has fewer of them or none, or the walls of a hollow part are so close that the lines of one face lie on
+    /// those of the other and more plastic is laid than fits.
     ThinRegion { layer: usize },
 }
 
@@ -580,10 +581,71 @@ struct LayerInput<'a> {
     foot_mm: f64,
 }
 
+/// Whether two faces of the part are so close that their perimeters lie on each other: some stretch of material between two different loops is narrower than the lines of both
+/// faces need side by side (a line may lie a quarter of its spacing on the next one before it counts). The gap of air between two parts is not material and does not count.
+fn walls_meet(outline: &[Loop], width: f64, spacing: f64, perimeters: u32) -> bool {
+    if perimeters == 0 || outline.len() < 2 {
+        return false;
+    }
+    let reach = width / 2.0 + f64::from(perimeters - 1) * spacing;
+    let least = 2.0 * reach + spacing * 0.75;
+    let boxes: Vec<Option<(P, P)>> = outline
+        .iter()
+        .map(|l| crate::geom::bounds(std::slice::from_ref(l)))
+        .collect();
+    for (i, a) in outline.iter().enumerate() {
+        for k in 0..a.len() {
+            let (from, to) = (a[k], a[(k + 1) % a.len()]);
+            // a stretch of wall shorter than the step is too small to matter
+            let steps = (dist(from, to) / least).ceil().max(1.0) as usize;
+            for s in 0..steps {
+                let t = (s as f64 + 0.5) / steps as f64;
+                let p = [
+                    from[0] + (to[0] - from[0]) * t,
+                    from[1] + (to[1] - from[1]) * t,
+                ];
+                for (j, b) in outline.iter().enumerate() {
+                    let near = boxes[j].is_some_and(|(lo, hi)| {
+                        p[0] > lo[0] - least
+                            && p[0] < hi[0] + least
+                            && p[1] > lo[1] - least
+                            && p[1] < hi[1] + least
+                    });
+                    if i == j || !near {
+                        continue;
+                    }
+                    for m in 0..b.len() {
+                        let q = nearest_on(p, b[m], b[(m + 1) % b.len()]);
+                        // the middle of the way across is in the material only when the two faces are the two sides of one wall
+                        if dist(p, q) < least
+                            && inside([(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0], outline)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The point of the segment `a`-`b` that is nearest to `p`.
+fn nearest_on(p: P, a: P, b: P) -> P {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let len2 = d[0] * d[0] + d[1] * d[1];
+    let t = if len2 > 0.0 {
+        (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    [a[0] + d[0] * t, a[1] + d[1] * t]
+}
+
 /// The perimeters of a layer at one width, from the outside in, and whether the part was too thin for them.
 fn rings_at(outline: &[Loop], width: f64, cfg: &SliceConfig, h: f64) -> (Vec<Vec<Loop>>, bool) {
     let s = cfg.spacing_for(width, h);
-    let mut thin = false;
+    let mut thin = walls_meet(outline, width, s, cfg.perimeters);
     let mut rings: Vec<Vec<Loop>> = Vec::new();
     for k in 0..cfg.perimeters {
         let d = width / 2.0 + f64::from(k) * s;

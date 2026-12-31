@@ -58,6 +58,36 @@ fn ring_point(n: usize, i: usize, r: f64, z: f64) -> [f64; 3] {
     [r * a.cos(), r * a.sin(), z]
 }
 
+/// The walls of a tube that are thinner than the lines of its two faces need are told or refused; a wall with room for them is not.
+#[test]
+fn a_thin_wall_of_a_hollow_part_is_told_and_one_with_room_is_not() {
+    let machine = machine(Dialect::Marlin);
+    let refuse = SliceConfig {
+        thin_regions: p3dp_slicer::ThinRegions::Refuse,
+        ..SliceConfig::default()
+    };
+    for wall in [0.4, 0.8, 1.2] {
+        let tube = prism(64, 15.0, 15.0 - wall, 2.0);
+        let told = plan(&tube, &machine, &SliceConfig::default()).unwrap();
+        assert!(
+            !told.warnings.is_empty(),
+            "a wall of {wall} mm was not told"
+        );
+        assert!(
+            matches!(
+                plan(&tube, &machine, &refuse),
+                Err(SliceError::ThinRegion { layer: 0 })
+            ),
+            "a wall of {wall} mm was not refused"
+        );
+    }
+    for wall in [2.0, 5.0] {
+        let tube = prism(64, 15.0, 15.0 - wall, 2.0);
+        let whole = plan(&tube, &machine, &refuse).unwrap();
+        assert!(whole.warnings.is_empty(), "a wall of {wall} mm was told");
+    }
+}
+
 /// A prism whose section is a regular polygon of `n` sides (counter-clockwise from above), with a hole of radius `hole` when it is not zero.
 fn prism(n: usize, radius: f64, hole: f64, height: f64) -> Mesh {
     let mut soup: Vec<Tri> = Vec::new();
