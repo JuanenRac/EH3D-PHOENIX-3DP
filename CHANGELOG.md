@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
+
+### Before updating
+
+- The STOP of the window now says whether it arrived, cancel on a Duet board pauses first and checks that the print ended, and heads with their own heater are heated by their number. Not tried on a printer.
+
 ### Fixed
 
 - **Heads with a heater each are heated by their number (changes behaviour; not tried on a printer):** slicing for a toolchanger or an IDEX (or with head offsets given) writes `M104 T1`/`M109 T1` for Marlin and Klipper, warms the new head and waits for it after picking it, keeps the one that is left at `head_standby_c` (150 by default, 0 turns it off; off too when it is not used again) and turns every heated head off at the end. A single nozzle, RepRapFirmware and the Bambu printers are written as before. Tests in `crates/p3dp-slicer/src/multi.rs`.
