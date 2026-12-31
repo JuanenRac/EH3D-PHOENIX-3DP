@@ -66,6 +66,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 mod bambu_panel;
+mod card;
 mod fleet;
 mod leave;
 #[cfg(test)]
@@ -1007,6 +1008,10 @@ impl App {
             ("arrange_gap_mm", c.arrange_gap_mm.to_string()),
             ("arrange_on_add", onoff(c.arrange_on_add)),
             ("ui_hints", onoff(c.ui_hints)),
+            (
+                "canvas",
+                if c.canvas_wgpu { "wgpu" } else { "lines" }.to_string(),
+            ),
         ];
         self.keep_lines(&lines);
     }
@@ -2913,6 +2918,10 @@ impl App {
             })
             .collect();
         painter.extend(shapes);
+        if let Some((batches, matrix)) = frame.card {
+            let batch = card::joined(&batches, col(pal.panel));
+            painter.add(card::shape(rect, batch, matrix));
+        }
         if frame.left_out > 0 {
             painter.text(
                 Pos2::new(rect.min.x + 8.0, rect.min.y + 6.0),
@@ -3265,6 +3274,7 @@ impl App {
             self.state.config.arrange_gap_mm,
             self.state.config.arrange_on_add,
             self.state.config.ui_hints,
+            self.state.config.canvas_wgpu,
         );
         egui::Grid::new("window_settings")
             .num_columns(2)
@@ -3299,11 +3309,13 @@ impl App {
             Msg::ArrangeOnAdd.tr(lang),
         );
         ui.checkbox(&mut self.state.config.ui_hints, Msg::ShowHints.tr(lang));
+        ui.checkbox(&mut self.state.config.canvas_wgpu, Msg::CanvasCard.tr(lang));
         let after = (
             self.state.config.grid_mm,
             self.state.config.arrange_gap_mm,
             self.state.config.arrange_on_add,
             self.state.config.ui_hints,
+            self.state.config.canvas_wgpu,
         );
         if before != after {
             self.keep_window_settings();
@@ -3766,8 +3778,15 @@ pub fn run(config: AppConfig, lang: Lang, args: &WindowArgs) -> Result<(), Strin
     if let Some(icon) = decode_icon() {
         viewport = viewport.with_icon(icon);
     }
+    // the card draws only when the settings ask for it; a picture is always taken the usual way
+    let renderer = if state.config.canvas_wgpu && args.shot.is_none() {
+        eframe::Renderer::Wgpu
+    } else {
+        eframe::Renderer::Glow
+    };
     let options = eframe::NativeOptions {
         viewport,
+        renderer,
         ..Default::default()
     };
     let start = args.clone();
@@ -3777,6 +3796,10 @@ pub fn run(config: AppConfig, lang: Lang, args: &WindowArgs) -> Result<(), Strin
         Box::new(move |cc| {
             install_fonts(&cc.egui_ctx);
             let mut app = App::new(state, &start, shot_state);
+            if let Some(render) = &cc.wgpu_render_state {
+                card::install(render);
+                app.preview.on_card = true;
+            }
             // nothing is asked while the notice is off, and a picture asks nothing
             if start.shot.is_none() {
                 let mut notice = Notifier::new(THIS_PROGRAM);

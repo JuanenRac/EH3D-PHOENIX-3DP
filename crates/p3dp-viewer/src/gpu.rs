@@ -7,8 +7,7 @@
 //! world to the clip space, and the calls that fill the buffers and draw. It makes no window and no surface: the program that has a surface gives the device, the queue and the
 //! format of its target, and a render pass to draw into.
 //!
-//! This module was written from the documentation of wgpu 26 and has not been compiled or run: the tests of the crate do not build it, and the first time it is built is the
-//! first time anything in it is checked.
+//! It is built with the window of the program (wgpu 30) and has not been run on a screen.
 
 use crate::layers::{LineBatch, FLOATS_PER_VERTEX};
 use crate::LINE_SHADER;
@@ -61,8 +60,8 @@ impl LineRenderer {
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("phoenix-3dp lines layout"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("phoenix-3dp lines"),
@@ -71,11 +70,11 @@ impl LineRenderer {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[wgpu::VertexBufferLayout {
+                buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: (FLOATS_PER_VERTEX * 4) as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &ATTRIBUTES,
-                }],
+                })],
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
@@ -89,7 +88,7 @@ impl LineRenderer {
             },
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
         LineRenderer {

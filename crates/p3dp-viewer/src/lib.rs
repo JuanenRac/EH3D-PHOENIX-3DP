@@ -7,8 +7,8 @@
 //! pixel), the scene on the plate (objects as boxes, a click that picks the nearest, a box dragged over the screen), the range of layers of a plan and the lines of those layers as
 //! arrays of numbers for a graphics card. All of it is plain arithmetic and is tested without a screen.
 //!
-//! The part that draws with wgpu is in the module `gpu`, behind the feature `gui`. It is written from the documentation of wgpu and has not been compiled or run on a screen, so the
-//! feature is off by default and nothing of the tests depends on it.
+//! The part that draws with wgpu is in the module `gpu`, behind the feature `gui`, which the window of the program turns on. It has not been run on a screen, and the window
+//! uses it only when the settings ask for it.
 #![forbid(unsafe_code)]
 
 pub mod camera;

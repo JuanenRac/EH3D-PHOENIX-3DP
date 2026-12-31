@@ -44,6 +44,8 @@ pub struct Frame {
     pub left_out: usize,
     /// The bed under the plan, with its grid, its edge and the axes (the box of the printer is left out), drawn the way the Prepare tab draws it.
     pub bed: BedDrawing,
+    /// With `on_card`: the lines of the plan, each batch with how opaque it is, and the matrix of the camera; `segments` is then empty.
+    pub card: Option<(Vec<(LineBatch, f32)>, [f32; 16])>,
 }
 
 /// The box that holds the plan: where the lines of its layers are, and its height, a little wider all round so the print does not touch the edge of the view. `None` for a plan with no
@@ -114,6 +116,8 @@ pub fn fraction_of_layer(layer: usize, count: usize) -> f64 {
 /// The state of the tab.
 #[derive(Debug, Clone)]
 pub struct PreviewState {
+    /// The graphics card draws the lines, so they are not projected here and none is left out.
+    pub on_card: bool,
     /// The settings of the slice, which a person changes in the tab.
     pub config: SliceConfig,
     pub plan: Option<Plan>,
@@ -166,6 +170,7 @@ pub struct PreviewState {
 impl Default for PreviewState {
     fn default() -> PreviewState {
         PreviewState {
+            on_card: false,
             config: SliceConfig::default(),
             plan: None,
             filter: KindFilter::default(),
@@ -517,6 +522,12 @@ impl PreviewState {
             ..Frame::default()
         };
         frame.bed.lines.retain(|l| l.kind != LineKind::Volume);
+        if self.on_card {
+            if let Some(matrix) = self.camera.view_projection_f32(vp) {
+                frame.card = Some((batches, matrix));
+                return frame;
+            }
+        }
         for (batch, alpha) in &batches {
             for v in batch.vertices.as_chunks::<{ FLOATS_PER_VERTEX * 2 }>().0 {
                 if frame.segments.len() >= MAX_SEGMENTS {

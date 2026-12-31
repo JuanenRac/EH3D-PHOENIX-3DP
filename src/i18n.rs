@@ -464,10 +464,11 @@ pub enum Msg {
     BrowseEmpty,
     BrowseUnreadable,
     BrowseCut,
+    CanvasCard,
 }
 
 impl Msg {
-    pub const ALL: [Msg; 385] = [
+    pub const ALL: [Msg; 386] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -853,6 +854,7 @@ impl Msg {
         Msg::BrowseEmpty,
         Msg::BrowseUnreadable,
         Msg::BrowseCut,
+        Msg::CanvasCard,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1252,6 +1254,7 @@ impl Msg {
             Msg::BrowseEmpty => ["No files to show here.", "No hay archivos que mostrar aquí.", "Hier gibt es keine Dateien anzuzeigen.", "Aucun fichier à afficher ici.", "Nessun file da mostrare qui.", "ここに表示できるファイルはありません。", "此处没有可显示的文件。", "Não há ficheiros para mostrar aqui."],
             Msg::BrowseUnreadable => ["This folder cannot be read.", "No se puede leer esta carpeta.", "Dieser Ordner kann nicht gelesen werden.", "Ce dossier ne peut pas être lu.", "Impossibile leggere questa cartella.", "このフォルダーは読み取れません。", "无法读取此文件夹。", "Não é possível ler esta pasta."],
             Msg::BrowseCut => ["Only the first {} entries are shown.", "Solo se muestran las primeras {} entradas.", "Nur die ersten {} Einträge werden angezeigt.", "Seules les {} premières entrées sont affichées.", "Sono mostrate solo le prime {} voci.", "最初の {} 件のみ表示しています。", "仅显示前 {} 项。", "Só são mostradas as primeiras {} entradas."],
+            Msg::CanvasCard => ["Draw the layers with the graphics card (wgpu), from the next start", "Dibujar las capas con la tarjeta gráfica (wgpu), desde el próximo arranque", "Schichten mit der Grafikkarte zeichnen (wgpu), ab dem nächsten Start", "Dessiner les couches avec la carte graphique (wgpu), dès le prochain démarrage", "Disegna gli strati con la scheda grafica (wgpu), dal prossimo avvio", "レイヤーをグラフィックカードで描く (wgpu)。次回の起動から", "用显卡绘制各层 (wgpu)，下次启动生效", "Desenhar as camadas com a placa gráfica (wgpu), a partir do próximo arranque"],
         }
     }
 
@@ -1472,7 +1475,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 369);
+        assert_eq!(Msg::ALL.len(), 386);
     }
 
     #[test]
