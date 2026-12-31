@@ -3114,9 +3114,11 @@ impl App {
     fn device_centre(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         let pal = self.look;
-        // always: the server's printer plugin is a simulator
-        self.banner(ui, Msg::SimBanner.tr(lang));
-        ui.add_space(6.0);
+        // only what is made up is called so: with no server, the printer in memory; with one, a machine whose connection reaches no printer
+        if !self.server.has_server() || self.device.simulated() {
+            self.banner(ui, Msg::SimBanner.tr(lang));
+            ui.add_space(6.0);
+        }
         let ctx = ui.ctx().clone();
         self.run_live(&ctx);
         egui::ScrollArea::vertical()

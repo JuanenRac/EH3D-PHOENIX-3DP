@@ -9,6 +9,10 @@ All notable changes to this project are documented here.
 - **The saved token belongs to one server (changes behaviour):** the token of the server kept in the keychain of the system is kept under the address of the server, so a settings file that names another server does not get it. **The login saved by an earlier version is not used and has to be entered again:** write `server_token` in the settings file once more. When the panel of the window applies another server, the lines `server_token` and `server_station_key` of the settings file are emptied.
 - **Shared server client:** a stop is sent before the login is renewed, one try has one time limit and an answer cut short is an error.
 
+### Fixed
+
+- **The window no longer says that no order reaches a real printer (changes behaviour; not tried on a printer):** the line about a simulated printer is shown only for a machine whose connection is `demo` or `sim`, and with no server. A Moonraker, OctoPrint or Bambu machine of the server is treated as real. Tests in `src/device.rs`.
+
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
 ### Before updating

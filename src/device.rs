@@ -245,6 +245,12 @@ impl DevicePanel {
         crate::fleet_view::rows(&self.machines, &self.all_jobs)
     }
 
+    /// Whether what the tab shows is made up: the machine chosen has a connection that reaches no printer. A connection that is not known counts as a real one.
+    pub fn simulated(&self) -> bool {
+        self.machine()
+            .is_some_and(|m| matches!(m.connection.as_str(), "demo" | "sim"))
+    }
+
     /// The machine chosen, as the server lists it.
     pub fn machine(&self) -> Option<&PrinterInfo> {
         let id = self.selected.as_deref()?;
@@ -566,6 +572,22 @@ mod tests {
         assert_eq!(d.enqueue(None, "x", SAFE, &limits()), None);
         assert!(d.question(Lang::En).is_none());
         assert!(d.lines(Lang::En).is_empty());
+    }
+
+    #[test]
+    fn a_machine_with_a_real_connection_is_never_called_simulated() {
+        let (mut c, sim) = client(TOKEN);
+        let mut d = DevicePanel::new();
+        d.refresh(Some(&mut c));
+        assert!(
+            d.simulated(),
+            "the machine in memory has the connection demo"
+        );
+        for real in ["moonraker", "octoprint", "bambu_lan", "something new"] {
+            sim.with_state(|s| s.machines[0].connection = real.to_string());
+            d.refresh(Some(&mut c));
+            assert!(!d.simulated(), "{real}");
+        }
     }
 
     #[test]
