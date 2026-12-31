@@ -491,7 +491,10 @@ impl App {
             nozzle_hardened: false,
             preview: PreviewState::looking_inside(args.peek),
             studio,
-            device: DevicePanel::with_policy(state.config.queue_policy()),
+            device: DevicePanel {
+                preferred: state.config.server.server_machine.clone(),
+                ..DevicePanel::with_policy(state.config.queue_policy())
+            },
             device_read: false,
             device_read_at: None,
             live: None,
@@ -2982,6 +2985,7 @@ impl App {
                     if let Some(applied) = self.server.handle(a, &mut self.state.config.server) {
                         self.keep_lines(&applied.lines);
                         self.device.clear();
+                        self.device.preferred = self.state.config.server.server_machine.clone();
                         self.device_read = false;
                         self.drop_live();
                     }
@@ -3047,6 +3051,10 @@ impl App {
                 self.look.good
             };
             ui.add(egui::Label::new(egui::RichText::new(text).color(col(colour))).wrap());
+        }
+        if let Some(gone) = &self.device.gone {
+            let told = fill(Msg::MachineGone.tr(lang), &[gone]);
+            ui.add(egui::Label::new(egui::RichText::new(told).color(col(self.look.danger))).wrap());
         }
         ui.label(egui::RichText::new(Msg::MachinesTitle.tr(lang)).strong());
         // the single view of all the printers: what each one is doing at a glance, and a click chooses a machine of the server

@@ -451,12 +451,16 @@ mod tests {
 
     /// Gives a window a server with `machine` chosen; the sender lets its stop go.
     fn with_server(a: &mut App, machine: &str) -> Sender<()> {
+        with_server_on(a, machine, SimPrinterServer::new())
+    }
+
+    fn with_server_on(a: &mut App, machine: &str, inner: SimPrinterServer) -> Sender<()> {
         let (open, gate) = mpsc::channel();
         let mut s = Settings::default();
         s.set("server_address", "10.0.0.5:18200").unwrap();
         s.set("server_token", TOKEN).unwrap();
         let held = Held {
-            inner: SimPrinterServer::new(),
+            inner,
             gate: Mutex::new(gate),
         };
         a.server = ServerUi::with_bridge(ServerClient::new(s, Box::new(held)).unwrap());
@@ -479,7 +483,9 @@ mod tests {
     #[test]
     fn a_server_that_hangs_holds_neither_the_window_nor_the_direct_stop() {
         let mut a = linked(Machine::idle(), false);
-        let open = with_server(&mut a, "p1s-1");
+        let sim = SimPrinterServer::new();
+        sim.with_state(|s| s.machines.iter_mut().for_each(|m| m.online = true));
+        let open = with_server_on(&mut a, "p1s-1", sim);
         let asked = std::time::Instant::now();
         a.stop_all();
         assert!(asked.elapsed() < Duration::from_secs(1));
@@ -497,6 +503,7 @@ mod tests {
         assert!(frame(&mut s, &ctx, true).contains(&ViewportCommand::CancelClose));
         assert!(!s.app.borrow().leaving);
         open.send(()).unwrap();
+        open.send(()).unwrap();
         assert_eq!(answered(&mut s, &ctx).server, Some(Reach::Confirmed));
         assert!(s.app.borrow().server.has_server() && !s.app.borrow().server.is_lent());
     }
@@ -505,6 +512,7 @@ mod tests {
     fn a_stop_the_printer_did_not_get_is_an_alarm() {
         let mut a = app();
         let open = with_server(&mut a, "mk4-1");
+        open.send(()).unwrap();
         open.send(()).unwrap();
         a.stop_all();
         let mut s = Shell::new(a, false);

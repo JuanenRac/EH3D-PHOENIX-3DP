@@ -248,6 +248,7 @@ pub enum Msg {
     LimitsMine,
     LimitsSaved,
     SimBanner,
+    MachineGone,
     AutoStartOff,
     AutoStartOn,
     QueueRules,
@@ -468,7 +469,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 386] = [
+    pub const ALL: [Msg; 387] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -638,6 +639,7 @@ impl Msg {
         Msg::LimitsMine,
         Msg::LimitsSaved,
         Msg::SimBanner,
+        Msg::MachineGone,
         Msg::AutoStartOff,
         Msg::AutoStartOn,
         Msg::QueueRules,
@@ -1044,6 +1046,7 @@ impl Msg {
             Msg::BackToCatalog => ["Back to the catalog's figures", "Volver a las cifras del catálogo", "Zurück zu den Werten des Katalogs", "Revenir aux valeurs du catalogue", "Torna ai valori del catalogo", "カタログの値に戻す", "恢复为目录数值", "Voltar aos valores do catálogo"],
             Msg::LimitsMine => ["These limits are yours, not the maker's", "Estos límites son tuyos, no del fabricante", "Diese Grenzen sind Ihre, nicht die des Herstellers", "Ces limites sont les vôtres, pas celles du fabricant", "Questi limiti sono tuoi, non del produttore", "この上限はメーカーの値ではなく、あなたの設定です", "这些上限是你自己设定的，不是制造商的", "Estes limites são seus, não do fabricante"],
             Msg::LimitsSaved => ["Limits saved", "Límites guardados", "Grenzen gespeichert", "Limites enregistrées", "Limiti salvati", "上限を保存しました", "上限已保存", "Limites guardados"],
+            Msg::MachineGone => ["The server does not list the machine {}: choose one before sending anything", "El servidor no lista la máquina {}: elija una antes de enviar nada", "Der Server führt die Maschine {} nicht auf: Wählen Sie eine, bevor Sie etwas senden", "Le serveur ne liste pas la machine {} : choisissez-en une avant d'envoyer quoi que ce soit", "Il server non elenca la macchina {}: scegline una prima di inviare qualcosa", "サーバーの一覧にマシン {} がありません。送る前にマシンを選んでください", "服务器未列出机器 {}:发送任何内容前请先选择一台", "O servidor não lista a máquina {}: escolha uma antes de enviar seja o que for"],
             Msg::SimBanner => ["SIMULATED PRINTER: this one is made up, so nothing here reaches a real printer", "IMPRESORA SIMULADA: esta es inventada, así que nada de esto llega a una impresora real", "SIMULIERTER DRUCKER: Dieser ist nur nachgebildet, daher erreicht nichts davon einen echten Drucker", "IMPRIMANTE SIMULÉE : celle-ci est fictive, donc rien ici n'atteint une vraie imprimante", "STAMPANTE SIMULATA: questa è fittizia, quindi nulla qui raggiunge una stampante reale", "シミュレーションのプリンター：これは仮想のため、ここから実機には何も届きません", "模拟打印机：这台是虚拟的，因此这里的任何操作都不会到达真实打印机", "IMPRESSORA SIMULADA: esta é fictícia, por isso nada daqui chega a uma impressora real"],
             Msg::AutoStartOff => ["Server auto-start: off", "Arranque automático del servidor: apagado", "Autostart des Servers: aus", "Démarrage auto du serveur : désactivé", "Avvio automatico del server: spento", "サーバーの自動開始：オフ", "服务器自动开始：关", "Arranque automático do servidor: desligado"],
             Msg::AutoStartOn => ["Server auto-start: ON (a policy of the server)", "Arranque automático del servidor: ACTIVO (política del servidor)", "Autostart des Servers: AN (Richtlinie des Servers)", "Démarrage auto du serveur : ACTIF (politique du serveur)", "Avvio automatico del server: ATTIVO (criterio del server)", "サーバーの自動開始：オン（サーバーのポリシー）", "服务器自动开始：开（服务器策略）", "Arranque automático do servidor: LIGADO (política do servidor)"],

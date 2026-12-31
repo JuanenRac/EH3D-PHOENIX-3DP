@@ -12,6 +12,7 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - **The window no longer says that no order reaches a real printer (changes behaviour; not tried on a printer):** the line about a simulated printer is shown only for a machine whose connection is `demo` or `sim`, and with no server. A Moonraker, OctoPrint or Bambu machine of the server is treated as real. Tests in `src/device.rs`.
+- **`server_machine` chooses the machine, and the STOP of the window stops every printer (changes behaviour; not tried on a printer):** the tab chose the first machine the server listed, whatever the setting said, and moved to another on its own when the chosen one was not listed. It now takes the one of the setting, and when the wanted machine is not listed none is chosen, the tab says so and nothing is queued. The STOP asks the server to stop the chosen printer first and then every other printer it lists. Eight languages. Tests in `src/device.rs` and `src/stop.rs`.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
