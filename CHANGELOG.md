@@ -50,6 +50,7 @@ All notable changes to this project are documented here.
 - A slice says when the nozzle is set too cold to push filament.
 - The window no longer lists tree supports and PrusaLink or Duet printers as not there.
 - The test scripts run the tests of every crate and of the window.
+- The counts of the tests in the documents are brought up to date.
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
