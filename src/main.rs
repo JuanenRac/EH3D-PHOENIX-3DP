@@ -28,9 +28,20 @@ fn main() -> ExitCode {
         eh3d_serverclient::enable_system_keychain();
     }
     let outcome = cli::run(&args, lang.as_deref());
-    let _ = std::io::stdout().write_all(outcome.out.as_bytes());
+    let mut stdout = std::io::stdout();
+    let written = stdout
+        .write_all(outcome.out.as_bytes())
+        .and_then(|()| stdout.flush());
     let _ = std::io::stderr().write_all(outcome.err.as_bytes());
-    ExitCode::from(u8::try_from(outcome.code).unwrap_or(1))
+    let mut code = u8::try_from(outcome.code).unwrap_or(1);
+    // a result that was cut (a full disk) is not a success; a reader that closed the pipe had what it wanted
+    if let Err(e) = written {
+        if e.kind() != std::io::ErrorKind::BrokenPipe {
+            let _ = writeln!(std::io::stderr(), "error: the result could not be written: {e}");
+            code = code.max(1);
+        }
+    }
+    ExitCode::from(code)
 }
 
 #[cfg(feature = "gui")]
