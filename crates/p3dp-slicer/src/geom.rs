@@ -67,7 +67,7 @@ pub fn inside(p: P, loops: &[Loop]) -> bool {
 }
 
 /// Where two segments cross, as the fraction along each: only a proper crossing (not a touch at an end).
-fn cross(a: P, b: P, c: P, d: P) -> Option<(f64, f64)> {
+pub(crate) fn cross(a: P, b: P, c: P, d: P) -> Option<(f64, f64)> {
     let r = [b[0] - a[0], b[1] - a[1]];
     let s = [d[0] - c[0], d[1] - c[1]];
     let den = r[0] * s[1] - r[1] * s[0];

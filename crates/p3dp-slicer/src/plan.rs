@@ -7,6 +7,7 @@
 //! The plan is the preview by layers (it is data, with no window) and the source of the G-code, so what is shown is what is written.
 
 use crate::adhesion;
+use crate::clip::{self, Line};
 use crate::config::{Adhesion, Placement, Seam, SliceConfig, ThinRegions};
 use crate::cut::Cutter;
 use crate::error::SliceError;
@@ -516,12 +517,12 @@ fn corner_vertex(l: &[P]) -> usize {
 /// The longest piece of a wall that is judged on its own for hanging, in millimetres.
 const OVERHANG_PIECE_MM: f64 = 1.0;
 
-/// An outer wall (from its seam, closed) as paths: whole when nothing of it hangs, else the runs that rest on the layer below and the runs that hang past it (the middle of the
-/// line is not over the material below).
-fn split_overhang(wall: Vec<P>, below: &[Loop], width: f64) -> Vec<Path> {
+/// An outer wall (from its seam when `closed`, else from one end of a cut line) as paths: whole when nothing of it hangs, else the runs that rest on the layer below and the
+/// runs that hang past it (the middle of the line is not over the material below).
+fn split_overhang(wall: Vec<P>, closed: bool, below: &[Loop], width: f64) -> Vec<Path> {
     let mut runs: Vec<(Kind, Vec<P>)> = Vec::new();
     let n = wall.len();
-    for i in 0..n {
+    for i in 0..if closed { n } else { n.saturating_sub(1) } {
         let (a, b) = (wall[i], wall[(i + 1) % n]);
         let pieces = ((geom::dist(a, b) / OVERHANG_PIECE_MM).ceil() as usize).max(1);
         let at = |t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -551,7 +552,7 @@ fn split_overhang(wall: Vec<P>, below: &[Loop], width: f64) -> Vec<Path> {
         return vec![Path {
             kind: Kind::ExternalPerimeter,
             points: wall,
-            closed: true,
+            closed,
             width_mm: width,
         }];
     }
@@ -669,23 +670,10 @@ fn nearest_on(p: P, a: P, b: P) -> P {
 }
 
 /// The perimeters of a layer at one width, from the outside in, and whether the part was too thin for them.
-fn rings_at(outline: &[Loop], width: f64, cfg: &SliceConfig, h: f64) -> (Vec<Vec<Loop>>, bool) {
+fn rings_at(outline: &[Loop], width: f64, cfg: &SliceConfig, h: f64) -> (Vec<Vec<Line>>, bool) {
     let s = cfg.spacing_for(width, h);
-    let mut thin = walls_meet(outline, width, s, cfg.perimeters);
-    let mut rings: Vec<Vec<Loop>> = Vec::new();
-    for k in 0..cfg.perimeters {
-        let d = width / 2.0 + f64::from(k) * s;
-        let mut ring: Vec<Loop> = Vec::new();
-        for l in outline {
-            let moved = inset(l, d);
-            if moved.is_empty() {
-                thin = true;
-            }
-            ring.extend(moved);
-        }
-        rings.push(ring);
-    }
-    (rings, thin)
+    let (rings, thin) = clip::perimeters(outline, width, s, cfg.perimeters);
+    (rings, thin || walls_meet(outline, width, s, cfg.perimeters))
 }
 
 fn layer_paths(
@@ -754,7 +742,7 @@ fn layer_paths(
         warnings.push(Warning::ThinRegion { layer: index });
     }
     let mut seams: Vec<P> = Vec::new();
-    let mut order: Vec<(usize, &Vec<Loop>)> = rings.iter().enumerate().rev().collect();
+    let mut order: Vec<(usize, &Vec<Line>)> = rings.iter().enumerate().rev().collect();
     if cfg.external_perimeters_first {
         order.reverse();
     }
@@ -767,24 +755,32 @@ fn layer_paths(
         } else {
             Kind::Perimeter
         };
-        for l in ring {
-            let start = if k == 0 {
-                seam_start(l, cfg.seam, &st.seams, st.head)
+        for line in ring {
+            // a line that was cut has no seam to choose: it is drawn from one end to the other
+            let pts: Vec<P> = if line.closed {
+                let l = &line.points;
+                let start = if k == 0 {
+                    seam_start(l, cfg.seam, &st.seams, st.head)
+                } else {
+                    nearest_vertex(l, st.head)
+                };
+                let mut pts: Vec<P> = l[start..].to_vec();
+                pts.extend_from_slice(&l[..start]);
+                if k == 0 {
+                    seams.push(pts[0]);
+                }
+                st.head = pts[0];
+                pts
             } else {
-                nearest_vertex(l, st.head)
+                st.head = line.points[line.points.len() - 1];
+                line.points.clone()
             };
-            let mut pts: Vec<P> = l[start..].to_vec();
-            pts.extend_from_slice(&l[..start]);
-            if k == 0 {
-                seams.push(pts[0]);
-            }
-            st.head = pts[0];
             match below.filter(|_| k == 0) {
-                Some(below) => paths.extend(split_overhang(pts, below, width)),
+                Some(below) => paths.extend(split_overhang(pts, line.closed, below, width)),
                 None => paths.push(Path {
                     kind,
                     points: pts,
-                    closed: true,
+                    closed: line.closed,
                     width_mm: width,
                 }),
             }
@@ -797,7 +793,7 @@ fn layer_paths(
     let s = cfg.spacing_for(width, h);
     let d_region = width / 2.0 + f64::from(cfg.perimeters.saturating_sub(1)) * s + s / 2.0
         - width * cfg.infill_overlap_percent / 100.0;
-    let region: Vec<Loop> = outline.iter().flat_map(|l| inset(l, d_region)).collect();
+    let region: Vec<Loop> = clip::region(outline, d_region);
     if !region.is_empty() && !open_vase {
         let fill = Fill {
             index,
