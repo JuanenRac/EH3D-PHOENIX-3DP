@@ -11,7 +11,7 @@ use crate::config::AppConfig;
 use crate::fleet_view;
 use crate::i18n::{fill, Lang, Msg};
 use crate::mine_words::W;
-use crate::my_printers::{self, Entry, Keys, Order, MAX_UPLOAD_BYTES};
+use crate::my_printers::{self, Entry, Keys, Order, Reading, MAX_UPLOAD_BYTES};
 use p3dp_link::https::https_authority_of;
 use p3dp_link::tls::connect_first_use;
 
@@ -149,7 +149,8 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
             if !mine.network {
                 return failed(1, W::NetworkOff.tr(lang).to_string());
             }
-            let rows = my_printers::rows(&my_printers::read_all(mine, &deps.keys), lang);
+            let readings = my_printers::read_all(mine, &deps.keys);
+            let rows = my_printers::rows(&readings, lang);
             let mut out = format!("{}\n", fleet_view::summary(&rows, lang));
             for row in &rows {
                 out.push_str(&format!(
@@ -159,7 +160,14 @@ pub fn run(args: &[String], env_lang: Option<&str>, deps: Deps) -> Outcome {
                 ));
             }
             out.push_str(&format!("{}\n", W::Notice.tr(lang)));
-            return done(out);
+            if readings.iter().any(Reading::answered) {
+                return done(out);
+            }
+            // the list is shown all the same: it says why each one is silent
+            return Outcome {
+                out,
+                ..failed(1, W::NoneAnswered.tr(lang).to_string())
+            };
         }
         ("set-key" | "forget-key", [which]) => {
             let Some(entry) = mine.find(which) else {

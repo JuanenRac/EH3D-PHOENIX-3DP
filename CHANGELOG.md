@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`my-printers status` fails when no printer answers (changes behaviour):** it ended with 0 even when every printer of the list was unreachable or not complete, so a script took it for a success. It now prints the list all the same, says that none answered, in the eight languages, and ends with 1; one printer that answers, if only to refuse the key, is enough for 0, and an empty list stays at 0. A mistake in the command is still 2. Host-tested only.
+
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 
 ### Before updating
