@@ -170,17 +170,32 @@ impl TlsConnector for RustlsConnector {
         };
         let mut connection = ClientConnection::new(Arc::new(config), name)
             .map_err(|e| LinkError::Invalid(format!("TLS cannot be set up: {e}")))?;
-        let address = (host, port)
+        // every address of the name is tried, and the connection with its greeting has one time limit for all of it
+        let started = std::time::Instant::now();
+        let left = || {
+            self.connect_timeout
+                .checked_sub(started.elapsed())
+                .filter(|d| !d.is_zero())
+        };
+        let addresses = (host, port)
             .to_socket_addrs()
-            .map_err(|_| LinkError::NoConnection)?
-            .next()
-            .ok_or(LinkError::NoConnection)?;
-        let mut socket = TcpStream::connect_timeout(&address, self.connect_timeout)
             .map_err(|_| LinkError::NoConnection)?;
+        let mut found = None;
+        for address in addresses {
+            let Some(time) = left() else { break };
+            if let Ok(socket) = TcpStream::connect_timeout(&address, time) {
+                found = Some(socket);
+                break;
+            }
+        }
+        let mut socket = found.ok_or(LinkError::NoConnection)?;
         let _ = socket.set_read_timeout(Some(self.connect_timeout));
         let _ = socket.set_write_timeout(Some(self.connect_timeout));
         let _ = socket.set_nodelay(true);
         while connection.is_handshaking() {
+            let time = left().ok_or(LinkError::Timeout)?;
+            let _ = socket.set_read_timeout(Some(time));
+            let _ = socket.set_write_timeout(Some(time));
             connection
                 .complete_io(&mut socket)
                 .map_err(|_| LinkError::NoConnection)?;
@@ -190,6 +205,7 @@ impl TlsConnector for RustlsConnector {
             .and_then(|c| c.first())
             .map(|c| c.as_ref().to_vec())
             .ok_or(LinkError::NoConnection)?;
+        let _ = socket.set_write_timeout(Some(self.connect_timeout));
         let _ = socket.set_read_timeout(Some(self.read_timeout));
         Ok(Box::new(RustlsChannel {
             stream: StreamOwned::new(connection, socket),

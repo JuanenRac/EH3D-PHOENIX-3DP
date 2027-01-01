@@ -124,8 +124,8 @@ pub const USAGE: &str = "phoenix-3dp: prepare and send 3D prints (simulators onl
   phoenix-3dp project list FILE.eh3d [--json]
   phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--filament-file PROFILE] [--process-file SETTINGS] [--name NAME] [--id ID]
   phoenix-3dp project layers FILE.eh3d [--layer N] [--printer ID]
-  phoenix-3dp project import FILE.eh3d MODEL|FILE.gcode [--printer ID] [--name NAME] [--id ID]
-  phoenix-3dp project open FILE.eh3d [--into DIR] [--printer ID] [--filament-choice database|project] [--no-ask] | take FILE.eh3d BRANCH NAME [--printer ID] | extract FILE.eh3d BRANCH DIR
+  phoenix-3dp project import FILE.eh3d MODEL|FILE.gcode [--printer ID] [--name NAME] [--id ID] [--strict]
+  phoenix-3dp project open FILE.eh3d [--into DIR] [--printer ID] [--filament-choice database|project] [--no-ask] [--strict] | take FILE.eh3d BRANCH NAME [--printer ID] [--strict] | extract FILE.eh3d BRANCH DIR
   phoenix-3dp settings [--search TEXT] [--settings FILE]
   phoenix-3dp help [COMMAND]
   phoenix-3dp version
@@ -144,6 +144,7 @@ or did not read, and with --out writes the applied ones as a settings file. Noth
 `project layers` lists the layers of the G-code of a project. A filament profile (--filament-file) and a process profile (--process-file) of yours are kept in the project; a filament the database does not have is added to the window when the project is opened. One with the identifier or the name of a filament of the database and other values is shown with the differences, and you choose: in the window, or in `project open` and `slice` with --filament-choice or their question; with no question (--no-ask, or no terminal) the one of the database is used and it is said. Your choice is kept in the project and you are asked again only if the values change; a signed project is not written in the command line. The database itself is never changed. A printer profile kept in a project (--printer-file) can only lower the limits and the volume of the same
 printer, never raise them. The G-code of a project and of `check-profile --gcode` is checked for temperatures, for speeds past the top speed the maker states, for moves past the build volume and for commands that act on
 the machine itself.
+With --strict, `project import`, `open` and `take` also end with 1 when the temperatures of a G-code could not be checked.
 `project list`, `save`, `import`, `open`, `take` and `extract` work on a project of the suite (.eh3d), one file with a branch for each program, of which this program writes the
 branch 3dp only; their exit code is 1 when there is something to read and 2 when they could not be done.
 `mesh` reads the map of the bed that Klipper saves or Marlin prints and tells its range, mean, deviation and largest step; going past a limit is a warning (exit code 0), and a failure
@@ -270,7 +271,7 @@ fn load_config(p: &Parsed) -> Result<AppConfig, String> {
 }
 
 /// Below this nozzle temperature (°C) a slice says that the filament would be pushed cold.
-const COLD_NOZZLE_C: f64 = 150.0;
+pub(crate) const COLD_NOZZLE_C: f64 = 150.0;
 
 fn state_of(p: &Parsed, env_lang: Option<&str>) -> Result<AppState, String> {
     let config = load_config(p)?;
@@ -560,6 +561,26 @@ fn calibrate(args: &[String], env_lang: Option<&str>) -> Outcome {
             p3dp_gcode::writer::num(*v),
             kind.unit()
         ));
+    }
+    if kind == CalibrationKind::MaxFlow {
+        let fastest = match motion_limits(&profile.id) {
+            Ok(m) => m.max_speed_mm_s,
+            Err(e) => return Outcome::fail(format!("{id}: {e}")),
+        };
+        if let Some(max) = fastest {
+            let section = settings.line_width_mm() * settings.layer_mm;
+            for (i, v) in made.values.iter().enumerate() {
+                let speed = v / section;
+                if speed > max {
+                    out.push_str(&format!(
+                        "warning: step {} asks for {} mm/s, above the {} mm/s the maker states: the printer may run slower than asked\n",
+                        i + 1,
+                        p3dp_gcode::writer::num(speed),
+                        p3dp_gcode::writer::num(max)
+                    ));
+                }
+            }
+        }
     }
     let lang = state.lang;
     out.push_str(&format!(

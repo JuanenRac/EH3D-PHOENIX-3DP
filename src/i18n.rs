@@ -247,6 +247,7 @@ pub enum Msg {
     BackToCatalog,
     LimitsMine,
     LimitsSaved,
+    SessionOnly,
     SimBanner,
     MachineGone,
     DiscardTitle,
@@ -479,7 +480,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 397] = [
+    pub const ALL: [Msg; 398] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -648,6 +649,7 @@ impl Msg {
         Msg::BackToCatalog,
         Msg::LimitsMine,
         Msg::LimitsSaved,
+        Msg::SessionOnly,
         Msg::SimBanner,
         Msg::AutoStartOff,
         Msg::AutoStartOn,
@@ -1066,6 +1068,7 @@ impl Msg {
             Msg::BackToCatalog => ["Back to the catalog's figures", "Volver a las cifras del catálogo", "Zurück zu den Werten des Katalogs", "Revenir aux valeurs du catalogue", "Torna ai valori del catalogo", "カタログの値に戻す", "恢复为目录数值", "Voltar aos valores do catálogo"],
             Msg::LimitsMine => ["These limits are yours, not the maker's", "Estos límites son tuyos, no del fabricante", "Diese Grenzen sind Ihre, nicht die des Herstellers", "Ces limites sont les vôtres, pas celles du fabricant", "Questi limiti sono tuoi, non del produttore", "この上限はメーカーの値ではなく、あなたの設定です", "这些上限是你自己设定的，不是制造商的", "Estes limites são seus, não do fabricante"],
             Msg::LimitsSaved => ["Limits saved", "Límites guardados", "Grenzen gespeichert", "Limites enregistrées", "Limiti salvati", "上限を保存しました", "上限已保存", "Limites guardados"],
+            Msg::SessionOnly => ["Applied until the program closes: this is not written to a settings file", "Aplicado hasta que se cierre el programa: no se escribe en ningún archivo de ajustes", "Gilt nur bis zum Beenden des Programms: es wird in keine Einstellungsdatei geschrieben", "Appliqué jusqu'à la fermeture du programme : rien n'est écrit dans un fichier de réglages", "Applicato fino alla chiusura del programma: non viene scritto in nessun file di impostazioni", "プログラムを終了するまで有効です。設定ファイルには書き込まれません", "仅在程序关闭前有效：不会写入任何设置文件", "Aplicado até o programa fechar: não é escrito em nenhum ficheiro de definições"],
             Msg::MachineGone => ["The server does not list the machine {}: choose one before sending anything", "El servidor no lista la máquina {}: elija una antes de enviar nada", "Der Server führt die Maschine {} nicht auf: Wählen Sie eine, bevor Sie etwas senden", "Le serveur ne liste pas la machine {} : choisissez-en une avant d'envoyer quoi que ce soit", "Il server non elenca la macchina {}: scegline una prima di inviare qualcosa", "サーバーの一覧にマシン {} がありません。送る前にマシンを選んでください", "服务器未列出机器 {}:发送任何内容前请先选择一台", "O servidor não lista a máquina {}: escolha uma antes de enviar seja o que for"],
             Msg::DiscardTitle => ["Work that is not saved", "Trabajo sin guardar", "Nicht gespeicherte Arbeit", "Travail non enregistré", "Lavoro non salvato", "保存されていない作業", "未保存的工作", "Trabalho por guardar"],
             Msg::DiscardText => ["The bed or its settings have changes that are not saved. Save them first?", "La cama o sus ajustes tienen cambios sin guardar. ¿Guardarlos antes?", "Das Bett oder seine Einstellungen haben nicht gespeicherte Änderungen. Vorher speichern?", "Le plateau ou ses réglages ont des modifications non enregistrées. Les enregistrer d'abord ?", "Il piano o le sue impostazioni hanno modifiche non salvate. Salvarle prima?", "ベッドまたはその設定に保存されていない変更があります。先に保存しますか？", "打印床或其设置有未保存的更改。要先保存吗？", "A mesa ou as suas definições têm alterações por guardar. Guardar primeiro?"],
@@ -1508,7 +1511,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 397);
+        assert_eq!(Msg::ALL.len(), 398);
     }
 
     #[test]

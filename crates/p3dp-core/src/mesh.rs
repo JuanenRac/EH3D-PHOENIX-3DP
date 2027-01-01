@@ -186,11 +186,19 @@ impl Mesh {
         Ok(mesh)
     }
 
-    /// The corners of the box that holds every vertex used (`None` when there are none).
+    /// The corners of the box that holds every vertex used by a triangle (`None` when there are none).
     pub fn bounds(&self) -> Option<(Point3, Point3)> {
-        let first = self.vertices.first()?;
+        // a loose point that no triangle uses is not part of the shape (a mesh with no triangles yet counts all of them)
+        let used = self
+            .triangles
+            .iter()
+            .flatten()
+            .filter_map(|&i| self.vertices.get(i as usize));
+        let all = self.vertices.iter().filter(|_| self.triangles.is_empty());
+        let mut points = used.chain(all);
+        let first = points.next()?;
         let (mut lo, mut hi) = (*first, *first);
-        for v in &self.vertices[1..] {
+        for v in points {
             lo = Point3::new(lo.x.min(v.x), lo.y.min(v.y), lo.z.min(v.z));
             hi = Point3::new(hi.x.max(v.x), hi.y.max(v.y), hi.z.max(v.z));
         }

@@ -46,6 +46,8 @@ struct Object {
     vertices: Vec<[f64; 3]>,
     triangles: Vec<[u32; 3]>,
     has_mesh: bool,
+    /// Declared as a support or another object that is not a part to print.
+    not_model: bool,
     components: Vec<Placement>,
     /// The painted triangles: the index of the triangle and the slot (see [`paint_slot`]).
     paint: Vec<(u32, u8)>,
@@ -189,6 +191,9 @@ impl Model {
             "object" => {
                 self.objects.push(Object {
                     id: tag.attr("id").unwrap_or_default().into_owned(),
+                    not_model: tag
+                        .attr("type")
+                        .is_some_and(|t| matches!(&*t, "support" | "other")),
                     ..Object::default()
                 });
             }
@@ -597,6 +602,10 @@ fn build(files: &mut Files, only: Option<&HashSet<String>>) -> Result<Detail, Fo
     for i in &placed {
         clock.check()?;
         let o = &files.models[i.file].objects[i.object];
+        if o.not_model {
+            left_out += 1;
+            continue;
+        }
         let part = parts.component(&i.root, i.child.as_deref());
         match part.role {
             Role::Model => {}
@@ -1218,6 +1227,13 @@ mod tests {
         assert_eq!((d.mesh.triangles.len(), d.left_out), (1, 1));
         let all = text.replace("<item objectid=\"1\"/>", "");
         assert!(read(&package(&all), &Limits::default()).is_err());
+    }
+
+    #[test]
+    fn an_object_that_is_not_a_model_is_left_out_and_told() {
+        let model = format!("<model><resources><object id=\"1\"><mesh>{CORNER}</mesh></object><object id=\"2\" type=\"support\"><mesh>{CORNER}</mesh></object><object id=\"3\" type=\"other\"><mesh>{CORNER}</mesh></object></resources><build><item objectid=\"1\"/><item objectid=\"2\"/><item objectid=\"3\"/></build></model>");
+        let d = read_detail(&package(&model), &Limits::default(), None).unwrap();
+        assert_eq!((d.mesh.triangles.len(), d.left_out), (1, 2));
     }
 
     #[test]

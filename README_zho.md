@@ -19,12 +19,12 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.2.3-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
-  <img src="https://img.shields.io/badge/Tests-1841-4CAF50.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1853-4CAF50.svg" alt="Tests">
 </p>
 
 ---
 
-**诚实检查 - 今天真正能运行的内容：** 一个由九个库和一个命令行程序（`phoenix-3dp`）组成的 Rust 工作区，带有 1841 个可在电脑上运行的测试。它读取并检查 STL、OBJ 和 3MF 模型，包含一个由公开数据建立的 120 个打印机配置的目录（没有一个在机器上试过），为 Marlin、Klipper、RepRapFirmware 和 Bambu 方言写出 G 代码，温度上限会拒绝超限的值而不是截断它，并能操作 Moonraker 和 OctoPrint 打印机以及 EH3D 服务器，但仅限模拟器（内存中的，以及本机的套接字）。它能把封闭模型切成平整的层，生成外壁、直线填充和实心表层（一个小型切片器，有网格和螺旋体填充、桥接、简易支撑、接缝、可变线宽、移动时抬升、裙边/帽檐/筏板、花瓶模式、短层降速、随移动距离变化的回抽，以及带加速度的时间估算；已有按高度划分的多材料（带清洗塔）、顶面熨平、压力提前、高度随形状变化的层、为防象脚而内缩的首层和流量上限，但尚无颜色涂绘）；窗口（套件的可停靠框架，有五个工作区，用 `--features gui` 构建）还没有人在屏幕上看过；没有任何内容在真实打印机上运行过。
+**诚实检查 - 今天真正能运行的内容：** 一个由九个库和一个命令行程序（`phoenix-3dp`）组成的 Rust 工作区，带有 1853 个可在电脑上运行的测试。它读取并检查 STL、OBJ 和 3MF 模型，包含一个由公开数据建立的 120 个打印机配置的目录（没有一个在机器上试过），为 Marlin、Klipper、RepRapFirmware 和 Bambu 方言写出 G 代码，温度上限会拒绝超限的值而不是截断它，并能操作 Moonraker 和 OctoPrint 打印机以及 EH3D 服务器，但仅限模拟器（内存中的，以及本机的套接字）。它能把封闭模型切成平整的层，生成外壁、直线填充和实心表层（一个小型切片器，有网格和螺旋体填充、桥接、简易支撑、接缝、可变线宽、移动时抬升、裙边/帽檐/筏板、花瓶模式、短层降速、随移动距离变化的回抽，以及带加速度的时间估算；已有按高度划分的多材料（带清洗塔）、顶面熨平、压力提前、高度随形状变化的层、为防象脚而内缩的首层和流量上限，但尚无颜色涂绘）；窗口（套件的可停靠框架，有五个工作区，用 `--features gui` 构建）还没有人在屏幕上看过；没有任何内容在真实打印机上运行过。
 
 ---
 
@@ -39,7 +39,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | 版本 | `0.2.3` |
 | 成熟度 | 可用 |
-| 测试 | 1841 |
+| 测试 | 1853 |
 | 技术栈 | Rust |
 | 真实硬件 | 未试验：这里的任何内容都没有在打印机上运行过，包括 Bambu Lab A1 和 P1S。 |
 
@@ -61,7 +61,7 @@ GPL-3.0-or-later - see LICENSE
 | 服务器连接 | 🟠 | 连接的设置，以及建立在套件通用客户端（登录、续期、重试、八种语言的错误信息）之上的服务器打印机插件客户端，已针对内存中的服务器试过；从未对真实服务器试过。 |
 | 切片器 | 🟡 | 封闭网格的平整层、外壁、直线、网格或螺旋体填充、实心表层、桥接、简易支撑、接缝、可变线宽、按方言生成的 G 代码、以数据形式提供的逐层预览，以及带加速度的时间估算；已用固定种子形状上的性质测试检查（挤出的塑料量等于零件体积，没有任何内容超出热床，没有温度超过上限）；还没有用它在打印机上打印过。 |
 | 命令行 | 🟡 | `phoenix-3dp`（`printers`、`info`、`check-profile`、`convert`、`filaments`、`resins`、`slice`、`project`、`version`）运行库中的函数并打印结果；每个错误都以消息和非零退出码返回。 |
-| 测试 | 🟡 | 1841 个测试通过（`cargo test --workspace` + `cargo test --features gui`），包含正常情况、边界情况、损坏的输入，涉及随机的地方使用固定种子。 |
+| 测试 | 🟡 | 1853 个测试通过（`cargo test --workspace` + `cargo test --features gui`），包含正常情况、边界情况、损坏的输入，涉及随机的地方使用固定种子。 |
 | 安全 | 🟡 | 纯安全 Rust（`forbid(unsafe_code)`）：上限是拒绝而不是截断；令牌绝不打印；收到的文件不会引发 panic；没有独立审查。 |
 | 窗口 | 🟠 | 用 `--features gui` 写成，作为套件的可停靠框架，有五个工作区（准备、检查、运行、配置和紧凑），其面板可取下、放回、移动、组成标签页、浮动和折叠，另有菜单栏：带筛选的打印机和耗材列表、带滑块的分层方案、需要确认才能开始的服务器队列、紧急停止、可修改的快捷键、图片模式（`--shot`）、以着色实体显示零件的热床 3D 视图、带自动摆放方向和排列的零件面板、带预估的后台切片、可编辑的温度上限以及深色和浅色外观；布局保存在设置文件中；逻辑已在无屏幕下测试，README 展示了程序自身在虚拟屏幕上拍摄的窗口照片，以及由模型生成的工作区示意图；还没有人在真实屏幕上使用过这个窗口。菜单栏下方是含四个视图的功能区，停止按钮始终排在最前。 |
 | 真实硬件 | 🔴 | 未试验：这里的任何内容都没有在打印机上运行过，包括 Bambu Lab A1 和 P1S。 |
@@ -158,7 +158,7 @@ EH3D-PHOENIX-3DP 是 EH3D Fabrication Suite 中 PHOENIX 家族的 3D 打印程�
 * **从模型到打印机文件：** 零件可在热床上旋转、缩放和复制，可单独修改设置、选择起始工艺并加入您自己的起始和结束 G-code；因打印机而限制的内容会连同原因一起说明。对 Bambu 打印机，以 `.gcode.3mf` 结尾的名称会写出打包文件（G-code、校验和、图片、数据），`project` 可检查并打开它。尚未交给任何打印机：厂商未公开其完整结构。
 * **带附件的套件项目（`.eh3d`）：** 一个文件为套件中的每个程序各留一个分支，本程序只写入 `3dp/`：零件及其摆放、切片设置、打印机、耗材和切片得到的 G 代码。可在“文件 > 套件项目”和 `project` 命令中打开、保存、另存为、导入模型或程序（保留原件并附报告）、从其他分支取用模型（带引用，来源变化时会提示）以及提取分支；会移除签名或改动此处未读取内容的写入会先询问；期间被其他程序保存过的项目不会被覆盖。“附件”面板把数据手册、说明书、文档和其他项目保存在文件内并显示它们（用随包附带的 PDFium 库显示 PDF 页面，显示图片、文本以及办公文档的文字）；程序、脚本、带宏的文件、压缩包和未知类型在离开项目前会先询问，不运行任何内容，也不下载任何内容。项目还会保存您自己的起始和结束 G 代码以及工艺配置：窗口会显示它们与您现有设置的差异，仅在您同意后使用；`slice` 会使用它们并打印差异（`--no-project-extras` 可忽略它们）。项目中的 G 代码会显示出来，其温度与打印机上限进行比对（`project open` 命令同样如此），但不会载入切片计划，也不会向打印机发送任何内容。尚未有人在屏幕上试用过。各层可以逐层绘制，每个移动都与打印空间比对，直接改动机器本身的指令会列出（`project layers` 和 `check-profile --gcode` 也一样）。项目可以保存您的打印机配置，它只能降低限值和打印空间。
 * **更细的质量设置：**悬垂外壁降速并开风扇、支撑界面层、首层温度、填充重叠、先打印外壁、接缝放在最尖的角、仅跨越外壁时回抽、回抽时擦嘴、在指定层前暂停、进度标记、裙边最小长度；它们在设置文件和窗口的“质量”一栏中。除进度标记外，不指定就全部关闭，并且都没有实际打印过。
-* **无需服务器连接 Bambu Lab 打印机：** 设置 `bambu_direct = on`、地址和序列号后，程序在局域网模式下直接与打印机通信。证书按指纹固定（或在你开启时于首次连接时记住），访问码保存在系统钥匙串中。停止、暂停和灯光始终可用；加热、运动、挤出和开始任务默认关闭，需逐项开启，每条此类指令都要确认，任务进行中一律拒绝。仅用模拟器测试，从未连接真实打印机。窗口和命令行还可以上传文件并拍摄摄像头图像；上传默认关闭，开启后每次都要确认；发送 `.3mf` 后，窗口会列出带 G-code 的盘。
+* **无需服务器连接 Bambu Lab 打印机：** 设置 `bambu_direct = on`、地址和序列号后，程序在局域网模式下直接与打印机通信。证书按指纹固定（或在你开启时于首次连接时记住），访问码保存在系统钥匙串中。停止、暂停和灯光始终可用；加热、运动、挤出和开始任务默认关闭，需逐项开启，每条此类指令都要确认，任务进行中一律拒绝（关闭加热器除外）。仅用模拟器测试，从未连接真实打印机。窗口和命令行还可以上传文件并拍摄摄像头图像；上传默认关闭，开启后每次都要确认；发送 `.3mf` 后，窗口会列出带 G-code 的盘。
 * **按任务划分的功能区：** 四个视图（准备、预览、打印机、项目），每个按钮都有文字和自绘图标；按钮仅在可用时出现，尚未实现的功能单独列出且不可点击，停止按钮始终排在最前。
 * **多种材料、按形状判断碰撞与其他程序：** `slice --tools` 按每个工具使用一种目录中的耗材切片，带擦料塔，换头式机器还带喷头偏移（窗口的“材料”面板里有同样的四行），文件包为每个工具列出一种耗材；`check-sequence` 把喷头和龙门架与已完成零件的高度对照；`export-project` 把模型连同任务设置写成 Prusa 系或 Orca 系的项目。这些都没有在打印机上试过，也没有在那些程序中打开过。
 * **自己的打印机集中在一个视图：**在设置文件中列出 Moonraker、OctoPrint、PrusaLink（Digest 或 API 密钥）和 Duet 打印机，`my-printers status` 或窗口的设备页即可将它们与服务器上的机器一起显示。命令行中，当列表里没有任何打印机应答时，`status` 以 1 结束。在写入 `myprinters_network = on` 之前保持关闭；命令行指令（暂停、继续、取消、停止、开始、发送经检查的 G-code 文件）在写入 `myprinters_orders = on` 之前保持关闭，且每条都需要 `--yes`。密钥保存在系统钥匙串或 `EH3D_PRINTER_KEY_N` 中，从不写入文件。仅在测试服务器上测试过，从未在真实打印机上试过。 `https://` 地址仅在 `myprinters_tls = on`（默认关闭）时读取，并且只连接 `myprinter_N_fingerprint` 中写入的证书；`my-printers fingerprint N` 会显示它供您核对。“设备”标签页还可以通过安全 WebSocket 持续跟踪打印机；与 Bambu 的直连可列出打印机上的文件并读取打包文件中的打印盘（`bambu_allow_files_read`，默认关闭，只读）；多材料部分接受模型的涂色文件；项目会保存您自己的耗材和工艺配置。当项目带来一个与数据库中某耗材同名但数值不同的耗材时，会显示差异并由您选择使用哪一个（在窗口中，或用 `project open --filament-choice database|project`）；不提问时使用数据库中的耗材并给出提示。`slice` 也接受项目（`slice FILE.eh3d`），并按同样的规则使用其耗材。您的选择保存在项目中，只有数值改变时才会再次询问。
@@ -224,8 +224,8 @@ phoenix-3dp project FILE.3mf|FILE.bgcode|FILE.gcode|FILE.sl1|FILE.goo|FILE.cbddl
 phoenix-3dp project list FILE.eh3d [--json]
 phoenix-3dp project save FILE.eh3d [--model MODEL] [--settings FILE] [--printer ID] [--filament ID] [--gcode FILE.gcode] [--start-gcode FILE] [--end-gcode FILE] [--printer-file PROFILE] [--filament-file PROFILE] [--process-file SETTINGS] [--name NAME] [--id ID]
 phoenix-3dp project layers FILE.eh3d [--layer N] [--printer ID]
-phoenix-3dp project import FILE.eh3d MODEL|FILE.gcode [--printer ID] [--name NAME] [--id ID]
-phoenix-3dp project open FILE.eh3d [--into DIR] [--printer ID] [--filament-choice database|project] [--no-ask] | take FILE.eh3d BRANCH NAME [--printer ID] | extract FILE.eh3d BRANCH DIR
+phoenix-3dp project import FILE.eh3d MODEL|FILE.gcode [--printer ID] [--name NAME] [--id ID] [--strict]
+phoenix-3dp project open FILE.eh3d [--into DIR] [--printer ID] [--filament-choice database|project] [--no-ask] [--strict] | take FILE.eh3d BRANCH NAME [--printer ID] [--strict] | extract FILE.eh3d BRANCH DIR
 phoenix-3dp settings [--search TEXT] [--settings FILE]
 phoenix-3dp help [COMMAND]
 phoenix-3dp version
@@ -257,7 +257,7 @@ cargo run --release --features gui -- gui   # the window
 
 ## 🧪 测试
 
-测试套件有 1841 个测试（`cargo test --workspace` + `cargo test --features gui`，CI 中在 Windows 和 Linux 上运行），涉及随机的地方使用固定种子。它们检查正常情况、边界情况和损坏的输入：被截断的文件、乱码和恶意文件头绝不会 panic，目录中任何打印机的温度都不会超过其上限。CI 还会运行 `cargo fmt --all --check`、把警告当作错误的 `cargo clippy` 以及 `python -I tools/ci_validate.py`。
+测试套件有 1853 个测试（`cargo test --workspace` + `cargo test --features gui`，CI 中在 Windows 和 Linux 上运行），涉及随机的地方使用固定种子。它们检查正常情况、边界情况和损坏的输入：被截断的文件、乱码和恶意文件头绝不会 panic，目录中任何打印机的温度都不会超过其上限。CI 还会运行 `cargo fmt --all --check`、把警告当作错误的 `cargo clippy` 以及 `python -I tools/ci_validate.py`。
 
 ## 🏗️ 构建与发布
 

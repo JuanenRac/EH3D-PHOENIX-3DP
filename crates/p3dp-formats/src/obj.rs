@@ -69,14 +69,24 @@ pub fn read(text: &str, limits: &Limits) -> Result<Mesh, FormatError> {
                 if idx.len() < 3 {
                     return Err(bad(ln, "a face has fewer than three corners"));
                 }
-                for w in 1..idx.len() - 1 {
-                    if mesh.triangles.len() >= limits.max_triangles {
-                        return Err(bad(
-                            ln,
-                            format!("more than {} triangles", limits.max_triangles),
-                        ));
+                if mesh.triangles.len() + idx.len() - 2 > limits.max_triangles {
+                    return Err(bad(
+                        ln,
+                        format!("more than {} triangles", limits.max_triangles),
+                    ));
+                }
+                // cutting the ears of a face costs the square of its corners: a very large face is cut as a fan
+                let ears = (4..=MAX_EAR_CORNERS)
+                    .contains(&idx.len())
+                    .then(|| ears(&mesh.vertices, &idx))
+                    .flatten();
+                match ears {
+                    Some(cut) => mesh.triangles.extend(cut),
+                    None => {
+                        for w in 1..idx.len() - 1 {
+                            mesh.triangles.push([idx[0], idx[w], idx[w + 1]]);
+                        }
                     }
-                    mesh.triangles.push([idx[0], idx[w], idx[w + 1]]);
                 }
             }
             _ => {}
@@ -86,6 +96,63 @@ pub fn read(text: &str, limits: &Limits) -> Result<Mesh, FormatError> {
         return Err(FormatError::malformed("obj", "the file has no faces"));
     }
     Ok(mesh)
+}
+
+/// The most corners of a face that is looked at for being concave.
+const MAX_EAR_CORNERS: usize = 256;
+
+/// The triangles of a face that is not convex, cut ear by ear. `None` for a convex face (a fan is right for it) and for one that cannot be cut this way (it crosses itself,
+/// or has no area).
+fn ears(vertices: &[Point3], face: &[u32]) -> Option<Vec<[u32; 3]>> {
+    let points: Vec<[f64; 3]> = face.iter().map(|&i| vertices[i as usize].mm()).collect();
+    let n = points.len();
+    // the normal of the face (Newell), to look at it along the axis it faces most
+    let mut normal = [0.0f64; 3];
+    for i in 0..n {
+        let (a, b) = (points[i], points[(i + 1) % n]);
+        normal[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        normal[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        normal[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    let axis = (0..3).max_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs()))?;
+    if normal[axis] == 0.0 {
+        return None;
+    }
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let turn = normal[axis].signum();
+    let flat: Vec<(f64, f64)> = points.iter().map(|p| (p[u], p[v])).collect();
+    // positive when c is on the inner side of the edge from a to b
+    let side = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
+        turn * ((b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0))
+    };
+    if (0..n).all(|i| side(flat[i], flat[(i + 1) % n], flat[(i + 2) % n]) >= 0.0) {
+        return None;
+    }
+    let mut left: Vec<usize> = (0..n).collect();
+    let mut out = Vec::with_capacity(n - 2);
+    while left.len() > 3 {
+        let m = left.len();
+        let ear = (0..m).find(|&k| {
+            let (a, b, c) = (left[(k + m - 1) % m], left[k], left[(k + 1) % m]);
+            side(flat[a], flat[b], flat[c]) > 0.0
+                && !left.iter().any(|&p| {
+                    p != a
+                        && p != b
+                        && p != c
+                        && side(flat[a], flat[b], flat[p]) >= 0.0
+                        && side(flat[b], flat[c], flat[p]) >= 0.0
+                        && side(flat[c], flat[a], flat[p]) >= 0.0
+                })
+        })?;
+        out.push([
+            face[left[(ear + m - 1) % m]],
+            face[left[ear]],
+            face[left[(ear + 1) % m]],
+        ]);
+        left.remove(ear);
+    }
+    out.push([face[left[0]], face[left[1]], face[left[2]]]);
+    Some(out)
 }
 
 /// Writes an OBJ file with the exact coordinates.
@@ -130,6 +197,15 @@ mod tests {
         let t = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvn 0 0 1\nf 1/1/1 2/1/1 3/1/1 4/1/1 # a quad\nf -4 -3 -2\n";
         let m = read(t, &Limits::default()).unwrap();
         assert_eq!(m.triangles, vec![[0, 1, 2], [0, 2, 3], [0, 1, 2]]);
+    }
+
+    #[test]
+    fn a_concave_face_is_cut_inside_its_outline() {
+        // an arrow head of 4 mm2, listed from a corner where a fan would go outside it
+        let t = "v 4 0 0\nv 1 1 0\nv 0 4 0\nv 0 0 0\nf 1 2 3 4\n";
+        let m = read(t, &Limits::default()).unwrap();
+        assert_eq!(m.triangles.len(), 2);
+        assert!((m.surface_area_mm2() - 4.0).abs() < 1e-9);
     }
 
     #[test]

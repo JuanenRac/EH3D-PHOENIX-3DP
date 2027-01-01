@@ -646,6 +646,26 @@ fn a_program_that_is_not_text_is_not_said_to_be_checked() {
 }
 
 #[test]
+fn strict_fails_when_the_temperatures_of_a_program_were_not_checked() {
+    let dir = folder("strict");
+    let project = dir.join("w.eh3d");
+    let program = file(&dir, "p.gcode", b"G28\n");
+    let words = |extra: &[&str]| {
+        let mut args = vec![
+            "import".to_string(),
+            project.display().to_string(),
+            program.display().to_string(),
+        ];
+        args.extend(extra.iter().map(ToString::to_string));
+        eh3d_phoenix_3dp::eh3dcli::run(&args, &p3dp_core::Limits::default())
+    };
+    assert!(!words(&[]).err.contains("--strict"));
+    let strict = words(&["--strict"]);
+    assert_eq!(strict.code, 1, "{}", strict.err);
+    assert!(strict.err.contains("not checked"));
+}
+
+#[test]
 fn the_feed_rates_of_a_program_are_judged_against_the_top_speed_of_the_printer() {
     let catalog = p3dp_profiles::Catalog::builtin().unwrap();
     let a1 = catalog.find("bambu-lab-a1");

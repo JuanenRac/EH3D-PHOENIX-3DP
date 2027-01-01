@@ -7,9 +7,10 @@
 //! the preview shows them, the time counts them and the G-code writes them; and a loop that would leave the bed is caught by the same check as every other path.
 
 use crate::config::SliceConfig;
-use crate::geom::{area, inset, scan_lines_union, Loop, P};
+use crate::geom::{area, inset, inside, scan_lines_union, Loop, P};
 use crate::infill::order_paths;
 use crate::plan::{Kind, Path};
+use crate::support::distance_to_loops;
 
 /// The outer loops of a layer moved away from the material by `d` (a hole is left alone: the loops of a brim do not go into a hole).
 pub fn grown(outline: &[Loop], d: f64) -> Vec<Loop> {
@@ -24,13 +25,80 @@ fn ring_paths(outline: &[Loop], distances: &[f64], width: f64) -> Vec<Path> {
     let mut out = Vec::new();
     for d in distances {
         for l in grown(outline, *d) {
-            out.push(Path {
-                kind: Kind::Adhesion,
-                points: l,
-                closed: true,
-                width_mm: width,
-            });
+            out.extend(clear_of(l, outline, width));
         }
+    }
+    out
+}
+
+/// A loop of a brim or a skirt without what would be laid on a part that stands near: the whole loop when nothing is in its way, open pieces of it when something is.
+fn clear_of(ring: Loop, outline: &[Loop], width: f64) -> Vec<Path> {
+    let path = |points: Vec<P>, closed: bool| Path {
+        kind: Kind::Adhesion,
+        points,
+        closed,
+        width_mm: width,
+    };
+    let near = width * 0.4;
+    let boxes: Vec<(P, P)> = outline
+        .iter()
+        .filter_map(|l| crate::geom::bounds(std::slice::from_ref(l)))
+        .collect();
+    // on the material of a part, or so near its edge that the line would lie on it
+    let blocked = |p: P| {
+        let mut within = false;
+        for (l, (lo, hi)) in outline.iter().zip(&boxes) {
+            if p[0] < lo[0] - near
+                || p[0] > hi[0] + near
+                || p[1] < lo[1] - near
+                || p[1] > hi[1] + near
+            {
+                continue;
+            }
+            let one = std::slice::from_ref(l);
+            if distance_to_loops(p, one) < near {
+                return true;
+            }
+            within ^= inside(p, one);
+        }
+        within
+    };
+    // points about a line width apart along the loop, each with whether it is a corner of the loop
+    let mut samples: Vec<(P, bool)> = Vec::new();
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        let steps = (crate::geom::dist(a, b) / width).ceil().max(1.0) as usize;
+        for k in 0..steps {
+            let t = k as f64 / steps as f64;
+            let p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            samples.push((p, k == 0));
+        }
+    }
+    let hit: Vec<bool> = samples.iter().map(|s| blocked(s.0)).collect();
+    let Some(first) = hit.iter().position(|h| *h) else {
+        return vec![path(ring, true)];
+    };
+    let n = samples.len();
+    let mut out = Vec::new();
+    let mut run: Vec<(P, bool)> = Vec::new();
+    // once round, from a blocked point back to it
+    for step in 1..=n {
+        let i = (first + step) % n;
+        if !hit[i] {
+            run.push(samples[i]);
+            continue;
+        }
+        if run.len() > 1 {
+            let last = run.len() - 1;
+            let points = run
+                .iter()
+                .enumerate()
+                .filter(|(at, s)| *at == 0 || *at == last || s.1)
+                .map(|(_, s)| s.0)
+                .collect();
+            out.push(path(points, false));
+        }
+        run.clear();
     }
     out
 }
@@ -213,6 +281,33 @@ mod tests {
         );
         // outer loops are longer
         assert!(loop_length(&p[0].points) > loop_length(&inner.points));
+    }
+
+    #[test]
+    fn the_brim_and_the_skirt_of_a_part_are_not_laid_on_the_one_beside_it() {
+        let mut c = cfg();
+        c.brim_width_mm = 4.0;
+        let parts = [
+            square(50.0, 50.0, 70.0, 70.0),
+            square(72.0, 50.0, 92.0, 70.0),
+        ];
+        let mut head = [0.0, 0.0];
+        let mut paths = brim_paths(&parts, &c, 0.2, &mut head);
+        paths.extend(skirt_paths(&parts, &c, 0.2, &mut head));
+        assert!(paths.iter().any(|p| !p.closed), "some loops are cut");
+        for p in &paths {
+            let n = p.points.len();
+            for i in 0..if p.closed { n } else { n - 1 } {
+                let (a, b) = (p.points[i], p.points[(i + 1) % n]);
+                for k in 0..=20 {
+                    let t = f64::from(k) / 20.0;
+                    let at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                    let on =
+                        |x0: f64, x1: f64| at[0] > x0 && at[0] < x1 && at[1] > 50.0 && at[1] < 70.0;
+                    assert!(!on(50.0, 70.0) && !on(72.0, 92.0), "{at:?}");
+                }
+            }
+        }
     }
 
     #[test]

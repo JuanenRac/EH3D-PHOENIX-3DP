@@ -204,11 +204,19 @@ impl DevicePanel {
             ServerEvent::Hello(jobs) => {
                 self.all_jobs = jobs.clone();
                 self.queue = jobs;
+                let chosen = self.selected.clone();
+                self.queue
+                    .retain(|j| chosen.as_ref().is_none_or(|id| &j.machine == id));
             }
             ServerEvent::Job(job) => {
                 match self.all_jobs.iter_mut().find(|j| j.id == job.id) {
                     Some(slot) => *slot = job.clone(),
                     None => self.all_jobs.push(job.clone()),
+                }
+                // the queue is the one of the machine chosen: a job of another one is not put in it
+                if self.selected.as_ref().is_some_and(|id| id != &job.machine) {
+                    self.queue.retain(|j| j.id != job.id);
+                    return;
                 }
                 match self.queue.iter_mut().find(|j| j.id == job.id) {
                     Some(slot) => *slot = job,
@@ -932,6 +940,16 @@ mod tests {
         );
         p.apply_event(ServerEvent::JobRemoved("b".to_string()));
         assert_eq!(p.queue.len(), 2);
+        // with a machine chosen, the jobs of another one stay out of its queue
+        p.selected = Some("m1".to_string());
+        let mut other = job("d", 1);
+        other.machine = "m2".to_string();
+        p.apply_event(ServerEvent::Job(other.clone()));
+        assert_eq!(p.queue.len(), 2);
+        assert!(p.all_jobs.iter().any(|j| j.id == "d"));
+        p.apply_event(ServerEvent::Hello(vec![job("a", 60), other]));
+        assert_eq!(p.queue.len(), 1);
+        p.selected = None;
         // what the events do not carry only says that the machines are asked for again
         assert!(!p.refresh_needed);
         p.apply_event(ServerEvent::Other("pnp_node".to_string()));
