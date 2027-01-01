@@ -11,6 +11,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- **STOP of the direct Bambu link also turns the heaters off:** it sent only the stop of the print, so the nozzle and the bed were left to the printer. The stop is now followed by `M104 S0` and `M140 S0`, on the open conversation, on the connection of its own and from `bambu-direct stop`. Tried against the simulated printer only.
 - **The window no longer says that no order reaches a real printer (changes behaviour; not tried on a printer):** the line about a simulated printer is shown only for a machine whose connection is `demo` or `sim`, and with no server. A Moonraker, OctoPrint or Bambu machine of the server is treated as real. Tests in `src/device.rs`.
 - The end of a RepRapFirmware program turns off every tool it heated, and not only the one in use (not tried on a printer).
 - **The calibrations move away from the bed (changes behaviour; not tried on a printer):** they purge a line first (Klipper does its own), go to the piece from above, lift the nozzle off it at the end and leave pressure advance and acceleration at the lowest value tried. `calibrate max-flow` says when a step asks for more speed than the maker states.
