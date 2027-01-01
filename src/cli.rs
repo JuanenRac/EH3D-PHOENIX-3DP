@@ -271,7 +271,7 @@ fn load_config(p: &Parsed) -> Result<AppConfig, String> {
 }
 
 /// Below this nozzle temperature (°C) a slice says that the filament would be pushed cold.
-const COLD_NOZZLE_C: f64 = 150.0;
+pub(crate) const COLD_NOZZLE_C: f64 = 150.0;
 
 fn state_of(p: &Parsed, env_lang: Option<&str>) -> Result<AppState, String> {
     let config = load_config(p)?;

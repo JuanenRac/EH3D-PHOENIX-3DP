@@ -2196,6 +2196,9 @@ impl App {
         for w in self.studio.warnings(volume) {
             ui.label(egui::RichText::new(w.text(lang)).color(col(self.look.danger)));
         }
+        for note in self.preview.slice_notes(lang) {
+            ui.label(egui::RichText::new(note).color(col(self.look.danger)));
+        }
         ui.separator();
         ui.label(egui::RichText::new(Msg::PfTitle.tr(lang)).strong());
         match self.preflight_findings() {
