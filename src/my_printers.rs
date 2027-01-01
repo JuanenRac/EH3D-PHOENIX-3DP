@@ -91,6 +91,33 @@ fn on_off(key: &str, value: &str) -> Result<bool, String> {
 }
 
 impl MyPrinters {
+    /// The lines of the settings file that `set` reads back; no key of a printer is among them, because none is kept here.
+    pub fn to_text(&self) -> String {
+        let onoff = |b: bool| if b { "on" } else { "off" };
+        let mut s = format!(
+            "myprinters_network = {}\nmyprinters_orders = {}\nmyprinters_tls = {}\n",
+            onoff(self.network),
+            onoff(self.orders),
+            onoff(self.tls)
+        );
+        for e in &self.list {
+            for (field, value) in [
+                ("name", &e.name),
+                ("family", &e.family),
+                ("address", &e.address),
+                ("user", &e.user),
+                ("auth", &e.auth),
+                ("profile", &e.profile),
+                ("fingerprint", &e.fingerprint),
+            ] {
+                if !value.is_empty() {
+                    s.push_str(&format!("myprinter_{}_{field} = {value}\n", e.n));
+                }
+            }
+        }
+        s
+    }
+
     /// Takes one line of the settings file; `false` for a key that is not of the list.
     pub fn set(&mut self, key: &str, value: &str) -> Result<bool, String> {
         match key {

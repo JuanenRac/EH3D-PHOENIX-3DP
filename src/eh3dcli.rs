@@ -145,6 +145,11 @@ fn check_program_of(
             .push_str("the temperatures of the program were not checked (--strict)\n");
         done.code = 1;
     }
+    if strict && review.moves.as_ref().is_some_and(|m| m.unfollowed > 0) {
+        done.err
+            .push_str("some moves of the program were not checked (--strict)\n");
+        done.code = 1;
+    }
     match review.heat {
         Heat::NotText => done
             .out
