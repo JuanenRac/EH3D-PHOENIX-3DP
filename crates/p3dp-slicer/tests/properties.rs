@@ -1019,6 +1019,8 @@ fn the_times_with_acceleration_lie_between_the_plain_time_and_the_stop_and_go_ti
 fn a_part_that_the_elephant_foot_takes_off_the_first_layer_is_told() {
     let cfg = SliceConfig {
         elephant_foot_mm: 1.6,
+        // a wall wider than the foot, or the settings are refused
+        perimeters: 4,
         ..SliceConfig::default()
     };
     let p = plan(&block(3.0, 3.0, 2.0), &machine(Dialect::Marlin), &cfg).unwrap();

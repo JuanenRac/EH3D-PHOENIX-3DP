@@ -496,9 +496,10 @@ impl App {
             nozzle_hardened: false,
             preview: PreviewState::looking_inside(args.peek),
             studio,
-            device: DevicePanel {
-                preferred: state.config.server.server_machine.clone(),
-                ..DevicePanel::with_policy(state.config.queue_policy())
+            device: {
+                let mut device = DevicePanel::with_policy(state.config.queue_policy());
+                device.preferred = state.config.server.server_machine.clone();
+                device
             },
             device_read: false,
             device_read_at: None,

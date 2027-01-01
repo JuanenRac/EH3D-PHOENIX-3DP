@@ -4227,11 +4227,13 @@ mod tests {
         a.extend(args("--printer creality-k1c --nozzle 0.6 --save-settings"));
         a.push(kept.clone());
         a.push("--force".to_string());
+        // a 0.6 nozzle needs wider lines than the default settings have
+        a.extend(args("--set line_width_mm=0.6"));
         let r = run(&a, None);
         assert_eq!(r.code, 0, "{}", r.err);
         let text = std::fs::read_to_string(&kept).unwrap();
         assert!(text.contains("nozzle_diameter_mm = 0.6"), "{text}");
-        a.extend(args("--set nozzle_diameter_mm=0.4"));
+        *a.last_mut().unwrap() = "line_width_mm=0.6;nozzle_diameter_mm=0.4".to_string();
         let r = run(&a, None);
         assert_eq!(r.code, 1, "{}", r.out);
         assert!(r.err.contains("--nozzle 0.6"), "{}", r.err);

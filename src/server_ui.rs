@@ -474,7 +474,9 @@ mod tests {
 
     #[test]
     fn another_server_empties_the_token_and_the_key_written_in_the_file() {
-        let start = settings("10.20.30.40:18200", "tok-first");
+        let mut start = settings("10.20.30.40:18200", "tok-first");
+        // the key the file holds is the one that was read from it
+        start.server_station_key = p3dp_core::Secret::new("eh3dst_first");
         let bridge = ServerClient::new(start.clone(), Box::new(SimPrinterServer::new())).unwrap();
         let mut ui = ServerUi::with_bridge(bridge);
         let mut server = start;
