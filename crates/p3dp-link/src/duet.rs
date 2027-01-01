@@ -134,7 +134,8 @@ impl<T: HttpTransport> DuetDriver<T> {
         }
     }
 
-    /// A request over the open session; a refusal of the board closes the session so the next request opens it again.
+    /// A request over the open session. A board that refuses it (an expired session) has done nothing with it: the session is opened again and the request is sent once more, so
+    /// an order, the emergency stop above all, is not lost. A second refusal closes the session and is the error.
     fn call(
         &mut self,
         method: Method,
@@ -143,9 +144,14 @@ impl<T: HttpTransport> DuetDriver<T> {
     ) -> Result<crate::transport::HttpResponse, LinkError> {
         self.ensure_connected()?;
         let req = HttpRequest::new(method, path).body(body);
-        let r = self.transport.send(&req)?;
+        let mut r = self.transport.send(&req)?;
         if r.status == 401 || r.status == 403 {
             self.connected = false;
+            self.ensure_connected()?;
+            r = self.transport.send(&req)?;
+            if r.status == 401 || r.status == 403 {
+                self.connected = false;
+            }
         }
         check_status(r)
     }
@@ -594,15 +600,19 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_request_closes_the_session_so_the_next_one_opens_it_again() {
+    fn an_expired_session_is_opened_again_and_the_order_sent_once_more() {
         let mut replies = vec![Ok(HttpResponse::json(401, "")), ok(CONNECT)];
         replies.extend(taken());
         let mut d = driver(replies);
-        assert_eq!(d.command(&Command::Pause), Err(LinkError::Auth));
         d.command(&Command::Pause).unwrap();
         let seen = &d.transport().seen;
         assert_eq!(seen.len(), 6);
         assert!(seen[2].path.starts_with("/rr_connect"));
+        // refused again after the new session: that is the error, and it is not tried a third time
+        let refused = || Ok(HttpResponse::json(401, ""));
+        let mut d = driver(vec![refused(), ok(CONNECT), refused()]);
+        assert_eq!(d.command(&Command::Pause), Err(LinkError::Auth));
+        assert_eq!(d.transport().seen.len(), 4);
     }
 
     #[test]
