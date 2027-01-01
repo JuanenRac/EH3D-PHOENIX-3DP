@@ -37,7 +37,10 @@ fn main() -> ExitCode {
     // a result that was cut (a full disk) is not a success; a reader that closed the pipe had what it wanted
     if let Err(e) = written {
         if e.kind() != std::io::ErrorKind::BrokenPipe {
-            let _ = writeln!(std::io::stderr(), "error: the result could not be written: {e}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "error: the result could not be written: {e}"
+            );
             code = code.max(1);
         }
     }

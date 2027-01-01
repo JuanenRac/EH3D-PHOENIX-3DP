@@ -132,8 +132,7 @@ fn read_ascii(text: &str, limits: &Limits) -> Result<(Mesh, bool), FormatError> 
             .split_ascii_whitespace()
             .next()
             .unwrap_or("");
-        let named = (first.eq_ignore_ascii_case("solid")
-            || first.eq_ignore_ascii_case("endsolid"))
+        let named = (first.eq_ignore_ascii_case("solid") || first.eq_ignore_ascii_case("endsolid"))
             && !line.to_ascii_lowercase().contains("facet normal");
         let keep = if named { 1 } else { usize::MAX };
         line.split_ascii_whitespace().take(keep)

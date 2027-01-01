@@ -7,7 +7,7 @@
 //! the preview shows them, the time counts them and the G-code writes them; and a loop that would leave the bed is caught by the same check as every other path.
 
 use crate::config::SliceConfig;
-use crate::geom::{area, inside, inset, scan_lines_union, Loop, P};
+use crate::geom::{area, inset, inside, scan_lines_union, Loop, P};
 use crate::infill::order_paths;
 use crate::plan::{Kind, Path};
 use crate::support::distance_to_loops;
@@ -302,9 +302,8 @@ mod tests {
                 for k in 0..=20 {
                     let t = f64::from(k) / 20.0;
                     let at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-                    let on = |x0: f64, x1: f64| {
-                        at[0] > x0 && at[0] < x1 && at[1] > 50.0 && at[1] < 70.0
-                    };
+                    let on =
+                        |x0: f64, x1: f64| at[0] > x0 && at[0] < x1 && at[1] > 50.0 && at[1] < 70.0;
                     assert!(!on(50.0, 70.0) && !on(72.0, 92.0), "{at:?}");
                 }
             }

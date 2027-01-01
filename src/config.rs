@@ -899,7 +899,9 @@ mod tests {
             "myprinters_network = on\nmyprinter_2_name = Shop\nmyprinter_2_family = duet\nmyprinter_2_address = 192.168.1.9\n",
         )
         .unwrap();
-        assert!(printers.to_text(false).contains("myprinter_2_name = Shop\n"));
+        assert!(printers
+            .to_text(false)
+            .contains("myprinter_2_name = Shop\n"));
         assert_eq!(
             AppConfig::from_text(&printers.to_text(true)).unwrap(),
             printers
