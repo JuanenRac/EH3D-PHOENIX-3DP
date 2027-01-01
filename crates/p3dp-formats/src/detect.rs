@@ -107,7 +107,16 @@ pub fn read_mesh_noted(
             let text = String::from_utf8_lossy(bytes);
             obj::read(&text, limits).map(|mesh| (mesh, Vec::new()))
         }
-        Format::ThreeMf => threemf::read(bytes, limits).map(|mesh| (mesh, Vec::new())),
+        Format::ThreeMf => threemf::read_detail(bytes, limits, None).map(|d| {
+            let mut notes = Vec::new();
+            if d.left_out > 0 {
+                notes.push(ReadNote::LeftOut(d.left_out));
+            }
+            if d.painted_partly > 0 {
+                notes.push(ReadNote::PaintedPartly(d.painted_partly));
+            }
+            (d.mesh, notes)
+        }),
     }
 }
 

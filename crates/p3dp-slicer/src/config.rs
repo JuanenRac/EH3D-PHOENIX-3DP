@@ -583,7 +583,11 @@ impl SliceConfig {
                     "aligned" => Seam::Aligned,
                     "rear" => Seam::Rear,
                     "corner" => Seam::Corner,
-                    _ => return Err(invalid(format!("{key}: expected nearest, aligned or rear"))),
+                    _ => {
+                        return Err(invalid(format!(
+                            "{key}: expected nearest, aligned, rear or corner"
+                        )))
+                    }
                 }
             }
             "width_variation_percent" => self.width_variation_percent = f(0.0, 50.0)?,
@@ -1325,5 +1329,16 @@ max_speed_mm_s = 200
         let s = c.spacing_mm(0.2);
         assert!(s < c.line_width_mm && s > c.line_width_mm - 0.2);
         assert!((c.filament_area_mm2() - 2.405_28).abs() < 1e-4);
+    }
+}
+
+#[cfg(test)]
+mod seam_tests {
+    use super::*;
+
+    #[test]
+    fn a_wrong_seam_is_told_with_the_four_that_there_are() {
+        let e = SliceConfig::default().set("seam", "front").unwrap_err();
+        assert!(e.to_string().contains("rear or corner"), "{e}");
     }
 }

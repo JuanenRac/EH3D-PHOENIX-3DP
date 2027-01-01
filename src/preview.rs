@@ -341,6 +341,28 @@ impl PreviewState {
         package::file_for(path, plan, gcode, &facts, lang)
     }
 
+    /// Takes what a slice that ran apart gave, and nothing else: the settings, the materials, the camera, the filters and the switches are the ones the person has now.
+    pub fn take_result(&mut self, done: PreviewState, ok: bool) {
+        self.error = done.error;
+        self.advice = done.advice;
+        self.refused = done.refused;
+        // a slice that failed leaves the plan that was there, and what belongs to it
+        if !ok {
+            return;
+        }
+        self.plan = done.plan;
+        self.summaries = done.summaries;
+        self.progress = done.progress;
+        self.notes = done.notes;
+        self.gcode = done.gcode;
+        self.material = done.material;
+        self.density_g_cm3 = done.density_g_cm3;
+        self.tools = done.tools;
+        self.multi_report = done.multi_report;
+        self.layer = done.layer;
+        self.fit_next = done.fit_next;
+    }
+
     /// Forgets the plan (a new model was loaded).
     pub fn forget(&mut self) {
         self.plan = None;

@@ -1023,13 +1023,20 @@ fn a_printer_profile_gives_a_machine_with_its_limits_and_a_resin_one_gives_none(
             }
             Err(SliceError::Machine(why)) => {
                 assert!(
-                    p.technology != p3dp_profiles::Technology::Fdm || p.limits.is_none(),
+                    p.technology != p3dp_profiles::Technology::Fdm
+                        || p.limits.is_none()
+                        || why.contains("delta"),
                     "{}: {why}",
                     p.id
                 );
             }
             Err(other) => panic!("{}: {other:?}", p.id),
         }
+    }
+    // a round bed with its origin at the centre is not a rectangle from a corner: a part would be sent off it
+    for id in ["flsun-v400", "flsun-flsun-t1", "flsun-flsun-s1"] {
+        let delta = catalog.find(id).unwrap();
+        assert!(Machine::from_profile(delta).is_err(), "{id}");
     }
     let mut no_limits = mk4s();
     no_limits.limits = None;

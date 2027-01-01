@@ -285,13 +285,23 @@ impl<T: HttpTransport> PrinterDriver for MoonrakerDriver<T> {
             },
         ];
         let body = multipart(boundary, &parts)?;
-        self.call(
+        let r = self.call(
             Method::Post,
             "/server/files/upload",
             body,
             Some(&format!("multipart/form-data; boundary={boundary}")),
-        )
-        .map(|_| ())
+        )?;
+        // the file is kept even when the printer cannot print it now: the answer says which of the two happened
+        let refused = json::parse(&r.text()).ok().is_some_and(|v| {
+            v.get("print_started")
+                .or_else(|| v.get("result").and_then(|x| x.get("print_started")))
+                .and_then(Value::as_bool)
+                == Some(false)
+        });
+        if start && refused {
+            return Err(LinkError::NotStarted);
+        }
+        Ok(())
     }
 
     fn list_files(&mut self) -> Result<Vec<String>, LinkError> {

@@ -31,8 +31,8 @@ use p3dp_formats::{bgcode, bgcode_gcode, gcode_meta, resin, resin_control, resin
 use p3dp_formats::{write_mesh, Format};
 use p3dp_gcode::calibration::{self, Kind as CalibrationKind};
 use p3dp_gcode::{
-    check_accelerations, check_block, check_extrusion, check_program, check_speeds, pauses,
-    read_motion, risky_commands, BlockJob, ExtrusionLimits, Place,
+    check_accelerations, check_block, check_extrusion_for, check_program, check_speeds, pauses,
+    read_motion_for, risky_commands, BlockJob, ExtrusionLimits, Place,
 };
 use p3dp_link::bambu_feed::{Evidence, FakeTransport};
 use p3dp_profiles::export::{
@@ -269,13 +269,20 @@ fn load_config(p: &Parsed) -> Result<AppConfig, String> {
     }
 }
 
+/// Below this nozzle temperature (°C) a slice says that the filament would be pushed cold.
+const COLD_NOZZLE_C: f64 = 150.0;
+
 fn state_of(p: &Parsed, env_lang: Option<&str>) -> Result<AppState, String> {
     let config = load_config(p)?;
     // the order is: --lang, the settings file, the environment, English
-    let lang = p
-        .flags
-        .get("lang")
-        .and_then(|l| Lang::from_code(l))
+    let asked = match p.flags.get("lang") {
+        Some(code) => Some(
+            Lang::from_code(code)
+                .ok_or_else(|| "--lang is one of en, es, de, fr, it, ja, zh, pt".to_string())?,
+        ),
+        None => None,
+    };
+    let lang = asked
         .or(config.lang)
         .unwrap_or_else(|| Lang::detect(None, env_lang));
     AppState::new(config, lang)
@@ -1561,7 +1568,7 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
             profile.id
         ));
     }
-    let motion = read_motion(&text, Some(profile.volume_mm));
+    let motion = read_motion_for(&text, Some(profile.volume_mm), profile.dialect);
     for o in &motion.outside {
         out.push_str(&format!(
             "{gpath}: line {}: {}{:.3} is outside the build volume\n",
@@ -1631,7 +1638,7 @@ fn check_profile(args: &[String], env_lang: Option<&str>) -> Outcome {
             profile.id
         )),
     }
-    let filament = check_extrusion(&text, &ExtrusionLimits::default());
+    let filament = check_extrusion_for(&text, &ExtrusionLimits::default(), profile.dialect);
     for v in &filament {
         out.push_str(&format!(
             "{gpath}: line {}: {} ({})\n",
@@ -2004,6 +2011,17 @@ fn read_text(path: &str) -> Result<String, String> {
         .and_then(|b| String::from_utf8(b).map_err(|_| format!("{path}: not UTF-8")))
 }
 
+/// The printers of the catalog that take 2.85 mm filament and that the catalog of machines of the suite does not list.
+const WIDE_FILAMENT: [&str; 2] = ["ultimaker-2-plus", "lulzbot-taz-6"];
+
+/// The filament diameter a printer takes, when it is known.
+fn filament_mm_of(id: &str) -> Option<f64> {
+    suite_machines()
+        .ok()
+        .and_then(|s| s.find(id).and_then(|m| m.filament_diameter_mm))
+        .or_else(|| WIDE_FILAMENT.contains(&id).then_some(2.85))
+}
+
 /// The settings of a job: the ones of the program, over them the process asked for, over that the settings file, then `--set`, and over that the filament.
 fn job_config(p: &Parsed, profile: &PrinterProfile, lang: Lang) -> Result<Job, Outcome> {
     job_config_over(p, profile, lang, None, None)
@@ -2018,9 +2036,19 @@ fn job_config_over(
     of_project: Option<&FilamentProfile>,
 ) -> Result<Job, Outcome> {
     let mut config = base.cloned().unwrap_or_default();
+    // the plastic pushed depends on the diameter of the filament: with no settings of a project, the one of the printer
+    let feeder_mm = filament_mm_of(&profile.id);
+    if let (None, Some(d)) = (base, feeder_mm) {
+        config.filament_diameter_mm = d;
+    }
     let mut nozzle = nozzle_of(p, profile).map_err(|e| Outcome::usage(&e))?;
     if let Some(base) = base.filter(|_| !p.flags.contains_key("nozzle")) {
         nozzle.diameter_mm = base.nozzle_diameter_mm;
+    }
+    // the nozzle of the command is the one the slice is made for, with or without a process or a filament
+    let asked_nozzle = p.flags.contains_key("nozzle");
+    if asked_nozzle {
+        config.nozzle_diameter_mm = nozzle.diameter_mm;
     }
     if let Some(name) = p.flags.get("process") {
         let Some(level) = Level::from_name(name) else {
@@ -2057,6 +2085,12 @@ fn job_config_over(
                 .set(key, value)
                 .map_err(|e| Outcome::fail(format!("--set: {e}")))?;
         }
+    }
+    if asked_nozzle && (config.nozzle_diameter_mm - nozzle.diameter_mm).abs() > 1e-9 {
+        return Err(Outcome::fail(format!(
+            "--nozzle {} does not go with nozzle_diameter_mm {} of the settings",
+            nozzle.diameter_mm, config.nozzle_diameter_mm
+        )));
     }
     config.check().map_err(|e| Outcome::fail(e.to_string()))?;
     let mut notes = String::new();
@@ -2307,7 +2341,8 @@ fn mesh_of_parts(
             placed.scale = part.scale;
         }
     }
-    if parts.len() > 1 && parts.iter().all(|p| p.pos.is_none()) {
+    // a part that was never placed would lie over another one
+    if parts.len() > 1 && parts.iter().any(|p| p.pos.is_none()) {
         let arranged = plate.arrange(bed, config.arrange_gap_mm, 2.0);
         if !arranged.left_out.is_empty() {
             return Err("the parts of the project do not all fit on the bed".to_string());
@@ -2497,6 +2532,26 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
         density,
         material,
     } = job;
+    // what the printer does not take is told here; `fit` judges it
+    if !profile
+        .nozzles_mm
+        .iter()
+        .any(|x| (x - config.nozzle_diameter_mm).abs() < 1e-9)
+    {
+        let n = config.nozzle_diameter_mm.to_string();
+        notes.push_str(&fill(Msg::FitNozzle.tr(state.lang), &[&n]));
+        notes.push('\n');
+    }
+    let feeder = filament_mm_of(&profile.id);
+    if let Some(d) = feeder.filter(|d| (d - config.filament_diameter_mm).abs() > 1e-9) {
+        let used = config.filament_diameter_mm.to_string();
+        let told = fill(
+            Msg::FitFilamentDiameter.tr(state.lang),
+            &[&d.to_string(), &used],
+        );
+        notes.push_str(&told);
+        notes.push('\n');
+    }
     let bed = match Bed::of(&p) {
         Ok(b) => b,
         Err(e) => return Outcome::usage(&e),
@@ -2512,6 +2567,12 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
             }
         }
         Err(e) => return Outcome::fail(e.to_string()),
+    }
+    // nothing but the firmware would stop a cold extrusion
+    if config.nozzle_c < COLD_NOZZLE_C {
+        let set = config.nozzle_c.to_string();
+        notes.push_str(&fill(Msg::ColdNozzle.tr(state.lang), &[&set]));
+        notes.push('\n');
     }
     let mut user = UserGcode::default();
     for (flag, slot) in [
@@ -2563,6 +2624,8 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
         p.flags.get("config").map(String::as_str),
         p.flags.get("start-gcode").map(String::as_str),
         p.flags.get("end-gcode").map(String::as_str),
+        p.flags.get("paint").map(String::as_str),
+        p.flags.get("multi-settings").map(String::as_str),
     ]
     .into_iter()
     .flatten()
@@ -2691,8 +2754,11 @@ fn slice(args: &[String], env_lang: Option<&str>, ask: Option<eh3dcli::Ask>) -> 
     );
     out.push_str(&notes);
     for w in &plan.warnings {
-        let p3dp_slicer::Warning::ThinRegion { layer } = w;
-        out.push_str(&fill(Msg::WarnThin.tr(state.lang), &[&layer.to_string()]));
+        let (text, layer) = match w {
+            p3dp_slicer::Warning::ThinRegion { layer } => (Msg::WarnThin, layer),
+            p3dp_slicer::Warning::OverlappingBodies { layer } => (Msg::WarnBodies, layer),
+        };
+        out.push_str(&fill(text.tr(state.lang), &[&layer.to_string()]));
         out.push('\n');
     }
     if let Some(s) = &several {
@@ -3424,7 +3490,12 @@ fn bgcode_report(
     } else {
         out.push_str("read only: the blocks of G-code were not unpacked and nothing was changed\n");
     }
-    Outcome::ok(out)
+    let mut done = Outcome::ok(out);
+    // a damaged file is told in the text and in the exit code, so a script sees it too
+    if matches!(h.checksum, bgcode::Checksum::Crc32) && !h.all_checksums_ok() {
+        done.code = 1;
+    }
+    done
 }
 
 /// The header of a file of resin layers and the time it takes to expose.
@@ -4144,6 +4215,56 @@ mod tests {
             let r = run(&args(&format!("calibrate flow --printer {id}")), None);
             assert_eq!(r.code, 1, "{}", r.err);
         }
+    }
+
+    #[test]
+    fn the_nozzle_of_the_command_is_the_one_sliced_for() {
+        let model = tmp("nozzle.stl");
+        std::fs::write(&model, write_mesh(&cube(10.0), Format::Stl, "").unwrap()).unwrap();
+        let kept = tmp("nozzle.cfg");
+        let mut a = args("slice");
+        a.push(model.clone());
+        a.extend(args("--printer creality-k1c --nozzle 0.6 --save-settings"));
+        a.push(kept.clone());
+        a.push("--force".to_string());
+        // a 0.6 nozzle needs wider lines than the default settings have
+        a.extend(args("--set line_width_mm=0.6"));
+        let r = run(&a, None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        let text = std::fs::read_to_string(&kept).unwrap();
+        assert!(text.contains("nozzle_diameter_mm = 0.6"), "{text}");
+        *a.last_mut().unwrap() = "line_width_mm=0.6;nozzle_diameter_mm=0.4".to_string();
+        let r = run(&a, None);
+        assert_eq!(r.code, 1, "{}", r.out);
+        assert!(r.err.contains("--nozzle 0.6"), "{}", r.err);
+        let _ = std::fs::remove_file(&model);
+        let _ = std::fs::remove_file(&kept);
+    }
+
+    #[test]
+    fn slice_takes_the_filament_of_the_printer_and_tells_what_it_does_not_take() {
+        let model = tmp("feeder.stl");
+        std::fs::write(&model, write_mesh(&cube(10.0), Format::Stl, "").unwrap()).unwrap();
+        let kept = tmp("feeder.cfg");
+        let mut a = args("slice");
+        a.push(model.clone());
+        a.extend(args("--printer ultimaker-2-plus --force --save-settings"));
+        a.push(kept.clone());
+        let r = run(&a, None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        let text = std::fs::read_to_string(&kept).unwrap();
+        assert!(text.contains("filament_diameter_mm = 2.85"), "{text}");
+        a.extend(args(
+            "--set filament_diameter_mm=1.75;nozzle_diameter_mm=0.3",
+        ));
+        let r = run(&a, None);
+        assert_eq!(r.code, 0, "{}", r.err);
+        let nozzle = fill(Msg::FitNozzle.tr(Lang::En), &["0.3"]);
+        let filament = fill(Msg::FitFilamentDiameter.tr(Lang::En), &["2.85", "1.75"]);
+        assert!(r.out.contains(&nozzle), "{}", r.out);
+        assert!(r.out.contains(&filament), "{}", r.out);
+        let _ = std::fs::remove_file(&model);
+        let _ = std::fs::remove_file(&kept);
     }
 
     #[test]
@@ -5064,6 +5185,70 @@ mod tests {
             2
         );
         let _ = std::fs::remove_file(&model);
+    }
+
+    #[test]
+    fn a_binary_gcode_with_a_wrong_checksum_ends_with_an_error_code() {
+        // checksum type 1: every block is followed by four bytes, here not the right ones
+        let mut f = b"GCDE".to_vec();
+        f.extend_from_slice(&1u32.to_le_bytes());
+        f.extend_from_slice(&1u16.to_le_bytes());
+        f.extend_from_slice(&[1, 0, 0, 0, 8, 0, 0, 0, 0, 0]);
+        f.extend_from_slice(&[0u8; 12]);
+        let path = tmp("bad.bgcode");
+        std::fs::write(&path, &f).unwrap();
+        let r = run(&args(&format!("project {path}")), None);
+        assert_eq!(r.code, 1, "{} {}", r.out, r.err);
+        assert!(r.out.contains("WRONG"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_nozzle_too_cold_to_extrude_is_told_by_the_slice() {
+        let model = tmp("cold.stl");
+        std::fs::write(&model, write_mesh(&cube(10.0), Format::Stl, "").unwrap()).unwrap();
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer creality-k1c --set nozzle_c=0"
+            )),
+            None,
+        );
+        assert_eq!(r.code, 0, "{}", r.err);
+        let told = fill(Msg::ColdNozzle.tr(Lang::En), &["0"]);
+        assert!(r.out.contains(&told), "{}", r.out);
+        let _ = std::fs::remove_file(&model);
+    }
+
+    #[test]
+    fn a_language_that_is_not_one_of_the_eight_is_refused() {
+        let r = run(
+            &args("fit nothing.stl --printer creality-k1c --lang xx"),
+            None,
+        );
+        assert_ne!(r.code, 0);
+        assert!(r.err.contains("en, es, de"), "{}", r.err);
+    }
+
+    #[test]
+    fn the_painted_faces_are_not_written_over_by_the_job_that_reads_them() {
+        let model = tmp("paint-model.stl");
+        std::fs::write(&model, b"solid empty\nendsolid empty\n").unwrap();
+        let paint = tmp("paint.txt");
+        std::fs::write(&paint, "").unwrap();
+        let r = run(
+            &args(&format!(
+                "slice {model} --printer creality-k1c --paint {paint} --save-settings {paint} --force"
+            )),
+            None,
+        );
+        assert!(
+            r.err.contains("a file the job reads"),
+            "{} {}",
+            r.out,
+            r.err
+        );
+        let _ = std::fs::remove_file(&model);
+        let _ = std::fs::remove_file(&paint);
     }
 
     #[test]

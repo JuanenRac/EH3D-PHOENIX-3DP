@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use eh3d_project::appbranch::read_bounded;
 use p3dp_core::Limits;
-use p3dp_gcode::read_motion;
+use p3dp_gcode::read_motion_for;
 use p3dp_profiles::filament::FilamentCatalog;
 use p3dp_profiles::{suite_overlay, Bound, FilamentProfile, PrinterProfile};
 use p3dp_slicer::SliceConfig;
@@ -313,7 +313,10 @@ fn layers_of(
         .cloned()
         .or_else(|| opened.printer.as_deref().and_then(|id| printer_of(id).ok()))
         .map(|p| with_profile(done, p, opened.profile.as_ref()));
-    let motion = read_motion(&text, own.map(|p| p.volume_mm));
+    let dialect = own
+        .as_ref()
+        .map_or(p3dp_core::Dialect::Marlin, |p| p.dialect);
+    let motion = read_motion_for(&text, own.map(|p| p.volume_mm), dialect);
     if let Some(n) = only {
         if n == 0 || n > motion.layers.len() {
             return Err(format!("--layer is from 1 to {}", motion.layers.len()));

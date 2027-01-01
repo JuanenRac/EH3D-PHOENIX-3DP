@@ -10,7 +10,7 @@ use crate::adhesion;
 use crate::config::{Adhesion, Placement, Seam, SliceConfig, ThinRegions};
 use crate::cut::Cutter;
 use crate::error::SliceError;
-use crate::geom::{self, inset, Loop, P};
+use crate::geom::{self, dist, inset, inside, Loop, P};
 use crate::infill::{fill_paths, order_paths, Fill};
 use crate::multi::ToolChange;
 use crate::support::support_paths;
@@ -28,12 +28,21 @@ pub struct Machine {
     pub limits: TempLimits,
 }
 
+/// The delta printers of the catalog: their bed is round and its origin is at the centre, and the slicer only knows a rectangle that starts at a corner.
+const ROUND_BEDS: [&str; 3] = ["flsun-v400", "flsun-flsun-t1", "flsun-flsun-s1"];
+
 impl Machine {
     /// The machine of a profile. A resin printer takes layers of an image and not G-code, and a profile with no temperature limits gives nothing to keep to: both are refused.
     pub fn from_profile(p: &PrinterProfile) -> Result<Machine, SliceError> {
         if p.technology != Technology::Fdm || p.dialect == Dialect::Msla {
             return Err(SliceError::Machine(format!(
                 "{} is not a filament printer: this slicer writes G-code only",
+                p.title()
+            )));
+        }
+        if ROUND_BEDS.contains(&p.id.as_str()) {
+            return Err(SliceError::Machine(format!(
+                "{} is a delta printer with a round bed, which this slicer cannot place a part on yet",
                 p.title()
             )));
         }
@@ -123,8 +132,11 @@ pub struct Layer {
 /// Something the plan says that a person should know.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Warning {
-    /// A part of the layer is thinner than the perimeters asked for and has fewer of them, or none.
+    /// A part of the layer is thinner than the perimeters asked for: it has fewer of them or none, or the walls of a hollow part are so close that the lines of one face lie on
+    /// those of the other and more plastic is laid than fits.
     ThinRegion { layer: usize },
+    /// Two bodies of the model lie over each other from this layer: the part they share is left empty, because the inside of a layer is counted odd or even.
+    OverlappingBodies { layer: usize },
 }
 
 /// The plan.
@@ -295,17 +307,32 @@ pub fn plan(mesh: &Mesh, machine: &Machine, config: &SliceConfig) -> Result<Plan
         )?);
         bottom += h;
     }
+    let overlapping = outlines.iter().position(|o| geom::bodies_overlap(o));
     // the supports, decided on the whole stack of cuts
     let supports = support_paths(&outlines, &heights, config)?;
     // the paths
     let mut layers = Vec::with_capacity(heights.len() + raft);
     let mut warnings = Vec::new();
+    if let Some(layer) = overlapping {
+        warnings.push(Warning::OverlappingBodies { layer });
+    }
     let mut top = 0.0;
     let mut state = State {
         head: [0.0, 0.0],
         seams: Vec::new(),
     };
-    // the raft first: the part stands on it
+    // the raft first: the part stands on it, and so do the supports that reach the bed
+    let mut under = Vec::new();
+    if raft > 0 {
+        let first = supports.first().map_or(&[][..], Vec::as_slice);
+        under = adhesion::footprints_of(first, config.raft_margin_mm);
+        for p in under.iter_mut().flatten() {
+            *p = [
+                p[0].clamp(margin, bx - margin),
+                p[1].clamp(margin, by - margin),
+            ];
+        }
+    }
     let mut raft_top = 0.0;
     for (k, h) in raft_heights.iter().enumerate() {
         raft_top += h;
@@ -313,7 +340,7 @@ pub fn plan(mesh: &Mesh, machine: &Machine, config: &SliceConfig) -> Result<Plan
             index: k,
             z_mm: raft_top,
             height_mm: *h,
-            paths: adhesion::raft_paths(&outlines[0], config, k, raft, *h, &mut state.head),
+            paths: adhesion::raft_paths(&outlines[0], &under, config, k, raft, *h, &mut state.head),
         });
     }
     for (i, h) in heights.iter().enumerate() {
@@ -580,10 +607,71 @@ struct LayerInput<'a> {
     foot_mm: f64,
 }
 
+/// Whether two faces of the part are so close that their perimeters lie on each other: some stretch of material between two different loops is narrower than the lines of both
+/// faces need side by side (a line may lie a quarter of its spacing on the next one before it counts). The gap of air between two parts is not material and does not count.
+fn walls_meet(outline: &[Loop], width: f64, spacing: f64, perimeters: u32) -> bool {
+    if perimeters == 0 || outline.len() < 2 {
+        return false;
+    }
+    let reach = width / 2.0 + f64::from(perimeters - 1) * spacing;
+    let least = 2.0 * reach + spacing * 0.75;
+    let boxes: Vec<Option<(P, P)>> = outline
+        .iter()
+        .map(|l| crate::geom::bounds(std::slice::from_ref(l)))
+        .collect();
+    for (i, a) in outline.iter().enumerate() {
+        for k in 0..a.len() {
+            let (from, to) = (a[k], a[(k + 1) % a.len()]);
+            // a stretch of wall shorter than the step is too small to matter
+            let steps = (dist(from, to) / least).ceil().max(1.0) as usize;
+            for s in 0..steps {
+                let t = (s as f64 + 0.5) / steps as f64;
+                let p = [
+                    from[0] + (to[0] - from[0]) * t,
+                    from[1] + (to[1] - from[1]) * t,
+                ];
+                for (j, b) in outline.iter().enumerate() {
+                    let near = boxes[j].is_some_and(|(lo, hi)| {
+                        p[0] > lo[0] - least
+                            && p[0] < hi[0] + least
+                            && p[1] > lo[1] - least
+                            && p[1] < hi[1] + least
+                    });
+                    if i == j || !near {
+                        continue;
+                    }
+                    for m in 0..b.len() {
+                        let q = nearest_on(p, b[m], b[(m + 1) % b.len()]);
+                        // the middle of the way across is in the material only when the two faces are the two sides of one wall
+                        if dist(p, q) < least
+                            && inside([(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0], outline)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The point of the segment `a`-`b` that is nearest to `p`.
+fn nearest_on(p: P, a: P, b: P) -> P {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let len2 = d[0] * d[0] + d[1] * d[1];
+    let t = if len2 > 0.0 {
+        (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    [a[0] + d[0] * t, a[1] + d[1] * t]
+}
+
 /// The perimeters of a layer at one width, from the outside in, and whether the part was too thin for them.
 fn rings_at(outline: &[Loop], width: f64, cfg: &SliceConfig, h: f64) -> (Vec<Vec<Loop>>, bool) {
     let s = cfg.spacing_for(width, h);
-    let mut thin = false;
+    let mut thin = walls_meet(outline, width, s, cfg.perimeters);
     let mut rings: Vec<Vec<Loop>> = Vec::new();
     for k in 0..cfg.perimeters {
         let d = width / 2.0 + f64::from(k) * s;
@@ -609,10 +697,16 @@ fn layer_paths(
 ) -> Result<Vec<Path>, SliceError> {
     let (index, h) = (input.index, input.height);
     let drawn_in: Vec<Loop>;
+    // a contour narrower than twice the foot disappears whole: it is told as a thin region
+    let mut lost = false;
     let outline: &Vec<Loop> = if input.foot_mm > 0.0 {
         drawn_in = outlines[index]
             .iter()
-            .flat_map(|l| inset(l, input.foot_mm))
+            .flat_map(|l| {
+                let moved = inset(l, input.foot_mm);
+                lost |= moved.is_empty();
+                moved
+            })
             .collect();
         &drawn_in
     } else {
@@ -652,6 +746,7 @@ fn layer_paths(
             }
         }
     }
+    thin |= lost;
     if thin {
         if cfg.thin_regions == ThinRegions::Refuse {
             return Err(SliceError::ThinRegion { layer: index });

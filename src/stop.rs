@@ -40,44 +40,53 @@ pub struct ServerAnswer {
     pub error: Option<BridgeError>,
 }
 
-/// Stops the printer chosen. With none chosen, every printer the server lists is stopped: a stop that waits for a choice would send nothing.
+/// Stops every printer the server lists. The one chosen, when there is one, is stopped first, before the list is asked for, so that it waits for nothing.
 pub fn server_stop(client: &mut ServerClient, chosen: Option<&str>) -> ServerAnswer {
     let mut answer = ServerAnswer {
         reach: Reach::NotDelivered,
         machines: Vec::new(),
         error: None,
     };
-    let targets = match chosen {
-        Some(id) => vec![id.to_string()],
-        None => match client.printers() {
-            Ok(list) => list.into_iter().map(|p| p.id).collect(),
-            Err(e) => {
-                answer.error = Some(e);
+    let mut all = true;
+    if let Some(id) = chosen {
+        all &= stop_one(client, id, &mut answer);
+    }
+    match client.printers() {
+        Ok(list) => {
+            for p in list {
+                if chosen != Some(p.id.as_str()) {
+                    all &= stop_one(client, &p.id, &mut answer);
+                }
+            }
+            if answer.machines.is_empty() && answer.error.is_none() {
+                answer.reach = Reach::NoPrinter;
                 return answer;
             }
-        },
-    };
-    if targets.is_empty() {
-        answer.reach = Reach::NoPrinter;
-        return answer;
-    }
-    let mut all = true;
-    for id in targets {
-        match client.emergency_stop(&id) {
-            Ok(reached) => {
-                all &= reached;
-                answer.machines.push((id, reached));
-            }
-            Err(e) => {
-                all = false;
-                answer.error.get_or_insert(e);
-            }
+        }
+        // the printers that are not known were not stopped
+        Err(e) => {
+            all = false;
+            answer.error.get_or_insert(e);
         }
     }
     if all {
         answer.reach = Reach::Confirmed;
     }
     answer
+}
+
+/// The stop of one printer; `true` when the server says it reached it.
+fn stop_one(client: &mut ServerClient, id: &str, answer: &mut ServerAnswer) -> bool {
+    match client.emergency_stop(id) {
+        Ok(reached) => {
+            answer.machines.push((id.to_string(), reached));
+            reached
+        }
+        Err(e) => {
+            answer.error.get_or_insert(e);
+            false
+        }
+    }
 }
 
 /// The stop of the server on its way, in a thread that has the client until it is answered.
@@ -207,11 +216,26 @@ mod tests {
     }
 
     fn client(fail_stop: bool, hold: Option<Receiver<()>>) -> ServerClient {
+        client_on(SimPrinterServer::new(), fail_stop, hold)
+    }
+
+    /// A server in memory whose printers are all within reach.
+    fn all_online() -> SimPrinterServer {
+        let sim = SimPrinterServer::new();
+        sim.with_state(|s| s.machines.iter_mut().for_each(|m| m.online = true));
+        sim
+    }
+
+    fn client_on(
+        inner: SimPrinterServer,
+        fail_stop: bool,
+        hold: Option<Receiver<()>>,
+    ) -> ServerClient {
         let mut s = Settings::default();
         s.set("server_address", "10.0.0.5:18200").unwrap();
         s.set("server_token", TOKEN).unwrap();
         let t = Faulty {
-            inner: SimPrinterServer::new(),
+            inner,
             fail_stop,
             hold: hold.map(Mutex::new),
         };
@@ -220,16 +244,32 @@ mod tests {
 
     #[test]
     fn a_stop_is_confirmed_only_when_the_server_says_the_printer_got_it() {
-        let a = server_stop(&mut client(false, None), Some("p1s-1"));
+        let a = server_stop(&mut client_on(all_online(), false, None), Some("p1s-1"));
         assert_eq!(a.reach, Reach::Confirmed);
-        // the server took it and the printer is offline
+        // the server took it and one printer is offline
         let a = server_stop(&mut client(false, None), Some("mk4-1"));
         assert_eq!(a.reach, Reach::NotDelivered);
-        assert_eq!(a.machines, [("mk4-1".to_string(), false)]);
+        assert_eq!(a.machines[0], ("mk4-1".to_string(), false));
         // the server fails
         let a = server_stop(&mut client(true, None), Some("p1s-1"));
         assert_eq!(a.reach, Reach::NotDelivered);
         assert!(a.error.is_some());
+    }
+
+    #[test]
+    fn the_stop_goes_to_every_printer_and_to_the_chosen_one_first() {
+        let sim = all_online();
+        let a = server_stop(&mut client_on(sim.clone(), false, None), Some("mk4-1"));
+        assert_eq!(a.reach, Reach::Confirmed);
+        assert_eq!(
+            a.machines,
+            [("mk4-1".to_string(), true), ("p1s-1".to_string(), true)]
+        );
+        assert!(sim.with_state(|s| s
+            .machines
+            .iter()
+            .filter(|m| m.plugin == "printer3d")
+            .all(|m| m.latched)));
     }
 
     #[test]
@@ -244,9 +284,12 @@ mod tests {
     fn a_server_that_hangs_does_not_hold_whoever_asked() {
         let (open, gate): (Sender<()>, _) = mpsc::channel();
         let asked = Instant::now();
-        let stop = ServerStop::start(client(false, Some(gate)), Some("p1s-1".to_string()));
+        let held = client_on(all_online(), false, Some(gate));
+        let stop = ServerStop::start(held, Some("p1s-1".to_string()));
         assert!(matches!(stop.poll(), ServerPoll::Waiting));
         assert!(asked.elapsed() < Duration::from_secs(1));
+        // the gate is for one stop each
+        open.send(()).unwrap();
         open.send(()).unwrap();
         loop {
             match stop.poll() {

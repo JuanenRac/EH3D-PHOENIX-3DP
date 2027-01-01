@@ -4,9 +4,55 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Security
+
+- **The saved token belongs to one server (changes behaviour):** the token of the server kept in the keychain of the system is kept under the address of the server, so a settings file that names another server does not get it. **The login saved by an earlier version is not used and has to be entered again:** write `server_token` in the settings file once more. When the panel of the window applies another server, the lines `server_token` and `server_station_key` of the settings file are emptied.
+- **Shared server client:** a stop is sent before the login is renewed, one try has one time limit and an answer cut short is an error.
+
 ### Fixed
 
+- **The window no longer says that no order reaches a real printer (changes behaviour; not tried on a printer):** the line about a simulated printer is shown only for a machine whose connection is `demo` or `sim`, and with no server. A Moonraker, OctoPrint or Bambu machine of the server is treated as real. Tests in `src/device.rs`.
+- **`server_machine` chooses the machine, and the STOP of the window stops every printer (changes behaviour; not tried on a printer):** the tab chose the first machine the server listed, whatever the setting said, and moved to another on its own when the chosen one was not listed. It now takes the one of the setting, and when the wanted machine is not listed none is chosen, the tab says so and nothing is queued. The STOP asks the server to stop the chosen printer first and then every other printer it lists. Eight languages. Tests in `src/device.rs` and `src/stop.rs`.
+- **A part touched while the slice runs leaves the plan out of date (changes behaviour):** the finished slice cleared the mark whatever had happened to the bed meanwhile, so a G-code of another position, size or number of parts was exported, queued and saved as the current one. What is changed in the preview while the slice runs (materials, camera, filters, travel moves, look inside) is also kept now: the finished slice put the values of its start back. Tests in `src/studio.rs`.
+- **New, Open, Quit and the close box ask before work that is not saved is thrown away (changes behaviour; not tried on a screen):** New emptied the bed, Open and a recent or dropped project replaced it, and Quit closed, with no question. With something on the bed that is not saved you now choose to save, not to save or to cancel; a bed just saved, or as the project has it, is not asked about. Eight languages. Tests in `src/gui/leave.rs`.
+- A hollow part with a wall too thin for the perimeters of its two faces, where the lines of one face lie on those of the other and far more plastic is laid than fits, is now told as a thin region, or refused with `thin_regions = refuse`.
+- A Bambu stop, pause or light order from the command line is sent before the certificate of a first connection is kept, so a settings file that cannot be written only warns. In the window, a stop that one of its two connections wrote stays told as sent when the other one fails, and one asked while the conversation was still opening is not written again once it opens.
+- Upload and print on Moonraker and OctoPrint now says when the printer kept the file but did not start the print.
+- The flow calibration prints its boxes layer by layer, so the head no longer comes down beside a finished tall box. The Marlin temperature tower waits with `M109 R` when the temperature falls.
+- Saving a project or the settings writes a temporary file first and then takes its place. A settings file that cannot be read is left as it is instead of being replaced by a nearly empty one.
+- Importing a model into a project adds it to the parts of the bed instead of replacing them all, and parts that were never placed are arranged so they do not lie over one another.
+- A plan made before the last change of the bed or the settings is no longer exported or queued. G-code sliced for another printer model is not queued, and the queue check uses the limits of the printer it was sliced for. The age of a reading of the server is no longer reset by a read that failed.
+- `slice` and the other commands that take `--nozzle` now use it without a process or a filament, and refuse it when the settings ask for another nozzle.
+- A purge tower crossed by a long line of the print, with both ends of the line away from it, is now refused.
+- Slicing for the three delta printers of the catalog is refused: their round bed with the origin at the centre was treated as a rectangle, so a centred part was sent off the bed.
+- Uploading a Bambu package that prints with several filaments now says that a start from here would take it all from the external spool, and the window does not start it.
+- Opening a 3MF package now says what was left out of it and which triangles are painted only in part, and a package that requires an extension that is not read, such as beam lattices, is refused.
+- The queue of the server is read page by page, so a waiting job behind more than fifty others is seen, also by the check of repeated names and of how many wait.
+- `build.bat` and `build-test.bat` now return the code of a build that failed.
+- `SECURITY.md` lists the connections the program can make instead of saying that it sends nothing.
+- A raft now covers the supports that reach the bed, and has no hole where the margins of two parts overlap.
+- Two bodies of one model that lie over each other are now told when slicing: the part they share is left empty.
+- `slice` takes the filament diameter of the printer (2.85 mm for the UltiMaker 2+ and the LulzBot Taz 6), and says when the nozzle or the filament is not one the printer takes.
+- The nozzle chosen in the window is now the one of the settings: it is used with no filament and with several materials, a project opens with its own, the chosen process is applied again when it changes, and a nozzle the printer does not name is marked (changes behaviour).
+- The documents and the eight READMEs now say what there is: nine libraries, tree supports sliced when asked, TLS only to pinned certificates, `slice --tools` with the offsets of the heads, and `server_token_keychain`; a test keeps them so.
+- A change of documents alone is still checked: `tools/check_documents.py` makes the checks of the documents with no build, in the workflow that runs for every change.
+- The pressure advance of RepRapFirmware goes to the extruder of each tool picked, and not always to the first one.
+- In programs for Klipper and RepRapFirmware, `G90` and `G91` no longer change how the extruder is read in the preview and in the filament check.
+- An upload to a Bambu printer that hangs up instead of answering the goodbye is reported as stored, as it is.
+- The list of files of an OctoPrint server goes into folders and shows only what can be printed.
+- A Duet that changes tool in the middle of a job still shows the job as printing.
+- Tree supports no longer fail when the last layer is a sliver.
+- A part that the elephant foot removes from the first layer is told as a thin region.
+- Settings exported for another slicer ask for no skirt when the adhesion chosen is not the skirt.
+- A binary G-code with a wrong checksum ends the command with an error code.
+- An unknown --lang is refused, the painted faces and multi settings files are never written over, the message of a wrong seam names the four seams, and the Portuguese texts of the printer alerts use European words.
+- A key of the server or of the station that is taken out in the panel is also taken out of the settings file.
+- A slice says when the nozzle is set too cold to push filament.
+- The window no longer lists tree supports and PrusaLink or Duet printers as not there.
+- The test scripts run the tests of every crate and of the window.
+- The counts of the tests in the documents are brought up to date.
 - **`my-printers status` fails when no printer answers (changes behaviour):** it ended with 0 even when every printer of the list was unreachable or not complete, so a script took it for a success. It now prints the list all the same, says that none answered, in the eight languages, and ends with 1; one printer that answers, if only to refuse the key, is enough for 0, and an empty list stays at 0. A mistake in the command is still 2. Host-tested only.
+
 
 ## [0.2.3] - A stop that says what became of it, Duet cancel and separate heads
 

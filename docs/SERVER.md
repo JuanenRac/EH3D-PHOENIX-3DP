@@ -9,7 +9,8 @@ They are the same keys, with the same ranges and defaults, as the common client 
 | Key | Range | Default | Meaning |
 |---|---|---|---|
 | `server_address` | `host:port`, or empty | empty | the server; empty means there is none and nothing is sent |
-| `server_token` | text without spaces | empty | the token of the program; never shown, never logged |
+| `server_token` | text without spaces | empty | the token of the program; never shown, never logged. With the keychain on, the window moves it there under the address of the server, so another address does not get it |
+| `server_token_keychain` | `on` or `off` | `on` | keeps the token in the keychain of the system; off keeps it in the settings file |
 | `server_machine` | text | empty | the machine the jobs are for |
 | `server_timeout_s` | 1 to 120 | 15 | how long one try may take |
 | `server_retries` | 0 to 5 | 2 | how many more tries after a failure on the network |
@@ -67,7 +68,7 @@ A Bambu Lab printer in LAN mode can be reached through the server or by the prog
 
 The switch is read from the light list of values that any login may read (`GET /api/v1/settings/values?keys=bambu_lan_enabled`), which has an `ETag`; asked again with `If-None-Match`, the server answers `304` while nothing has changed. It is off in a server as it is made, so a real address is refused until its owner turns it on.
 
-### Why the program has no TLS, and what a TLS of its own would need
+### The two ways to reach a Bambu Lab printer with TLS
 
 * **A. Through the server (chosen).** Nothing to add: the server already holds the TLS, the pinned fingerprint and the check in constant time.
 * **B. The direct link of the program.** Written: `p3dp-tls` is a connector over rustls behind the seam of `p3dp-link`, and `bambu_session` keeps the conversation. The certificate is the one of `bambu_fingerprint`, or the one remembered at the first connection when `bambu_remember_certificate` is on; another one gets not one byte. The access code lives in the keychain of the system and never in the settings file. It is off until `bambu_direct = on`, and every order that heats, moves, pushes filament or starts a job has its own switch, off by default, and a confirmation.

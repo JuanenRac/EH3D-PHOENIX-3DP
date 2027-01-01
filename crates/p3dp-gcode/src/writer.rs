@@ -86,6 +86,8 @@ pub struct Writer {
     lines: Vec<String>,
     /// The tool the program picked, when it picked one.
     tool: Option<u8>,
+    /// The pressure advance that was asked of RepRapFirmware, which keeps one for each extruder.
+    advance: Option<String>,
     /// With heads that each have their own heater (a toolchanger, IDEX): the head the print starts with.
     heads: Option<u8>,
     /// The heads that were given a temperature, one bit each.
@@ -116,6 +118,7 @@ impl Writer {
             header: Vec::new(),
             lines: Vec::new(),
             tool: None,
+            advance: None,
             heads: None,
             heated: 0,
         })
@@ -233,6 +236,16 @@ impl Writer {
         Ok(())
     }
 
+    /// Sets the nozzle and waits until it is there when it has to cool down to it. Marlin waits only for heating with `S`: a falling temperature is waited for with `R`.
+    pub fn cool_nozzle_to(&mut self, celsius: f64) -> Result<(), GcodeError> {
+        let t = self.limits.check(Zone::Nozzle, celsius)?;
+        if self.dialect == Dialect::Marlin && self.heads.is_none() && t > 0.0 {
+            self.push(format!("M109 R{}", num(t)));
+            return Ok(());
+        }
+        self.set_nozzle(t, true)
+    }
+
     /// Sets (and, if asked, waits for) the temperature of the bed.
     pub fn set_bed(&mut self, celsius: f64, wait: bool) -> Result<(), GcodeError> {
         let t = self.limits.check(Zone::Bed, celsius)?;
@@ -285,6 +298,9 @@ impl Writer {
         }
         self.push(format!("T{tool}"));
         self.tool = Some(tool);
+        if let Some(v) = self.advance.clone() {
+            self.push(format!("M572 D{tool} S{v}"));
+        }
         Ok(())
     }
 
@@ -335,7 +351,8 @@ impl Writer {
     }
 
     /// The pressure advance (the extra push of the extruder that keeps the pressure in the nozzle in step with the speed), `0` to `2`: `0` is off. The command is the one of the
-    /// firmware: `SET_PRESSURE_ADVANCE ADVANCE=` for Klipper, `M572 D0 S` for RepRapFirmware and `M900 K` for the others.
+    /// firmware: `SET_PRESSURE_ADVANCE ADVANCE=` for Klipper, `M572 D` of the extruder of the tool that was picked (and again for each one picked later) for RepRapFirmware and `M900 K` for the
+    /// others.
     pub fn set_pressure_advance(&mut self, advance: f64) -> Result<(), GcodeError> {
         if !advance.is_finite() || !(0.0..=2.0).contains(&advance) {
             return Err(GcodeError::Value(format!(
@@ -345,7 +362,10 @@ impl Writer {
         let v = num(advance);
         match self.dialect {
             Dialect::Klipper => self.push(format!("SET_PRESSURE_ADVANCE ADVANCE={v}")),
-            Dialect::Rrf => self.push(format!("M572 D0 S{v}")),
+            Dialect::Rrf => {
+                self.push(format!("M572 D{} S{v}", self.tool.unwrap_or(0)));
+                self.advance = Some(v);
+            }
             _ => self.push(format!("M900 K{v}")),
         }
         Ok(())
@@ -600,6 +620,18 @@ mod tests {
         }
         assert!(w.select_tool(16).is_err());
         assert_eq!(w.lines().len(), 1, "a refusal writes nothing");
+    }
+
+    #[test]
+    fn the_pressure_advance_of_reprap_goes_to_the_extruder_of_every_tool() {
+        let mut w = writer(Dialect::Rrf);
+        w.set_pressure_advance(0.05).unwrap();
+        w.select_tool(2).unwrap();
+        w.set_pressure_advance(0.07).unwrap();
+        assert_eq!(
+            w.lines(),
+            ["M572 D0 S0.05", "T2", "M572 D2 S0.05", "M572 D2 S0.07"]
+        );
     }
 
     #[test]

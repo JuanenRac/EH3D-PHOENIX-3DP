@@ -11,7 +11,7 @@ permissions:
 
 env:
   # The tag of each sibling repository this one is built against (name=tag, separated by spaces); a sibling that is not listed is taken at main.
-  SIBLING_REFS: "EH3D-COMMON=v0.5.7"
+  SIBLING_REFS: "EH3D-COMMON=08bd78506e56172ac1863d625fb5eb81590a87dd"
 
 jobs:
   # The checks every repository of the suite runs, held once in EH3D-DOCS as a reusable workflow; the reference is a full
@@ -22,6 +22,21 @@ jobs:
       python-version: "3.12"
       check-pictures: true
       run-tool-tests: false
+
+  # rust.yml leaves out a change of documents alone, and some of its tests read them: the same checks, with no build, run here.
+  documents:
+    name: The documents say what there is
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The documents say what there is
+        run: python -I tools/check_documents.py
 
   changelog:
     name: The change has a line in the CHANGELOG

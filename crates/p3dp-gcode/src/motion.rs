@@ -10,6 +10,7 @@
 //! The volume is the one of a printer with its origin at a corner: from 0 to the size on each axis.
 
 use crate::check::{command_of, program_lines, words_of, Word};
+use p3dp_core::Dialect;
 use std::collections::VecDeque;
 
 /// The most lines of the head kept to be drawn.
@@ -70,6 +71,8 @@ struct State {
     volume_mm: Option<[f64; 3]>,
     absolute: bool,
     absolute_e: bool,
+    /// Whether `G90` and `G91` also set the mode of the extruder, as in Marlin.
+    g9x_sets_e: bool,
     /// Millimetres in a unit of the program.
     unit: f64,
     /// Where the head is, from the corner of the bed; `None` while it is not known.
@@ -305,11 +308,11 @@ impl State {
             }
             ('G', 90) => {
                 self.absolute = true;
-                self.absolute_e = true;
+                self.absolute_e |= self.g9x_sets_e;
             }
             ('G', 91) => {
                 self.absolute = false;
-                self.absolute_e = false;
+                self.absolute_e &= !self.g9x_sets_e;
             }
             ('M', 82) => self.absolute_e = true,
             ('M', 83) => self.absolute_e = false,
@@ -338,7 +341,13 @@ impl State {
 
 /// Reads the movements of a program. With the build volume of a printer, every line that goes past it is counted and the first ones are listed; without it nothing is judged.
 pub fn read_motion(text: &str, volume_mm: Option<[f64; 3]>) -> Motion {
+    read_motion_for(text, volume_mm, Dialect::Marlin)
+}
+
+/// [`read_motion`] for the firmware the program is for: in Klipper and RepRapFirmware only `M82` and `M83` change the mode of the extruder.
+pub fn read_motion_for(text: &str, volume_mm: Option<[f64; 3]>, dialect: Dialect) -> Motion {
     let mut state = State {
+        g9x_sets_e: matches!(dialect, Dialect::Marlin | Dialect::Bambu),
         volume_mm,
         absolute: true,
         absolute_e: true,

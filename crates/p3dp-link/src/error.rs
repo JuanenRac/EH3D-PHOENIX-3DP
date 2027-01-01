@@ -33,6 +33,8 @@ pub enum LinkError {
     Invalid(String),
     /// Part of the design that has not been built or tried.
     Experimental(&'static str),
+    /// The file was saved and the print that was asked for with it did not start (the printer was busy, or not ready).
+    NotStarted,
 }
 
 impl fmt::Display for LinkError {
@@ -51,6 +53,9 @@ impl fmt::Display for LinkError {
             LinkError::Disabled(c) => write!(f, "{c} is switched off in the settings"),
             LinkError::Invalid(s) => f.write_str(s),
             LinkError::Experimental(s) => write!(f, "experimental, not built yet: {s}"),
+            LinkError::NotStarted => {
+                f.write_str("the file was saved on the printer, but the print did not start")
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
 # Architecture
 
-EH3D-PHOENIX-3DP is a Cargo workspace: eight small libraries, none of which uses a crate from crates.io (the server bridge depends by path on the common client of the suite, `eh3d-serverclient` of the sibling repository EH3D-COMMON, which has no dependency either); the program itself also takes by path the panel of the settings of the server of `eh3d-view` of that repository, and through it what that crate uses, and the program that uses them (a library `eh3d_phoenix_3dp`, the command line `phoenix-3dp` and, with `--features gui`, a window). Every crate has `#![forbid(unsafe_code)]`. The picture of the README is drawn from `architecture.json`; this page says the same in words.
+EH3D-PHOENIX-3DP is a Cargo workspace: nine small libraries, of which only `p3dp-tls` uses crates from crates.io (`rustls` and `tungstenite`) (the server bridge depends by path on the common client of the suite, `eh3d-serverclient` of the sibling repository EH3D-COMMON, which has no dependency either); the program itself also takes by path the panel of the settings of the server of `eh3d-view` of that repository, and through it what that crate uses, and the program that uses them (a library `eh3d_phoenix_3dp`, the command line `phoenix-3dp` and, with `--features gui`, a window). Every crate has `#![forbid(unsafe_code)]`. The picture of the README is drawn from `architecture.json`; this page says the same in words.
 
 ## The crates, from the bottom up
 
@@ -24,7 +24,7 @@ EH3D-PHOENIX-3DP is a Cargo workspace: eight small libraries, none of which uses
 * **Sizes before allocation.** Every reader checks the size it is promised (the triangles of an STL header, the entries of a ZIP package, the size it inflates to) against `Limits` before it reserves memory.
 * **Doors.** Raw G-code is a command (`Command::Gcode`) that is refused unless the setting is on, is one line, and goes through the checker first. A file name or an identifier that goes into a path is checked (`safe_file_name`, `path_id`) and percent-encoded.
 * **Secrets.** The token and the keys are `Secret` values; `Debug` and `Display` print `***`, and the settings are shown with `to_text(false)`.
-* **A network only where an address is given.** The drivers speak to an `HttpTransport`. The tests give them `SimMoonraker` or `SimOctoPrint` (a printer in memory that can fail on demand) or `TcpTransport` against a socket of `127.0.0.1` that the test itself opens; the server client is given `SimPrinterServer`, built on the server in memory of the suite. Nothing opens a connection unless an address is set; there is no TLS (an `https://` address is refused with the reason) and a redirect is not followed.
+* **A network only where an address is given.** The drivers speak to an `HttpTransport`. The tests give them `SimMoonraker` or `SimOctoPrint` (a printer in memory that can fail on demand) or `TcpTransport` against a socket of `127.0.0.1` that the test itself opens; the server client is given `SimPrinterServer`, built on the server in memory of the suite. Nothing opens a connection unless an address is set; TLS is used only for an `https://` address, through `p3dp-tls` and only to a pinned certificate (for your own printers with `myprinters_tls`, off by default) and a redirect is not followed.
 
 ## The slicer
 

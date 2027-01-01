@@ -127,6 +127,10 @@ pub struct Studio {
     pub left_out: usize,
     /// The bed changed after the last slice, so the plan on view is not of what is on the bed.
     pub stale: bool,
+    /// Counts the changes of the bed.
+    revision: u64,
+    /// The count when the slice that runs was started: the plan it gives is of that bed.
+    slicing_revision: u64,
     world: Vec<(u32, Mesh)>,
     keys: Vec<Key>,
     changed: bool,
@@ -144,6 +148,8 @@ impl Default for Studio {
             progress: 0.0,
             left_out: 0,
             stale: false,
+            revision: 0,
+            slicing_revision: 0,
             world: Vec::new(),
             keys: Vec::new(),
             changed: false,
@@ -181,9 +187,15 @@ impl Studio {
         Some(id)
     }
 
+    /// The count of the changes of the bed: the same number means the same bed.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     fn touched(&mut self) {
         self.changed = true;
         self.stale = true;
+        self.revision += 1;
     }
 
     /// Whether the bed changed since the last call (the window then refreshes what depends on it).
@@ -381,6 +393,7 @@ impl Studio {
             return false;
         };
         self.progress = 0.0;
+        self.slicing_revision = self.revision;
         self.job = Some(SliceJob::spawn(
             preview,
             mesh,
@@ -434,13 +447,11 @@ impl Studio {
                 let (ok, seconds) = (done.ok, done.seconds);
                 if ok {
                     self.last_slice_s = seconds.max(0.05);
-                    self.stale = false;
+                    // a part that was touched while the slice ran is not in the plan
+                    self.stale = self.revision != self.slicing_revision;
                 }
                 // what the person changed while the slice ran is kept: only the result is taken
-                let mut next = done.preview;
-                next.config = preview.config.clone();
-                next.user = preview.user.clone();
-                *preview = next;
+                preview.take_result(done.preview, ok);
                 SliceEvent::Finished { ok, seconds }
             }
             Poll::Lost => {
@@ -648,6 +659,46 @@ mod tests {
         // the bed changes after the slice: the plan on view is stale
         s.mark_edited();
         assert!(s.stale);
+    }
+
+    #[test]
+    fn a_part_touched_while_the_slice_runs_leaves_the_plan_out_of_date() {
+        let mut s = Studio::new();
+        let mut preview = PreviewState::default();
+        s.add_model("c", cube(20.0), VOL, &config()).unwrap();
+        assert!(s.start_slice(&preview, &printer(), None));
+        s.mark_edited();
+        let ev = wait_for(&mut s, &mut preview);
+        assert!(
+            matches!(ev, SliceEvent::Finished { ok: true, .. }),
+            "{ev:?}"
+        );
+        assert!(preview.plan.is_some());
+        assert!(s.stale, "the plan is of the bed before the change");
+    }
+
+    #[test]
+    fn what_the_person_changes_while_the_slice_runs_stays() {
+        let mut s = Studio::new();
+        let mut preview = PreviewState::default();
+        s.add_model("c", cube(20.0), VOL, &config()).unwrap();
+        assert!(s.start_slice(&preview, &printer(), None));
+        preview.show_travel = true;
+        preview.peek_inside = true;
+        preview.only_one = true;
+        preview.grid_mm = 25.0;
+        preview.camera.orbit(80.0, 20.0, 0.01);
+        let camera = preview.camera;
+        let ev = wait_for(&mut s, &mut preview);
+        assert!(
+            matches!(ev, SliceEvent::Finished { ok: true, .. }),
+            "{ev:?}"
+        );
+        assert!(preview.plan.is_some() && preview.gcode.is_some());
+        assert!(preview.layer_count() > 10 && preview.layer + 1 == preview.layer_count());
+        assert!(preview.show_travel && preview.peek_inside && preview.only_one);
+        assert_eq!(preview.grid_mm, 25.0);
+        assert_eq!(preview.camera, camera);
     }
 
     #[test]

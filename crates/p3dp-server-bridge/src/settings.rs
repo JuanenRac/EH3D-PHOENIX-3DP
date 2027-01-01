@@ -292,7 +292,7 @@ impl Settings {
     /// The token of the server by the switch `server_token_keychain`, for the settings read from the file at `path` (the keychain of the common
     /// client of the suite): a token still written in the file is moved into the keychain `vault` and the line `server_token` of the file is left
     /// empty; with no token in the file it is read from the keychain; with no keychain, or the switch off, it stays in the file, which only its owner
-    /// can read. Gives the warning to show, if any. The program passes `eh3d_serverclient::program_vault()`; a test passes a keychain in memory.
+    /// can read. The keychain keeps one token per server, under the origin of `server_address`: another address does not get it. Gives the warning to show, if any. The program passes `eh3d_serverclient::program_vault()`; a test passes a keychain in memory.
     pub fn resolve_token(
         &mut self,
         path: &std::path::Path,
@@ -302,6 +302,7 @@ impl Settings {
             vault,
             crate::client::APP,
             path,
+            &self.server_address,
             self.server_token.expose(),
             self.server_token_keychain,
         );
@@ -349,6 +350,28 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_token_kept_for_one_server_is_not_given_to_another() {
+        let dir = std::env::temp_dir().join(format!("phoenix-3dp-two-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("p3dp.cfg");
+        let vault = eh3d_serverclient::MemoryVault::default();
+        let read = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            let mut s = Settings::from_text(text).unwrap();
+            s.resolve_token(&file, Some(&vault));
+            s.server_token.expose().to_string()
+        };
+        let first = "server_address = 10.20.30.40:18200\n";
+        assert_eq!(
+            read(&format!("{first}server_token = tok-first\n")),
+            "tok-first"
+        );
+        assert!(read("server_address = 10.20.30.41:18200\n").is_empty());
+        assert_eq!(read(first), "tok-first");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_defaults_are_the_ones_of_the_common_client() {

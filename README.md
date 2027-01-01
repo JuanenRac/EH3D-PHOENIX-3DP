@@ -19,12 +19,12 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.2.3-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
-  <img src="https://img.shields.io/badge/Tests-1799-4CAF50.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1841-4CAF50.svg" alt="Tests">
 </p>
 
 ---
 
-**Honesty check - what actually runs today:** a Rust workspace of eight libraries and a command line program (`phoenix-3dp`) with 1799 tests that run on a computer. It reads STL, OBJ and 3MF models and checks them, holds a catalog of 120 printer profiles built from public data (none of them tried on a machine), writes G-code for the Marlin, Klipper, RepRapFirmware and Bambu dialects with temperature limits that refuse a value instead of cutting it down, and drives Moonraker and OctoPrint printers and the EH3D server, but only against simulators (in memory, and on a socket of this computer). It slices a closed model into flat layers with perimeters, a rectilinear infill and solid skins (a small slicer with grid and gyroid infill, bridges, plain supports, seams, variable width, a lift on travel, a skirt, a brim or a raft, a vase mode, slower short layers, retraction that follows the travel and an estimate of the time with acceleration; several materials divided by height with a purge tower, ironing of the top, pressure advance, layers that follow the shape, a first layer drawn in against the flared foot and a limit of the flow, but no painting of colours yet); the window, the docking frame of the suite with five workspaces (built with `--features gui`), has not been looked at on a screen by a person; nothing has run on a real printer.
+**Honesty check - what actually runs today:** a Rust workspace of nine libraries and a command line program (`phoenix-3dp`) with 1841 tests that run on a computer. It reads STL, OBJ and 3MF models and checks them, holds a catalog of 120 printer profiles built from public data (none of them tried on a machine), writes G-code for the Marlin, Klipper, RepRapFirmware and Bambu dialects with temperature limits that refuse a value instead of cutting it down, and drives Moonraker and OctoPrint printers and the EH3D server, but only against simulators (in memory, and on a socket of this computer). It slices a closed model into flat layers with perimeters, a rectilinear infill and solid skins (a small slicer with grid and gyroid infill, bridges, plain supports, seams, variable width, a lift on travel, a skirt, a brim or a raft, a vase mode, slower short layers, retraction that follows the travel and an estimate of the time with acceleration; several materials divided by height with a purge tower, ironing of the top, pressure advance, layers that follow the shape, a first layer drawn in against the flared foot and a limit of the flow, but no painting of colours yet); the window, the docking frame of the suite with five workspaces (built with `--features gui`), has not been looked at on a screen by a person; nothing has run on a real printer.
 
 ---
 
@@ -39,7 +39,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | Version | `0.2.3` |
 | Maturity | Functional |
-| Tests | 1799 |
+| Tests | 1841 |
 | Stack | Rust |
 | On real hardware | Not tried: nothing here has run on a printer, not even on a Bambu Lab A1 or a P1S. |
 
@@ -61,7 +61,7 @@ Each line is one part of this repository and the light says how far it is today.
 | Server link | 🟠 | the settings of the link and a client of the printer plugin of the server over the common client of the suite (login, renewal, retries, errors in eight languages), tried against a server in memory; never against the real server. |
 | Slicer | 🟡 | flat layers of a closed mesh, perimeters, rectilinear, grid or gyroid infill, solid skins, bridges, plain supports, seams, variable width, G-code per dialect, a preview by layers as data and an estimate of the time with acceleration; checked with properties on shapes from a fixed seed (the plastic laid down is the volume of the part, nothing leaves the bed, no temperature goes past a limit); no print has come out of it on a printer. |
 | Command line | 🟡 | `phoenix-3dp` (`printers`, `info`, `check-profile`, `convert`, `filaments`, `resins`, `slice`, `project`, `version`) runs the functions of the libraries and prints the result; every error comes back as a message and a non-zero exit code. |
-| Tests | 🟡 | 1799 tests pass (`cargo test --workspace`), with normal cases, edge cases, damaged input and a fixed seed wherever they are random. |
+| Tests | 🟡 | 1841 tests pass (`cargo test --workspace` + `cargo test --features gui`), with normal cases, edge cases, damaged input and a fixed seed wherever they are random. |
 | Security | 🟡 | Plain safe Rust (`forbid(unsafe_code)`): a limit is a refusal and never a trim; the token never prints; nothing panics on the files it is given; no independent review. |
 | Window | 🟠 | Written with `--features gui` as the docking frame of the suite, with five workspaces (Prepare, Review, Run, Setup and Compact) whose panels can be taken away, put back, moved, tabbed, floated and folded, and a menu bar: lists of printers and filaments with filters, the plan by layers with a slider, the queue of the server with a start that needs a confirmation, an emergency stop, shortcuts that can be changed, a picture mode (`--shot`), a 3D view of the bed with the parts as shaded solids, a panel of the parts with auto-orient and arrange, slicing in the background with the estimates, temperature limits that can be edited and a dark and a light look; the arrangement is kept in the settings file; the logic is tested without a screen and the README shows photographs of the window, taken by the program itself on a virtual screen, and drawings of the workspaces made from the model; no person has used the window on a real screen. A ribbon with four views sits under the menu bar, with the stop always first. |
 | Real hardware | 🔴 | Not tried: nothing here has run on a printer, not even on a Bambu Lab A1 or a P1S. |
@@ -245,6 +245,7 @@ You need a stable Rust toolchain (1.88 or newer). Clone EH3D-COMMON beside this 
 ```bash
 cargo build --release
 cargo test --workspace
+cargo test --features gui
 cargo run --release -- printers --search bambu
 cargo run --release -- info examples/cube-20mm.stl --printer bambu-lab-a1
 cargo run --release -- check-profile --file examples/my-printer.cfg --gcode examples/job-too-hot.gcode
@@ -256,7 +257,7 @@ In the window, the menu entries without a `key_` line take their keys from lines
 
 ## 🧪 Testing
 
-The suite has 1799 tests (`cargo test --workspace`, run on Windows and Linux in the CI), with a fixed seed wherever they are random. They check the normal cases, the edge cases and damaged input: cut files, garbage and hostile headers never panic, and no temperature of any printer of the catalog goes past its limit. The CI also runs `cargo fmt --all --check`, `cargo clippy` with warnings as errors and `python -I tools/ci_validate.py`.
+The suite has 1841 tests (`cargo test --workspace` + `cargo test --features gui`, run on Windows and Linux in the CI), with a fixed seed wherever they are random. They check the normal cases, the edge cases and damaged input: cut files, garbage and hostile headers never panic, and no temperature of any printer of the catalog goes past its limit. The CI also runs `cargo fmt --all --check`, `cargo clippy` with warnings as errors and `python -I tools/ci_validate.py`.
 
 ## 🏗️ Build & Release
 
@@ -378,10 +379,10 @@ EH3D-PHOENIX-3DP/
 
 **Known limits today**
 
-* The slicer is small: the supports are plain (no tree; the interface layers are only lines laid closer), the bridges are not tuned, several materials go by height only (no painting of colours, no offsets of the heads of a toolchanger), and no print has come out of it on a printer.
+* The slicer is small: the supports are simple (plain, or tree branches with `support_style = tree`, never printed; the interface layers are only lines laid closer), the bridges are not tuned, several materials go by height only (no painting of colours on a surface), and no print has come out of it on a printer.
 * No printer has been connected, not even the Bambu Lab A1 or P1S; every profile says `verified = false`.
 * The 3MF reader takes the mesh, the components and the production extension, the whole-triangle paint and the filament slots; regions such as modifiers and support blockers are left out, and nothing painted inside a triangle is read. The projects of other programs are never changed.
-* The drivers of Moonraker and OctoPrint have a plain HTTP transport, tried only against a socket of this computer and the simulators; no TLS; the WebSocket push of Moonraker, the SockJS push of OctoPrint and the stream of events of the server have only met servers in memory. The Bambu link, direct or through the server, has only met simulators: no real printer has been read or told anything, its upload of files and its camera have only met that simulator too, and the cloud of Bambu is not part of it.
+* The drivers of Moonraker and OctoPrint have a plain HTTP transport, tried only against a socket of this computer and the simulators; TLS only for an `https://` address with a pinned certificate (`myprinters_tls`, off by default); the WebSocket push of Moonraker, the SockJS push of OctoPrint and the stream of events of the server have only met servers in memory. The Bambu link, direct or through the server, has only met simulators: no real printer has been read or told anything, its upload of files and its camera have only met that simulator too, and the cloud of Bambu is not part of it.
 * The window (five workspaces in the docking frame of the suite) has not been looked at on a screen by a person; the pictures of the README are drawings made from its model.
 
 **Next**
@@ -389,7 +390,7 @@ EH3D-PHOENIX-3DP/
 * H1: the drawing of the 3D viewer with wgpu (its model exists) and the repair of meshes.
 * H2: a calibration cube printed on a real machine (the grid and gyroid infill, the seams, the variable width, the bridges and the plain supports are written and tested on shapes from a fixed seed).
 * H3: the editor of profiles with inheritance and the sync of profiles with the server.
-* H4 to H6: adaptive layer height and the rest of the quality settings, tree supports and advanced infill, and the painting of colours and the heads of a toolchanger.
+* H4 to H6: adaptive layer height and the rest of the quality settings, advanced infill and the painting of colours.
 * H7: the WebSocket push of the printers, the first real printer on the direct Bambu link, with its upload of files and its camera (both written and tried only against the simulator). The PrusaLink and Duet drivers are written and have only met a printer in memory that is written in this repository.
 * H8: profiles with evidence from real machines (a Bambu Lab A1 and a P1S are the first planned), the guided calibrations printed on a real machine (the command `calibrate` writes them and none has been printed) and a simulation of collisions that looks at the shapes and not only at the boxes of the parts (plates and the order of printing one part after another exist for the boxes). The whole plan is in `docs/ROADMAP.md`.
 

@@ -19,12 +19,12 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.2.3-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
-  <img src="https://img.shields.io/badge/Tests-1799-4CAF50.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1841-4CAF50.svg" alt="Tests">
 </p>
 
 ---
 
-**Verificação de honestidade - o que funciona mesmo hoje:** um espaço de trabalho Rust com oito bibliotecas e um programa de linha de comandos (`phoenix-3dp`) com 1799 testes que correm num computador. Lê e verifica modelos STL, OBJ e 3MF, tem um catálogo de 120 perfis de impressora feitos com dados públicos (nenhum testado numa máquina), escreve G-code para os dialetos Marlin, Klipper, RepRapFirmware e Bambu com limites de temperatura que recusam um valor em vez de o cortar, e comanda impressoras Moonraker e OctoPrint e o servidor EH3D, mas apenas contra simuladores (em memória e num socket deste computador). Corta um modelo fechado em camadas planas com perímetros, preenchimento retilíneo e peles sólidas (um fatiador pequeno com preenchimento em grelha e giroide, pontes, suportes simples, costuras, largura variável, elevação nas deslocações, skirt, brim ou raft, modo vaso, camadas curtas mais lentas, retração que acompanha a deslocação e uma estimativa do tempo com aceleração; vários materiais por altura com torre de purga, passagem a ferro do topo, avanço de pressão, camadas cuja altura segue a forma, uma primeira camada recolhida contra o pé de elefante e um limite do caudal, mas ainda sem pintura de cores); a janela, a moldura acoplável da suite com cinco áreas de trabalho (compilada com `--features gui`), não foi vista por uma pessoa num ecrã; nada correu numa impressora real.
+**Verificação de honestidade - o que funciona mesmo hoje:** um espaço de trabalho Rust com nove bibliotecas e um programa de linha de comandos (`phoenix-3dp`) com 1841 testes que correm num computador. Lê e verifica modelos STL, OBJ e 3MF, tem um catálogo de 120 perfis de impressora feitos com dados públicos (nenhum testado numa máquina), escreve G-code para os dialetos Marlin, Klipper, RepRapFirmware e Bambu com limites de temperatura que recusam um valor em vez de o cortar, e comanda impressoras Moonraker e OctoPrint e o servidor EH3D, mas apenas contra simuladores (em memória e num socket deste computador). Corta um modelo fechado em camadas planas com perímetros, preenchimento retilíneo e peles sólidas (um fatiador pequeno com preenchimento em grelha e giroide, pontes, suportes simples, costuras, largura variável, elevação nas deslocações, skirt, brim ou raft, modo vaso, camadas curtas mais lentas, retração que acompanha a deslocação e uma estimativa do tempo com aceleração; vários materiais por altura com torre de purga, passagem a ferro do topo, avanço de pressão, camadas cuja altura segue a forma, uma primeira camada recolhida contra o pé de elefante e um limite do caudal, mas ainda sem pintura de cores); a janela, a moldura acoplável da suite com cinco áreas de trabalho (compilada com `--features gui`), não foi vista por uma pessoa num ecrã; nada correu numa impressora real.
 
 ---
 
@@ -39,7 +39,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | Versão | `0.2.3` |
 | Maturidade | Funcional |
-| Testes | 1799 |
+| Testes | 1841 |
 | Tecnologias | Rust |
 | Em hardware real | Por testar: nada disto correu numa impressora, nem sequer numa Bambu Lab A1 ou numa P1S. |
 
@@ -61,7 +61,7 @@ Cada linha é uma parte deste repositório e a luz diz até onde chega hoje. É 
 | Ligação ao servidor | 🟠 | as definições da ligação e um cliente do plugin de impressoras do servidor sobre o cliente comum da suite (início de sessão, renovação, novas tentativas, erros em oito línguas), testado contra um servidor em memória; nunca contra o servidor real. |
 | Fatiador | 🟡 | camadas planas de uma malha fechada, perímetros, preenchimento retilíneo, em grelha ou giroide, peles sólidas, pontes, suportes simples, costuras, largura variável, G-code por dialeto, uma pré-visualização por camadas como dados e uma estimativa do tempo com aceleração; verificado com propriedades sobre formas de semente fixa (o plástico depositado é o volume da peça, nada sai da mesa, nenhuma temperatura ultrapassa um limite); nenhuma impressão saiu dele numa impressora. |
 | Linha de comandos | 🟡 | `phoenix-3dp` (`printers`, `info`, `check-profile`, `convert`, `filaments`, `resins`, `slice`, `project`, `version`) executa as funções das bibliotecas e imprime o resultado; cada erro volta como mensagem e código de saída diferente de zero. |
-| Testes | 🟡 | 1799 testes passam (`cargo test --workspace`), com casos normais, casos-limite, entradas danificadas e uma semente fixa onde há aleatoriedade. |
+| Testes | 🟡 | 1841 testes passam (`cargo test --workspace` + `cargo test --features gui`), com casos normais, casos-limite, entradas danificadas e uma semente fixa onde há aleatoriedade. |
 | Segurança | 🟡 | Rust seguro e simples (`forbid(unsafe_code)`): um limite é uma recusa e nunca um corte; o token nunca se imprime; nada entra em pânico com os ficheiros recebidos; sem revisão independente. |
 | Janela | 🟠 | Escrita com `--features gui` como a moldura acoplável da suite, com cinco áreas de trabalho (Preparar, Rever, Executar, Configurar e Compacto) cujos painéis podem ser retirados, repostos, movidos, agrupados em separadores, flutuar e recolher-se, e uma barra de menus: listas de impressoras e filamentos com filtros, o plano por camadas com um cursor, a fila do servidor com um arranque que pede confirmação, uma paragem de emergência, atalhos alteráveis, um modo de imagem (`--shot`), uma vista 3D da mesa com as peças como sólidos sombreados, um painel de peças com orientar automaticamente e organizar, fatiagem em segundo plano com estimativas, limites de temperatura editáveis e um aspeto escuro e um claro; a disposição guarda-se no ficheiro de configuração; a lógica é testada sem ecrã e o README mostra fotografias da janela, tiradas pelo próprio programa num ecrã virtual, e desenhos das áreas de trabalho feitos a partir do modelo; nenhuma pessoa usou a janela num ecrã real. Por baixo da barra de menus há um friso com quatro vistas, com a paragem sempre em primeiro. |
 | Hardware real | 🔴 | Por testar: nada disto correu numa impressora, nem sequer numa Bambu Lab A1 ou numa P1S. |
@@ -245,6 +245,7 @@ Precisas de uma cadeia de ferramentas Rust estável (1.88 ou posterior). Clona p
 ```bash
 cargo build --release
 cargo test --workspace
+cargo test --features gui
 cargo run --release -- printers --search bambu
 cargo run --release -- info examples/cube-20mm.stl --printer bambu-lab-a1
 cargo run --release -- check-profile --file examples/my-printer.cfg --gcode examples/job-too-hot.gcode
@@ -256,7 +257,7 @@ Na janela, as entradas dos menus sem linha `key_` recebem as teclas das linhas `
 
 ## 🧪 Testes
 
-O conjunto tem 1799 testes (`cargo test --workspace`, executados em Windows e Linux na CI), com semente fixa onde há aleatoriedade. Verificam os casos normais, os casos-limite e as entradas danificadas: ficheiros cortados, lixo e cabeçalhos hostis nunca entram em pânico, e nenhuma temperatura de nenhuma impressora do catálogo ultrapassa o seu limite. A CI também executa `cargo fmt --all --check`, `cargo clippy` com avisos como erros e `python -I tools/ci_validate.py`.
+O conjunto tem 1841 testes (`cargo test --workspace` + `cargo test --features gui`, executados em Windows e Linux na CI), com semente fixa onde há aleatoriedade. Verificam os casos normais, os casos-limite e as entradas danificadas: ficheiros cortados, lixo e cabeçalhos hostis nunca entram em pânico, e nenhuma temperatura de nenhuma impressora do catálogo ultrapassa o seu limite. A CI também executa `cargo fmt --all --check`, `cargo clippy` com avisos como erros e `python -I tools/ci_validate.py`.
 
 ## 🏗️ Compilação e publicação
 
@@ -378,10 +379,10 @@ EH3D-PHOENIX-3DP/
 
 **Limites conhecidos hoje**
 
-* O fatiador é pequeno: os suportes são simples (sem árvore; as camadas de interface são só linhas mais juntas), as pontes não estão afinadas, vários materiais só por altura (sem pintura de cores nem desvios das cabeças de um trocador de ferramentas), e nenhuma impressão saiu dele numa impressora.
+* O fatiador é pequeno: os suportes são simples (retos, ou ramos em árvore com `support_style = tree`, nunca impressos; as camadas de interface são só linhas mais juntas), as pontes não estão afinadas, vários materiais só por altura (sem pintura de cores sobre uma superfície), e nenhuma impressão saiu dele numa impressora.
 * Nenhuma impressora foi ligada, nem sequer a Bambu Lab A1 ou a P1S; todos os perfis dizem `verified = false`.
 * O leitor de 3MF aproveita a malha, os componentes e a extensão de produção, a pintura de triângulos inteiros e as ranhuras de filamento; as regiões como os modificadores e os bloqueadores de suportes ficam de fora, e a pintura de parte de um triângulo não é lida. Os projetos de outros programas nunca são alterados.
-* Os controladores de Moonraker e OctoPrint têm um transporte HTTP simples, experimentado só com uma porta deste computador e os simuladores; sem TLS; o envio por WebSocket do Moonraker, o do SockJS do OctoPrint e o fluxo de eventos do servidor só encontraram servidores em memória. A ligação Bambu, direta ou pelo servidor, só encontrou simuladores: nenhuma impressora real foi lida ou comandada, o envio de ficheiros e a câmara também só encontraram esse simulador, e a nuvem da Bambu não faz parte dela.
+* Os controladores de Moonraker e OctoPrint têm um transporte HTTP simples, experimentado só com uma porta deste computador e os simuladores; TLS só para um endereço `https://` com o certificado fixado (`myprinters_tls`, desligado por omissão); o envio por WebSocket do Moonraker, o do SockJS do OctoPrint e o fluxo de eventos do servidor só encontraram servidores em memória. A ligação Bambu, direta ou pelo servidor, só encontrou simuladores: nenhuma impressora real foi lida ou comandada, o envio de ficheiros e a câmara também só encontraram esse simulador, e a nuvem da Bambu não faz parte dela.
 * A janela (cinco áreas de trabalho na moldura acoplável da suite) não foi vista por uma pessoa num ecrã; as imagens do README são desenhos feitos a partir do seu modelo.
 
 **A seguir**
@@ -389,7 +390,7 @@ EH3D-PHOENIX-3DP/
 * H1: o desenho do visualizador 3D com wgpu (o seu modelo existe) e a reparação de malhas.
 * H2: um cubo de calibração impresso numa máquina real (o preenchimento em grelha e giroide, as costuras, a largura variável, as pontes e os suportes simples estão escritos e testados com formas de semente fixa).
 * H3: o editor de perfis com herança e a sincronização dos perfis com o servidor.
-* H4 a H6: a altura de camada adaptativa, o resto das definições de qualidade, os suportes em árvore e o preenchimento avançado, e a pintura de cores e as cabeças de um trocador de ferramentas.
+* H4 a H6: a altura de camada adaptativa, o resto das definições de qualidade, o preenchimento avançado e a pintura de cores.
 * H7: o envio por WebSocket das impressoras, a primeira impressora real na ligação direta Bambu, com o envio de ficheiros e a câmara (ambos escritos e experimentados só com o simulador). Os controladores de PrusaLink e Duet estão escritos e só encontraram uma impressora em memória escrita neste repositório.
 * H8: perfis com provas de máquinas reais (uma Bambu Lab A1 e uma P1S são as primeiras previstas), as calibrações guiadas impressas numa máquina real (o comando `calibrate` escreve-as e nenhuma foi impressa) e uma simulação de colisões que olhe para as formas e não só para as caixas das peças (as placas e a ordem de impressão de uma peça depois da outra existem para as caixas). O plano todo está em `docs/ROADMAP.md`.
 

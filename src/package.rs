@@ -12,6 +12,7 @@ use p3dp_formats::gcode3mf::{self, Plate, PlateFilament, SUFFIX};
 use p3dp_formats::png_write::encode_rgba;
 use p3dp_gcode::requires_package;
 use p3dp_slicer::Plan;
+use std::path::Path;
 
 /// The side of the picture of the plate and of the small one, in pixels.
 pub const PICTURE_SIDE: u32 = 256;
@@ -67,13 +68,31 @@ pub fn file_for(
 }
 
 /// Writes a file so that it is whole or not there: a temporary file beside it, then its name.
-pub fn write_whole(path: &str, bytes: &[u8]) -> Result<(), String> {
-    let tmp = format!("{path}.tmp-{}", std::process::id());
-    std::fs::write(&tmp, bytes).map_err(|e| format!("{tmp}: {e}"))?;
+pub fn write_whole(path: impl AsRef<Path>, bytes: &[u8]) -> Result<(), String> {
+    let path = path.as_ref();
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".tmp-{}", std::process::id()));
+    let tmp = std::path::PathBuf::from(tmp);
+    std::fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    // a file that only its owner may read stays so
+    #[cfg(unix)]
+    if let Ok(old) = std::fs::metadata(path) {
+        let _ = std::fs::set_permissions(&tmp, old.permissions());
+    }
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("{path}: {e}")
+        format!("{}: {e}", path.display())
     })
+}
+
+/// Changes a text file and writes it whole. Only a file that is not there counts as empty: one that cannot be read now (held by another program, or not UTF-8) is left as it is.
+pub fn rewrite_text(path: &Path, change: impl FnOnce(&str) -> String) -> Result<(), String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    write_whole(path, change(&text).as_bytes())
 }
 
 /// A picture of the plate seen from above: the lines of every layer, brighter the higher they are, on the bed of the printer. RGBA, `side` by `side`.
@@ -385,6 +404,19 @@ mod tests {
         assert!(file_for("a.gcode.3mf", &other, &g, &facts, Lang::En).is_err());
         let (_, told) = file_for("a.gcode", &other, &g, &facts, Lang::En).unwrap();
         assert_eq!(told, None);
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_left_as_they_are() {
+        let file = std::env::temp_dir().join(format!("p3dp-rewrite-{}.cfg", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        rewrite_text(&file, |t| format!("{t}a = 1\n")).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "a = 1\n");
+        let odd = [b'a', b'=', 0xff, b'\n'];
+        std::fs::write(&file, odd).unwrap();
+        assert!(rewrite_text(&file, |_| "b = 2\n".to_string()).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), odd);
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

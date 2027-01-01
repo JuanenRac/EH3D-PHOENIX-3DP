@@ -24,6 +24,10 @@ use p3dp_server_bridge::{
 pub struct DevicePanel {
     pub machines: Vec<PrinterInfo>,
     pub selected: Option<String>,
+    /// The machine of the setting `server_machine`: the one the jobs are for. Empty when the setting names none.
+    pub preferred: String,
+    /// The machine that was chosen, or that the setting names, and that the server does not list: none is chosen until it comes back or the person picks another.
+    pub gone: Option<String>,
     pub queue: Vec<JobInfo>,
     /// The jobs of every machine (the queue above is the one of the machine chosen): what the view of all the printers reads the progress from.
     pub all_jobs: Vec<JobInfo>,
@@ -237,12 +241,21 @@ impl DevicePanel {
 
     /// Forgets what was read (when the server is let go).
     pub fn clear(&mut self) {
-        *self = DevicePanel::with_policy(self.policy);
+        *self = DevicePanel {
+            preferred: std::mem::take(&mut self.preferred),
+            ..DevicePanel::with_policy(self.policy)
+        };
     }
 
     /// The single view of all the printers the server lists.
     pub fn fleet(&self) -> Vec<crate::fleet_view::FleetRow> {
         crate::fleet_view::rows(&self.machines, &self.all_jobs)
+    }
+
+    /// Whether what the tab shows is made up: the machine chosen has a connection that reaches no printer. A connection that is not known counts as a real one.
+    pub fn simulated(&self) -> bool {
+        self.machine()
+            .is_some_and(|m| matches!(m.connection.as_str(), "demo" | "sim"))
     }
 
     /// The machine chosen, as the server lists it.
@@ -252,36 +265,38 @@ impl DevicePanel {
     }
 
     /// Reads the machines, and for the one chosen its queue, heaters and layer. Without a client everything is cleared. The first failure is kept and the rest is left as it was read.
-    pub fn refresh(&mut self, client: Option<&mut ServerClient>) {
+    /// `true` when the machines and what is shown of the chosen one were read now; `false` leaves what was read before.
+    pub fn refresh(&mut self, client: Option<&mut ServerClient>) -> bool {
         let Some(c) = client else {
             self.clear();
-            return;
+            return false;
         };
         self.error = None;
         self.refresh_needed = false;
         match c.printers() {
             Ok(list) => self.machines = list,
-            Err(e) => return self.fail(e),
+            Err(e) => {
+                self.fail(e);
+                return false;
+            }
         }
         // the progress of every machine, for the view of all the printers: a view only, so a failure here leaves it without progress and is not an error of the tab
         self.all_jobs = c.queue(None).unwrap_or_default();
-        let keep = self
-            .selected
-            .as_ref()
-            .is_some_and(|s| self.machines.iter().any(|m| &m.id == s));
-        if !keep {
-            self.selected = self.machines.first().map(|m| m.id.clone());
-        }
+        self.choose();
         let Some(id) = self.selected.clone() else {
+            self.asking = None;
             self.queue.clear();
             self.heaters.clear();
             self.layer = None;
-            return;
+            return true;
         };
         let online = self.machine().is_some_and(|m| m.online);
         match c.queue(Some(&id)) {
             Ok(q) => self.queue = q,
-            Err(e) => return self.fail(e),
+            Err(e) => {
+                self.fail(e);
+                return false;
+            }
         }
         if self
             .asking
@@ -295,10 +310,40 @@ impl DevicePanel {
         if online {
             match c.temperatures(&id) {
                 Ok(h) => self.heaters = h,
-                Err(e) => return self.fail(e),
+                Err(e) => {
+                    self.fail(e);
+                    return false;
+                }
             }
             // a printer that is not printing has no layer: that is not a failure
             self.layer = c.layer(&id).ok();
+        }
+        true
+    }
+
+    /// Keeps the machine chosen while the server lists it. With none, the one of `server_machine` is taken, and with no such setting the first. A machine that was wanted and is
+    /// not listed is never replaced by another: none is chosen and `gone` names it.
+    fn choose(&mut self) {
+        let machines = &self.machines;
+        let listed = |id: &str| machines.iter().any(|m| m.id == id);
+        if let Some(chosen) = self.selected.take() {
+            if listed(&chosen) {
+                self.selected = Some(chosen);
+                return;
+            }
+            self.gone = Some(chosen);
+        }
+        let wanted = self
+            .gone
+            .clone()
+            .or_else(|| (!self.preferred.is_empty()).then(|| self.preferred.clone()));
+        match wanted {
+            Some(id) if listed(&id) => {
+                self.selected = Some(id);
+                self.gone = None;
+            }
+            Some(id) => self.gone = Some(id),
+            None => self.selected = machines.first().map(|m| m.id.clone()),
         }
     }
 
@@ -306,6 +351,7 @@ impl DevicePanel {
     pub fn select(&mut self, id: &str) -> bool {
         if self.machines.iter().any(|m| m.id == id) {
             self.selected = Some(id.to_string());
+            self.gone = None;
             self.asking = None;
             true
         } else {
@@ -443,7 +489,13 @@ impl DevicePanel {
         gcode: &str,
         profile_limits: &TempLimits,
     ) -> Option<JobInfo> {
-        let id = self.selected.clone()?;
+        let Some(id) = self.selected.clone() else {
+            if let Some(gone) = &self.gone {
+                let why = format!("the machine {gone} is not listed by the server: choose one");
+                self.fail(BridgeError::Invalid(why));
+            }
+            return None;
+        };
         let server_limits = self.machine().and_then(|m| m.limits);
         let c = client?;
         let limits = match server_limits {
@@ -566,6 +618,67 @@ mod tests {
         assert_eq!(d.enqueue(None, "x", SAFE, &limits()), None);
         assert!(d.question(Lang::En).is_none());
         assert!(d.lines(Lang::En).is_empty());
+    }
+
+    #[test]
+    fn a_read_that_fails_says_so_and_so_does_one_that_works() {
+        let mut d = DevicePanel::new();
+        let (mut good, _sim) = client(TOKEN);
+        assert!(d.refresh(Some(&mut good)));
+        let (mut bad, _sim) = client("not-the-token-of-this-server");
+        assert!(!d.refresh(Some(&mut bad)));
+        assert!(!d.machines.is_empty(), "what was read stays on view");
+    }
+
+    #[test]
+    fn the_machine_of_the_settings_is_chosen_and_one_that_goes_is_not_replaced() {
+        let (mut c, sim) = client(TOKEN);
+        let mut d = DevicePanel::new();
+        d.preferred = "mk4-1".to_string();
+        d.refresh(Some(&mut c));
+        assert_eq!(d.selected.as_deref(), Some("mk4-1"));
+        d.clear();
+        assert_eq!(d.preferred, "mk4-1", "the setting survives a clear");
+        d.refresh(Some(&mut c));
+        assert_eq!(d.selected.as_deref(), Some("mk4-1"));
+        // it goes from the list: nothing else is chosen, and nothing is queued for another
+        let mk4 = sim.with_state(|s| s.machines.remove(1));
+        d.refresh(Some(&mut c));
+        assert_eq!(d.selected, None);
+        assert_eq!(d.gone.as_deref(), Some("mk4-1"));
+        assert_eq!(d.enqueue(Some(&mut c), "cube", SAFE, &limits()), None);
+        assert!(d.error_text(Lang::En).unwrap().contains("mk4-1"));
+        d.refresh(Some(&mut c));
+        assert_eq!(d.selected, None);
+        // it comes back and is chosen again
+        sim.with_state(|s| s.machines.insert(1, mk4));
+        d.refresh(Some(&mut c));
+        assert_eq!(d.selected.as_deref(), Some("mk4-1"));
+        assert_eq!(d.gone, None);
+        // a setting that names a machine that is not there chooses none
+        let mut d = DevicePanel::new();
+        d.preferred = "other".to_string();
+        d.refresh(Some(&mut c));
+        assert_eq!(d.selected, None);
+        assert_eq!(d.gone.as_deref(), Some("other"));
+        assert!(d.select("p1s-1"));
+        assert_eq!(d.gone, None);
+    }
+
+    #[test]
+    fn a_machine_with_a_real_connection_is_never_called_simulated() {
+        let (mut c, sim) = client(TOKEN);
+        let mut d = DevicePanel::new();
+        d.refresh(Some(&mut c));
+        assert!(
+            d.simulated(),
+            "the machine in memory has the connection demo"
+        );
+        for real in ["moonraker", "octoprint", "bambu_lan", "something new"] {
+            sim.with_state(|s| s.machines[0].connection = real.to_string());
+            d.refresh(Some(&mut c));
+            assert!(!d.simulated(), "{real}");
+        }
     }
 
     #[test]

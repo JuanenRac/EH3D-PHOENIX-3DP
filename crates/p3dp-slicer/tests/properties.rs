@@ -58,6 +58,64 @@ fn ring_point(n: usize, i: usize, r: f64, z: f64) -> [f64; 3] {
     [r * a.cos(), r * a.sin(), z]
 }
 
+/// Two bodies of one mesh that lie over each other are told: the part they share would be left empty.
+#[test]
+fn two_bodies_that_overlap_in_one_mesh_are_told() {
+    let soup = |shift: f64| -> Mesh {
+        let c = cube(10.0);
+        let mut all: Vec<Tri> = Vec::new();
+        for s in [0.0, shift] {
+            all.extend(c.triangles.iter().map(|t| {
+                t.map(|i| {
+                    let v = c.vertices[i as usize].mm();
+                    [v[0] + s, v[1] + s / 2.0, v[2]]
+                })
+            }));
+        }
+        mesh_of(&all)
+    };
+    let machine = machine(Dialect::Marlin);
+    let told = plan(&soup(5.0), &machine, &SliceConfig::default()).unwrap();
+    assert!(
+        told.warnings
+            .contains(&p3dp_slicer::Warning::OverlappingBodies { layer: 0 }),
+        "{:?}",
+        told.warnings
+    );
+    let apart = plan(&soup(30.0), &machine, &SliceConfig::default()).unwrap();
+    assert!(apart.warnings.is_empty(), "{:?}", apart.warnings);
+}
+
+/// The walls of a tube that are thinner than the lines of its two faces need are told or refused; a wall with room for them is not.
+#[test]
+fn a_thin_wall_of_a_hollow_part_is_told_and_one_with_room_is_not() {
+    let machine = machine(Dialect::Marlin);
+    let refuse = SliceConfig {
+        thin_regions: p3dp_slicer::ThinRegions::Refuse,
+        ..SliceConfig::default()
+    };
+    for wall in [0.4, 0.8, 1.2] {
+        let tube = prism(64, 15.0, 15.0 - wall, 2.0);
+        let told = plan(&tube, &machine, &SliceConfig::default()).unwrap();
+        assert!(
+            !told.warnings.is_empty(),
+            "a wall of {wall} mm was not told"
+        );
+        assert!(
+            matches!(
+                plan(&tube, &machine, &refuse),
+                Err(SliceError::ThinRegion { layer: 0 })
+            ),
+            "a wall of {wall} mm was not refused"
+        );
+    }
+    for wall in [2.0, 5.0] {
+        let tube = prism(64, 15.0, 15.0 - wall, 2.0);
+        let whole = plan(&tube, &machine, &refuse).unwrap();
+        assert!(whole.warnings.is_empty(), "a wall of {wall} mm was told");
+    }
+}
+
 /// A prism whose section is a regular polygon of `n` sides (counter-clockwise from above), with a hole of radius `hole` when it is not zero.
 fn prism(n: usize, radius: f64, hole: f64, height: f64) -> Mesh {
     let mut soup: Vec<Tri> = Vec::new();
@@ -955,4 +1013,18 @@ fn the_times_with_acceleration_lie_between_the_plain_time_and_the_stop_and_go_ti
         .0
         .flat_estimated_seconds();
     assert!(huge >= flat && huge < flat * 1.5, "{huge} {flat}");
+}
+
+#[test]
+fn a_part_that_the_elephant_foot_takes_off_the_first_layer_is_told() {
+    let cfg = SliceConfig {
+        elephant_foot_mm: 1.6,
+        // a wall wider than the foot, or the settings are refused
+        perimeters: 4,
+        ..SliceConfig::default()
+    };
+    let p = plan(&block(3.0, 3.0, 2.0), &machine(Dialect::Marlin), &cfg).unwrap();
+    assert!(p
+        .warnings
+        .contains(&p3dp_slicer::Warning::ThinRegion { layer: 0 }));
 }

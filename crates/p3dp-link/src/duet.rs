@@ -334,7 +334,17 @@ impl<T: HttpTransport> PrinterDriver for DuetDriver<T> {
             first_number(heat.get("chamberHeaters")),
             Zone::Chamber,
         ));
-        let job_state = state_map::rrf(&raw);
+        let mut job_state = state_map::rrf(&raw);
+        // changing tool in the middle of a job is still that job: it stays in view and can be cancelled
+        if raw.eq_ignore_ascii_case("changingTool")
+            && self
+                .model("job")?
+                .path(&["file", "fileName"])
+                .and_then(Value::as_str)
+                .is_some_and(|name| !name.is_empty())
+        {
+            job_state = JobState::Printing;
+        }
         let job = if job_state.is_active() {
             let j = self.model("job")?;
             let name = j
@@ -533,6 +543,21 @@ mod tests {
 
     fn status(word: &str) -> Result<HttpResponse, LinkError> {
         ok(&format!(r#"{{"result":{{"status":"{word}"}}}}"#))
+    }
+
+    #[test]
+    fn a_change_of_tool_in_the_middle_of_a_job_is_still_printing() {
+        let job = || ok(r#"{"result":{"file":{"fileName":"0:/gcodes/a.gcode","size":100}}}"#);
+        let mut d = driver(vec![
+            status("changingTool"),
+            ok(r#"{"result":{}}"#),
+            ok(r#"{"result":[]}"#),
+            job(),
+            job(),
+        ]);
+        let s = d.status().unwrap();
+        assert_eq!(s.state, JobState::Printing);
+        assert_eq!(s.job.map(|j| j.file), Some("a.gcode".to_string()));
     }
 
     #[test]

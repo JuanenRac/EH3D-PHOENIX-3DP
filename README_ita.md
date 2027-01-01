@@ -19,12 +19,12 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.2.3-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
-  <img src="https://img.shields.io/badge/Tests-1799-4CAF50.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-1841-4CAF50.svg" alt="Tests">
 </p>
 
 ---
 
-**Controllo di onestà - ciò che funziona davvero oggi:** un workspace Rust con otto librerie e un programma a riga di comando (`phoenix-3dp`) con 1799 test che girano su un computer. Legge e controlla modelli STL, OBJ e 3MF, contiene un catalogo di 120 profili di stampante costruiti da dati pubblici (nessuno provato su una macchina), scrive G-code per i dialetti Marlin, Klipper, RepRapFirmware e Bambu con limiti di temperatura che rifiutano un valore invece di tagliarlo, e pilota stampanti Moonraker e OctoPrint e il server EH3D, ma solo contro simulatori (in memoria e su un socket di questo computer). Taglia un modello chiuso in strati piani con perimetri, riempimento rettilineo e pelli piene (un piccolo slicer con riempimento a griglia e giroide, ponti, supporti semplici, giunzioni, larghezza variabile, sollevamento negli spostamenti, skirt, brim o raft, modalità vaso, strati corti rallentati, retrazione che segue lo spostamento e una stima del tempo con accelerazione; più materiali per altezza con torre di spurgo, stiratura della parte alta, pressure advance, strati la cui altezza segue la forma, un primo strato rientrato contro il piede d'elefante e un limite della portata, ma ancora niente pittura dei colori); la finestra, il telaio ancorabile della suite con cinque aree di lavoro (compilata con `--features gui`), non è stata vista su uno schermo da una persona; nulla è stato eseguito su una stampante reale.
+**Controllo di onestà - ciò che funziona davvero oggi:** un workspace Rust con nove librerie e un programma a riga di comando (`phoenix-3dp`) con 1841 test che girano su un computer. Legge e controlla modelli STL, OBJ e 3MF, contiene un catalogo di 120 profili di stampante costruiti da dati pubblici (nessuno provato su una macchina), scrive G-code per i dialetti Marlin, Klipper, RepRapFirmware e Bambu con limiti di temperatura che rifiutano un valore invece di tagliarlo, e pilota stampanti Moonraker e OctoPrint e il server EH3D, ma solo contro simulatori (in memoria e su un socket di questo computer). Taglia un modello chiuso in strati piani con perimetri, riempimento rettilineo e pelli piene (un piccolo slicer con riempimento a griglia e giroide, ponti, supporti semplici, giunzioni, larghezza variabile, sollevamento negli spostamenti, skirt, brim o raft, modalità vaso, strati corti rallentati, retrazione che segue lo spostamento e una stima del tempo con accelerazione; più materiali per altezza con torre di spurgo, stiratura della parte alta, pressure advance, strati la cui altezza segue la forma, un primo strato rientrato contro il piede d'elefante e un limite della portata, ma ancora niente pittura dei colori); la finestra, il telaio ancorabile della suite con cinque aree di lavoro (compilata con `--features gui`), non è stata vista su uno schermo da una persona; nulla è stato eseguito su una stampante reale.
 
 ---
 
@@ -39,7 +39,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | Versione | `0.2.3` |
 | Maturità | Funzionale |
-| Test | 1799 |
+| Test | 1841 |
 | Stack tecnologico | Rust |
 | Su hardware reale | Non provato: nulla di tutto ciò è stato eseguito su una stampante, nemmeno su una Bambu Lab A1 o una P1S. |
 
@@ -61,7 +61,7 @@ Ogni riga è una parte di questo repository e il semaforo dice a che punto è og
 | Collegamento al server | 🟠 | le impostazioni del collegamento e un client del plugin delle stampanti del server sopra il client comune della suite (accesso, rinnovo, nuovi tentativi, errori in otto lingue), provato contro un server in memoria; mai contro il server reale. |
 | Slicer | 🟡 | strati piani di una mesh chiusa, perimetri, riempimento rettilineo, a griglia o giroide, pelli piene, ponti, supporti semplici, giunzioni, larghezza variabile, G-code per dialetto, un'anteprima per strati come dati e una stima del tempo con accelerazione; verificato con proprietà su forme a seme fisso (la plastica depositata è il volume del pezzo, nulla esce dal piatto, nessuna temperatura supera un limite); nessuna stampa ne è uscita su una stampante. |
 | Riga di comando | 🟡 | `phoenix-3dp` (`printers`, `info`, `check-profile`, `convert`, `filaments`, `resins`, `slice`, `project`, `version`) esegue le funzioni delle librerie e stampa il risultato; ogni errore torna come messaggio e codice di uscita diverso da zero. |
-| Test | 🟡 | 1799 test passano (`cargo test --workspace`), con casi normali, casi limite, input danneggiati e un seme fisso dove c'è casualità. |
+| Test | 🟡 | 1841 test passano (`cargo test --workspace` + `cargo test --features gui`), con casi normali, casi limite, input danneggiati e un seme fisso dove c'è casualità. |
 | Sicurezza | 🟡 | Rust sicuro e semplice (`forbid(unsafe_code)`): un limite è un rifiuto e mai un taglio; il token non si stampa mai; nulla va in panico con i file ricevuti; nessuna revisione indipendente. |
 | Finestra | 🟠 | Scritta con `--features gui` come telaio ancorabile della suite, con cinque aree di lavoro (Prepara, Verifica, Esegui, Configura e Compatto) i cui pannelli si possono togliere, rimettere, spostare, raggruppare in schede, far fluttuare e ripiegare, e una barra dei menu: elenchi di stampanti e filamenti con filtri, il piano per strati con un cursore, la coda del server con un avvio che chiede conferma, un arresto di emergenza, scorciatoie modificabili, una modalità immagine (`--shot`), una vista 3D del piano con i pezzi come solidi ombreggiati, un pannello dei pezzi con orienta in automatico e disponi, elaborazione in background con stime, limiti di temperatura modificabili e un aspetto scuro e uno chiaro; la disposizione è conservata nel file delle impostazioni; la logica è testata senza schermo e il README mostra fotografie della finestra, scattate dal programma stesso su uno schermo virtuale, e disegni delle aree di lavoro fatti dal modello; nessuna persona ha usato la finestra su uno schermo reale. Sotto la barra dei menu c'è una barra multifunzione con quattro viste, l'arresto sempre per primo. |
 | Hardware reale | 🔴 | Non provato: nulla di tutto ciò è stato eseguito su una stampante, nemmeno su una Bambu Lab A1 o una P1S. |
@@ -245,6 +245,7 @@ Serve una toolchain Rust stabile (1.88 o successiva). Clona prima EH3D-COMMON ac
 ```bash
 cargo build --release
 cargo test --workspace
+cargo test --features gui
 cargo run --release -- printers --search bambu
 cargo run --release -- info examples/cube-20mm.stl --printer bambu-lab-a1
 cargo run --release -- check-profile --file examples/my-printer.cfg --gcode examples/job-too-hot.gcode
@@ -256,7 +257,7 @@ Nella finestra, le voci dei menu senza riga `key_` prendono i tasti dalle righe 
 
 ## 🧪 Test
 
-La suite ha 1799 test (`cargo test --workspace`, eseguiti su Windows e Linux nella CI), con seme fisso dove c'è casualità. Verificano i casi normali, i casi limite e gli input danneggiati: file tagliati, rumore e intestazioni ostili non vanno mai in panico, e nessuna temperatura di nessuna stampante del catalogo supera il suo limite. La CI esegue anche `cargo fmt --all --check`, `cargo clippy` con gli avvisi come errori e `python -I tools/ci_validate.py`.
+La suite ha 1841 test (`cargo test --workspace` + `cargo test --features gui`, eseguiti su Windows e Linux nella CI), con seme fisso dove c'è casualità. Verificano i casi normali, i casi limite e gli input danneggiati: file tagliati, rumore e intestazioni ostili non vanno mai in panico, e nessuna temperatura di nessuna stampante del catalogo supera il suo limite. La CI esegue anche `cargo fmt --all --check`, `cargo clippy` con gli avvisi come errori e `python -I tools/ci_validate.py`.
 
 ## 🏗️ Compilazione e rilascio
 
@@ -378,10 +379,10 @@ EH3D-PHOENIX-3DP/
 
 **Limiti noti oggi**
 
-* Lo slicer è piccolo: i supporti sono semplici (niente albero; gli strati di interfaccia sono solo linee più fitte), i ponti non sono rifiniti, più materiali solo per altezza (niente pittura dei colori né scostamenti delle teste di un cambio utensile), e nessuna stampa ne è uscita su una stampante.
+* Lo slicer è piccolo: i supporti sono semplici (diritti, o rami ad albero con `support_style = tree`, mai stampati; gli strati di interfaccia sono solo linee più fitte), i ponti non sono rifiniti, più materiali solo per altezza (niente pittura dei colori su una superficie), e nessuna stampa ne è uscita su una stampante.
 * Nessuna stampante è stata collegata, nemmeno la Bambu Lab A1 o la P1S; ogni profilo dice `verified = false`.
 * Il lettore 3MF prende la mesh, i componenti e l'estensione di produzione, la pittura di triangoli interi e gli slot del filamento; le regioni come i modificatori e i blocchi dei supporti restano fuori, e la pittura di una parte di triangolo non viene letta. I progetti di altri programmi non vengono mai modificati.
-* I driver di Moonraker e OctoPrint hanno un trasporto HTTP semplice, provato solo con una porta di questo computer e i simulatori; niente TLS; la spinta via WebSocket di Moonraker, quella via SockJS di OctoPrint e il flusso di eventi del server hanno incontrato solo server in memoria. Il collegamento Bambu, diretto o tramite il server, ha incontrato solo simulatori: nessuna stampante vera è stata letta o comandata, anche il caricamento dei file e la telecamera hanno incontrato solo quel simulatore, e il cloud di Bambu non ne fa parte.
+* I driver di Moonraker e OctoPrint hanno un trasporto HTTP semplice, provato solo con una porta di questo computer e i simulatori; TLS solo per un indirizzo `https://` con il certificato fissato (`myprinters_tls`, spento di default); la spinta via WebSocket di Moonraker, quella via SockJS di OctoPrint e il flusso di eventi del server hanno incontrato solo server in memoria. Il collegamento Bambu, diretto o tramite il server, ha incontrato solo simulatori: nessuna stampante vera è stata letta o comandata, anche il caricamento dei file e la telecamera hanno incontrato solo quel simulatore, e il cloud di Bambu non ne fa parte.
 * La finestra (cinque aree di lavoro nel telaio ancorabile della suite) non è stata vista su uno schermo da una persona; le immagini del README sono disegni fatti dal suo modello.
 
 **Prossimi passi**
@@ -389,7 +390,7 @@ EH3D-PHOENIX-3DP/
 * H1: il disegno del visualizzatore 3D con wgpu (il suo modello esiste) e la riparazione delle mesh.
 * H2: un cubo di calibrazione stampato su una macchina reale (il riempimento a griglia e giroide, le giunzioni, la larghezza variabile, i ponti e i supporti semplici sono scritti e provati su forme a seme fisso).
 * H3: l'editor dei profili con ereditarietà e la sincronizzazione dei profili con il server.
-* Da H4 a H6: l'altezza di strato adattiva, il resto delle impostazioni di qualità, i supporti ad albero e il riempimento avanzato, e la pittura dei colori e le teste di un cambio utensile.
+* Da H4 a H6: l'altezza di strato adattiva, il resto delle impostazioni di qualità, il riempimento avanzato e la pittura dei colori.
 * H7: la spinta via WebSocket delle stampanti, la prima stampante vera sul collegamento diretto Bambu, con il caricamento dei file e la telecamera (entrambi scritti e provati solo con il simulatore). I driver di PrusaLink e Duet sono scritti e hanno incontrato solo una stampante in memoria scritta in questo repository.
 * H8: profili con prove di macchine reali (una Bambu Lab A1 e una P1S sono le prime previste), le calibrazioni guidate stampate su una macchina vera (il comando `calibrate` le scrive e nessuna è stata stampata) e una simulazione delle collisioni che guardi le forme e non solo le scatole dei pezzi (i piatti e l'ordine di stampa di un pezzo dopo l'altro esistono per le scatole). L'intero piano è in `docs/ROADMAP.md`.
 

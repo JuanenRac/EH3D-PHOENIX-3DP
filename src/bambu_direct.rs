@@ -570,8 +570,8 @@ fn lock(m: &Mutex<Snapshot>) -> MutexGuard<'_, Snapshot> {
 }
 
 enum Message {
-    /// An order and the switches that were on when it was asked for.
-    Order(Order, Switches),
+    /// An order, the switches that were on when it was asked for and whether the conversation was open then.
+    Order(Order, Switches, bool),
     Quit,
 }
 
@@ -673,7 +673,7 @@ impl DirectLink {
         }
         // the switches go with the order: the thread checks again against the state it has when it writes
         self.tx
-            .send(Message::Order(order, self.switches))
+            .send(Message::Order(order, self.switches, true))
             .map_err(|_| Refusal::NotConnected)
     }
 
@@ -696,7 +696,7 @@ impl DirectLink {
         }
         for order in orders {
             self.tx
-                .send(Message::Order(order, switches))
+                .send(Message::Order(order, switches, true))
                 .map_err(|_| Refusal::NotConnected)?;
         }
         Ok(())
@@ -717,8 +717,14 @@ impl DirectLink {
     /// The stop: written at once on the open conversation and also on a connection of its own, so it neither waits behind a reading nor depends on one of the two. A stop that
     /// arrives twice stops once.
     pub fn stop(&self) {
-        lock(&self.shared).stop = Some(Delivery::Sending);
-        let _ = self.tx.send(Message::Order(Order::Stop, self.switches));
+        let open = {
+            let mut s = lock(&self.shared);
+            s.stop = Some(Delivery::Sending);
+            s.phase == Phase::Connected
+        };
+        let _ = self
+            .tx
+            .send(Message::Order(Order::Stop, self.switches, open));
         let mut target = self.target.clone();
         // after a first connection the certificate is known: the stop goes only to it
         if let Some(print) = lock(&self.shared)
@@ -733,19 +739,16 @@ impl DirectLink {
         thread::spawn(move || {
             let sent = send_once(&mut *connectors(), &target, &Order::Stop);
             let mut s = lock(&shared);
-            s.outcome = Some(match sent {
-                Ok(()) => {
-                    s.stop = Some(Delivery::Written);
-                    Outcome::Sent(Order::Stop.short())
-                }
+            match sent {
+                Ok(()) => stop_written(&mut s),
                 Err(problem) => {
-                    s.problem = Some(problem);
                     if s.stop != Some(Delivery::Written) {
+                        s.problem = Some(problem);
                         s.stop = Some(Delivery::Failed);
                     }
-                    Outcome::Failed(Order::Stop.short())
+                    stop_lost(&mut s, Order::Stop.short());
                 }
-            });
+            }
         });
     }
 
@@ -762,6 +765,19 @@ impl Drop for DirectLink {
     fn drop(&mut self) {
         // the window does not wait: the thread ends by itself
         let _ = self.tx.send(Message::Quit);
+    }
+}
+
+/// One of the two ways of the stop wrote it: the stop arrived, whatever became of the other.
+fn stop_written(s: &mut Snapshot) {
+    s.stop = Some(Delivery::Written);
+    s.outcome = Some(Outcome::Sent(Order::Stop.short()));
+}
+
+/// One of the two ways of the stop failed. It is told only while the other has not written it: a failure does not unsay a stop that arrived.
+fn stop_lost(s: &mut Snapshot, what: String) {
+    if s.stop != Some(Delivery::Written) {
+        s.outcome = Some(Outcome::Failed(what));
     }
 }
 
@@ -840,6 +856,8 @@ impl Worker {
                 .recv_timeout(how_long.saturating_sub(start.elapsed()))
             {
                 Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return true,
+                // the stop has a connection of its own, which says what became of it
+                Ok(Message::Order(Order::Stop, ..)) => {}
                 Ok(Message::Order(..)) => {
                     lock(&self.shared).outcome = Some(Outcome::Refused(Refusal::NotConnected));
                 }
@@ -856,7 +874,14 @@ impl Worker {
             loop {
                 match self.rx.try_recv() {
                     Ok(Message::Quit) | Err(mpsc::TryRecvError::Disconnected) => return true,
-                    Ok(Message::Order(order, switches)) => {
+                    Ok(Message::Order(order, switches, open)) => {
+                        // a stop that waited for the conversation to open and that the other way already wrote is not written again: a late copy could stop a print started since
+                        if order == Order::Stop
+                            && !open
+                            && lock(&self.shared).stop == Some(Delivery::Written)
+                        {
+                            continue;
+                        }
                         // the order was checked when it was asked for; it is checked again against what the printer says now
                         let outcome = match check(&order, &switches, &self.limits, session.state())
                         {
@@ -868,10 +893,15 @@ impl Worker {
                         };
                         let failed = matches!(outcome, Outcome::Failed(_));
                         let written = matches!(outcome, Outcome::Sent(_));
-                        if written && order == Order::Stop {
-                            lock(&self.shared).stop = Some(Delivery::Written);
+                        match outcome {
+                            Outcome::Sent(_) if order == Order::Stop => {
+                                stop_written(&mut lock(&self.shared));
+                            }
+                            Outcome::Failed(what) if order == Order::Stop => {
+                                stop_lost(&mut lock(&self.shared), what);
+                            }
+                            other => lock(&self.shared).outcome = Some(other),
                         }
-                        lock(&self.shared).outcome = Some(outcome);
                         if failed {
                             return false;
                         }
@@ -910,5 +940,30 @@ impl Worker {
                 return false;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stop_that_one_way_wrote_stays_sent_when_the_other_fails() {
+        let mut s = Snapshot {
+            phase: Phase::Connected,
+            state: BambuState::new(),
+            problem: None,
+            remember: None,
+            first_seen: None,
+            outcome: None,
+            stop: Some(Delivery::Sending),
+            heat_off_at: [None; 2],
+        };
+        stop_lost(&mut s, "lost".to_string());
+        assert_eq!(s.outcome, Some(Outcome::Failed("lost".to_string())));
+        stop_written(&mut s);
+        stop_lost(&mut s, "lost".to_string());
+        assert_eq!(s.stop, Some(Delivery::Written));
+        assert_eq!(s.outcome, Some(Outcome::Sent(Order::Stop.short())));
     }
 }
