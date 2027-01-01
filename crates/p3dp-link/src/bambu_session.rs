@@ -240,8 +240,18 @@ impl BambuSession {
         self.send(&Packet::PingReq)
     }
 
-    /// Publishes an order. It does not ask whether it is allowed: `bambu_orders::check` comes first.
+    /// Publishes an order. It does not ask whether it is allowed: `bambu_orders::check` comes first. A stop is followed by the orders that set the nozzle and the bed to
+    /// zero: they are not asked of the gate either, because the printer still says it is printing and turning a heater off is always allowed.
     pub fn publish(&mut self, order: &Order) -> Result<(), LinkError> {
+        self.publish_one(order)?;
+        if *order == Order::Stop {
+            self.publish_one(&Order::Nozzle(0))?;
+            self.publish_one(&Order::Bed(0))?;
+        }
+        Ok(())
+    }
+
+    fn publish_one(&mut self, order: &Order) -> Result<(), LinkError> {
         let n = self.next_sequence();
         let text = payload(n, order)?;
         self.publish_text(text)
@@ -384,6 +394,22 @@ mod tests {
         assert_eq!(s.state().state, Some(JobState::Paused));
         s.close();
         assert_eq!(printer.seen().open, 0);
+    }
+
+    #[test]
+    fn a_stop_also_sets_the_heaters_to_zero() {
+        let mut printer = SimPrinter::new(CERT, SERIAL, CODE);
+        let mut m = Machine::idle();
+        m.gcode_state = "RUNNING".to_string();
+        printer.set_machine(m);
+        let mut s = BambuSession::open(&mut printer, &target(pinned())).unwrap();
+        s.publish(&Order::Stop).unwrap();
+        assert_eq!(printer.seen().controls, vec!["stop"]);
+        let orders = printer.seen().orders;
+        assert_eq!(orders.len(), 2, "{orders:?}");
+        assert!(orders[0].contains("M104 S0"), "{orders:?}");
+        assert!(orders[1].contains("M140 S0"), "{orders:?}");
+        s.close();
     }
 
     #[test]

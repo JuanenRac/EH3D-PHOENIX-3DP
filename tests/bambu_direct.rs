@@ -377,9 +377,10 @@ fn stop_pause_and_the_light_need_no_switch() {
         let (code, _, err) = run(words, &config, &vault);
         assert_eq!(code, 0, "{words}: {err}");
     }
-    wait_until("the three orders", || {
+    // the light and, after the stop, the nozzle and the bed at zero
+    wait_until("the orders", || {
         let log = printer.log();
-        log.controls.len() == 2 && log.orders.len() == 1
+        log.controls.len() == 2 && log.orders.len() == 3
     });
     let _ = std::fs::remove_file(config);
 }
@@ -440,6 +441,12 @@ fn the_open_link_reads_asks_before_it_moves_and_stops_at_once() {
         printer.log().controls == vec!["stop", "stop"]
     });
     assert_eq!(printer.log().connections, before + 1);
+    // the move, and the heaters at zero on each of the two ways of the stop
+    wait_until("the heaters off", || printer.log().orders.len() == 5);
+    let orders = printer.log().orders;
+    for heater in ["M104 S0", "M140 S0"] {
+        assert_eq!(orders.iter().filter(|o| o.contains(heater)).count(), 2);
+    }
     wait_until("the outcome", || {
         matches!(link.snapshot().outcome, Some(Outcome::Sent(_)))
     });
