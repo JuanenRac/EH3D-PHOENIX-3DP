@@ -56,6 +56,13 @@ pub fn first_number(text: &str) -> Option<f64> {
         .filter(|v| v.is_finite() && *v >= 0.0)
 }
 
+/// The sum of a list like `12.5, 3.2`, one figure for each material of the print; `None` when no item is a number.
+fn sum_of(text: &str) -> Option<f64> {
+    text.split([',', ';'])
+        .filter_map(first_number)
+        .reduce(|a, b| a + b)
+}
+
 /// `1d 2h 3m 4s` (any of the parts, in that order) as seconds, or a plain count of seconds.
 pub fn duration_seconds(text: &str) -> Option<u64> {
     let t = text.trim();
@@ -104,13 +111,22 @@ impl PrintSummary {
                     .find_map(|(_, v)| first_number(v))
             })
         };
+        // the filament of every material counts
+        let total = |names: &[&str]| -> Option<f64> {
+            names.iter().find_map(|n| {
+                pairs
+                    .iter()
+                    .filter(|(k, _)| k.eq_ignore_ascii_case(n))
+                    .find_map(|(_, v)| sum_of(v))
+            })
+        };
         PrintSummary {
             printer_model: text(&PRINTER),
             filament_type: text(&FILAMENT_TYPE),
-            filament_mm: number(&FILAMENT_MM),
-            filament_cm3: number(&FILAMENT_CM3),
-            filament_g: number(&FILAMENT_G),
-            filament_cost: number(&FILAMENT_COST),
+            filament_mm: total(&FILAMENT_MM),
+            filament_cm3: total(&FILAMENT_CM3),
+            filament_g: total(&FILAMENT_G),
+            filament_cost: total(&FILAMENT_COST),
             layer_height_mm: number(&LAYER_HEIGHT),
             nozzle_mm: number(&NOZZLE),
             seconds: TIME.iter().find_map(|n| {
@@ -227,6 +243,14 @@ mod tests {
         assert_eq!(duration_seconds(""), None);
         assert_eq!(duration_seconds("99999999999999999999d"), None);
         assert_eq!(first_number("0.4,0.6"), Some(0.4));
+        // a print with two materials spends what both spend
+        let two = PrintSummary::from_pairs([
+            ("filament used [g]", "12.5, 3.5"),
+            ("filament used [mm]", "100;20"),
+            ("nozzle_diameter", "0.4,0.6"),
+        ]);
+        assert_eq!(two.filament_g, Some(16.0));
+        assert_eq!(two.filament_mm, Some(120.0));
         assert_eq!(first_number("NaN"), None);
     }
 }
