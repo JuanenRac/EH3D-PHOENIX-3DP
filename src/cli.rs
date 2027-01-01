@@ -561,6 +561,26 @@ fn calibrate(args: &[String], env_lang: Option<&str>) -> Outcome {
             kind.unit()
         ));
     }
+    if kind == CalibrationKind::MaxFlow {
+        let fastest = match motion_limits(&profile.id) {
+            Ok(m) => m.max_speed_mm_s,
+            Err(e) => return Outcome::fail(format!("{id}: {e}")),
+        };
+        if let Some(max) = fastest {
+            let section = settings.line_width_mm() * settings.layer_mm;
+            for (i, v) in made.values.iter().enumerate() {
+                let speed = v / section;
+                if speed > max {
+                    out.push_str(&format!(
+                        "warning: step {} asks for {} mm/s, above the {} mm/s the maker states: the printer may run slower than asked\n",
+                        i + 1,
+                        p3dp_gcode::writer::num(speed),
+                        p3dp_gcode::writer::num(max)
+                    ));
+                }
+            }
+        }
+    }
     let lang = state.lang;
     out.push_str(&format!(
         "{} {}\n",
