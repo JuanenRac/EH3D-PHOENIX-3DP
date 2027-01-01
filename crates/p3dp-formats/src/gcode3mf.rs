@@ -205,6 +205,16 @@ pub fn plate_numbers(bytes: &[u8], limits: &Limits) -> Result<Vec<u32>, FormatEr
     Ok(numbers)
 }
 
+/// How many filaments a package prints with, as its slice information lists them (0 when it says nothing).
+pub fn filament_count(bytes: &[u8], limits: &Limits) -> Result<usize, FormatError> {
+    let archive = Archive::open(bytes, limits)?;
+    let Some(entry) = archive.find(SLICE_INFO) else {
+        return Ok(0);
+    };
+    let data = archive.read(entry)?;
+    Ok(String::from_utf8_lossy(&data).matches("<filament ").count())
+}
+
 /// The G-code of the first plate of a package (`Metadata/plate_N.gcode` with the lowest number); `None` when the package carries none.
 pub fn read_gcode(bytes: &[u8], limits: &Limits) -> Result<Option<PlateGcode>, FormatError> {
     let archive = Archive::open(bytes, limits)?;
@@ -411,6 +421,7 @@ mod tests {
         let mut p = plate(&[]);
         p.filaments = &list;
         let bytes = write(&p).unwrap();
+        assert_eq!(filament_count(&bytes, &Limits::default()).unwrap(), 2);
         let a = Archive::open(&bytes, &Limits::default()).unwrap();
         let info = a.read(a.find(SLICE_INFO).unwrap()).unwrap();
         let info = String::from_utf8(info).unwrap();

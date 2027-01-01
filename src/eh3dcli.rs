@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use eh3d_project::appbranch::read_bounded;
 use p3dp_core::Limits;
-use p3dp_gcode::read_motion;
+use p3dp_gcode::read_motion_for;
 use p3dp_profiles::filament::FilamentCatalog;
 use p3dp_profiles::{suite_overlay, Bound, FilamentProfile, PrinterProfile};
 use p3dp_slicer::SliceConfig;
@@ -54,6 +54,15 @@ fn words<const N: usize>(args: &[String], what: &str) -> Result<[String; N], Str
         return Err(format!("{option}: unknown option"));
     }
     <[String; N]>::try_from(args.to_vec()).map_err(|_| format!("project {what}"))
+}
+
+/// `--strict`: a G-code whose temperatures could not be checked also ends with 1.
+fn strict_flag(args: &mut Vec<String>) -> bool {
+    let found = args.iter().position(|a| a == "--strict");
+    if let Some(i) = found {
+        args.remove(i);
+    }
+    found.is_some()
 }
 
 fn identity(args: &mut Vec<String>) -> Result<Identity, String> {
@@ -116,6 +125,7 @@ fn check_program_of(
     done: &mut Done,
     file: &str,
     asked: Option<&PrinterProfile>,
+    strict: bool,
     limits: &Limits,
 ) -> Result<(), String> {
     let opened = eh3dfile::held(Path::new(file), limits)?;
@@ -130,6 +140,16 @@ fn check_program_of(
     let review = eh3dfile::review(name, bytes, printer.as_ref());
     done.out
         .push_str(&format!("program {name}: {} line(s)\n", review.lines));
+    if strict && matches!(review.heat, Heat::NotText | Heat::NoPrinter) {
+        done.err
+            .push_str("the temperatures of the program were not checked (--strict)\n");
+        done.code = 1;
+    }
+    if strict && review.moves.as_ref().is_some_and(|m| m.unfollowed > 0) {
+        done.err
+            .push_str("some moves of the program were not checked (--strict)\n");
+        done.code = 1;
+    }
     match review.heat {
         Heat::NotText => done
             .out
@@ -313,7 +333,10 @@ fn layers_of(
         .cloned()
         .or_else(|| opened.printer.as_deref().and_then(|id| printer_of(id).ok()))
         .map(|p| with_profile(done, p, opened.profile.as_ref()));
-    let motion = read_motion(&text, own.map(|p| p.volume_mm));
+    let dialect = own
+        .as_ref()
+        .map_or(p3dp_core::Dialect::Marlin, |p| p.dialect);
+    let motion = read_motion_for(&text, own.map(|p| p.volume_mm), dialect);
     if let Some(n) = only {
         if n == 0 || n > motion.layers.len() {
             return Err(format!("--layer is from 1 to {}", motion.layers.len()));
@@ -681,6 +704,7 @@ fn job(mut args: Vec<String>, limits: &Limits, ask: Option<Ask>) -> Result<Done,
             }
         }
         "import" => {
+            let strict = strict_flag(&mut args);
             let who = identity(&mut args)?;
             let asked = flag(&mut args, "--printer")?
                 .map(|id| printer_of(&id))
@@ -713,10 +737,11 @@ fn job(mut args: Vec<String>, limits: &Limits, ask: Option<Ask>) -> Result<Done,
             ));
             done.code = i32::from(!report.not_read.is_empty());
             if eh3dfile::is_work_program(&report.source.name) {
-                check_program_of(&mut done, &file, asked.as_ref(), limits)?;
+                check_program_of(&mut done, &file, asked.as_ref(), strict, limits)?;
             }
         }
         "open" => {
+            let strict = strict_flag(&mut args);
             let into = flag(&mut args, "--into")?.map(PathBuf::from);
             let asked = flag(&mut args, "--printer")?
                 .map(|id| printer_of(&id))
@@ -797,9 +822,10 @@ fn job(mut args: Vec<String>, limits: &Limits, ask: Option<Ask>) -> Result<Done,
             notes(&mut done, &opened.notes);
             notes(&mut done, &opened.warnings);
             done.code = i32::from(!opened.warnings.is_empty());
-            check_program_of(&mut done, &file, asked.as_ref(), limits)?;
+            check_program_of(&mut done, &file, asked.as_ref(), strict, limits)?;
         }
         "take" => {
+            let strict = strict_flag(&mut args);
             let asked = flag(&mut args, "--printer")?
                 .map(|id| printer_of(&id))
                 .transpose()?;
@@ -809,7 +835,7 @@ fn job(mut args: Vec<String>, limits: &Limits, ask: Option<Ask>) -> Result<Done,
             notes(&mut done, &said);
             done.out = format!("{branch}/{name} was taken into {BRANCH}/{target}\n");
             if eh3dfile::is_work_program(&name) {
-                check_program_of(&mut done, &file, asked.as_ref(), limits)?;
+                check_program_of(&mut done, &file, asked.as_ref(), strict, limits)?;
             }
         }
         "extract" => {

@@ -282,6 +282,25 @@ fn raw_gcode_is_off_unless_switched_on_and_keeps_to_the_limits() {
 }
 
 #[test]
+fn a_file_saved_while_another_prints_is_not_told_as_started() {
+    for (name, (mut d, core)) in both("", false) {
+        core.borrow_mut().total_s = 100.0;
+        d.upload("first.gcode", b"G28\n", true).unwrap();
+        assert_eq!(
+            d.upload("second.gcode", b"G28\n", true),
+            Err(p3dp_link::LinkError::NotStarted),
+            "{name}"
+        );
+        assert_eq!(
+            d.status().unwrap().job.unwrap().file,
+            "first.gcode",
+            "{name}"
+        );
+        d.upload("third.gcode", b"G28\n", false).unwrap();
+    }
+}
+
+#[test]
 fn both_protocols_tell_the_program_the_same_thing() {
     let (mut m, mc) = moonraker("", false);
     let (mut o, oc) = octoprint("", false);

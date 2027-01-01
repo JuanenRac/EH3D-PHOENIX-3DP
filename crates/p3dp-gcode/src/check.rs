@@ -274,8 +274,9 @@ fn risk_of(words: &[Word]) -> Option<RiskKind> {
         ('M', 143) if given('S').is_some() => RiskKind::Protection,
         ('M', 564) if zero('S') || zero('H') => RiskKind::Protection,
         ('G', 92) if ['X', 'Y', 'Z'].into_iter().any(|l| given(l).is_some()) => RiskKind::Position,
-        ('M', 206 | 428) => RiskKind::Position,
-        ('M', 92 | 301 | 304 | 500 | 502) => RiskKind::Settings,
+        ('M', 206 | 290 | 428) => RiskKind::Position,
+        // steps, currents, the limits of acceleration, speed and jerk, and the offset of the probe
+        ('M', 92 | 201 | 203 | 205 | 301 | 304 | 500 | 502 | 851 | 906 | 907) => RiskKind::Settings,
         ('M', 997 | 999) => RiskKind::Firmware,
         _ => return None,
     })
@@ -359,6 +360,18 @@ mod tests {
         assert!(matches!(v[0].error, TempError::Above { limit, .. } if limit == 290.0));
         assert!(matches!(v[6].error, TempError::NotFinite(_)));
         assert!(matches!(v[7].error, TempError::Negative(..)));
+    }
+
+    #[test]
+    fn currents_motion_limits_and_offsets_are_told() {
+        let prog = "M201 X9000\nM203 X500\nM205 X20\nM851 Z-1\nM906 X2000\nM907 E900\nM290 Z0.5\nM204 S500\n";
+        let told: Vec<(usize, RiskKind)> = risky_commands(prog)
+            .iter()
+            .map(|r| (r.line, r.kind))
+            .collect();
+        let mut want: Vec<(usize, RiskKind)> = (1..=6).map(|n| (n, RiskKind::Settings)).collect();
+        want.push((7, RiskKind::Position));
+        assert_eq!(told, want);
     }
 
     #[test]

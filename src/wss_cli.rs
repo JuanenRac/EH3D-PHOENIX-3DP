@@ -110,7 +110,7 @@ pub fn run_with(args: &[String], env_lang: Option<&str>, api_key: Option<Secret>
         .unwrap_or_else(|| Lang::detect(None, env_lang));
     let wss = config.wss;
     let save = |new: String| -> Result<(), Outcome> {
-        std::fs::write(&config_path, new).map_err(|e| failed(1, format!("{config_path}: {e}")))
+        crate::package::write_whole(&config_path, new.as_bytes()).map_err(|e| failed(1, e))
     };
     match verb {
         // taking a certificate out opens nothing, so it works with the link off too

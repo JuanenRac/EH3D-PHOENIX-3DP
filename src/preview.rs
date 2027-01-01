@@ -206,6 +206,31 @@ impl Default for PreviewState {
 }
 
 impl PreviewState {
+    /// What there is to say about the settings and the slice, in the words the command line uses: a nozzle too cold to push filament, thin regions and bodies that lie over each
+    /// other (the first layer of each kind).
+    pub fn slice_notes(&self, lang: Lang) -> Vec<String> {
+        let mut out = Vec::new();
+        // nothing but the firmware would stop a cold extrusion
+        if self.config.nozzle_c < crate::cli::COLD_NOZZLE_C {
+            let set = self.config.nozzle_c.to_string();
+            out.push(fill(Msg::ColdNozzle.tr(lang), &[&set]));
+        }
+        let (mut thin, mut bodies) = (false, false);
+        for w in self.plan.iter().flat_map(|p| &p.warnings) {
+            let (seen, msg, layer) = match w {
+                p3dp_slicer::Warning::ThinRegion { layer } => (&mut thin, Msg::WarnThin, layer),
+                p3dp_slicer::Warning::OverlappingBodies { layer } => {
+                    (&mut bodies, Msg::WarnBodies, layer)
+                }
+            };
+            if !*seen {
+                *seen = true;
+                out.push(fill(msg.tr(lang), &[&layer.to_string()]));
+            }
+        }
+        out
+    }
+
     /// A state with nothing sliced, that looks inside the plan or not.
     pub fn looking_inside(peek_inside: bool) -> PreviewState {
         PreviewState {
@@ -339,6 +364,28 @@ impl PreviewState {
             tools: &tool_facts,
         };
         package::file_for(path, plan, gcode, &facts, lang)
+    }
+
+    /// Takes what a slice that ran apart gave, and nothing else: the settings, the materials, the camera, the filters and the switches are the ones the person has now.
+    pub fn take_result(&mut self, done: PreviewState, ok: bool) {
+        self.error = done.error;
+        self.advice = done.advice;
+        self.refused = done.refused;
+        // a slice that failed leaves the plan that was there, and what belongs to it
+        if !ok {
+            return;
+        }
+        self.plan = done.plan;
+        self.summaries = done.summaries;
+        self.progress = done.progress;
+        self.notes = done.notes;
+        self.gcode = done.gcode;
+        self.material = done.material;
+        self.density_g_cm3 = done.density_g_cm3;
+        self.tools = done.tools;
+        self.multi_report = done.multi_report;
+        self.layer = done.layer;
+        self.fit_next = done.fit_next;
     }
 
     /// Forgets the plan (a new model was loaded).
@@ -563,6 +610,17 @@ impl PreviewState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_says_that_the_nozzle_is_too_cold() {
+        let mut s = PreviewState::default();
+        assert!(s.slice_notes(Lang::En).is_empty());
+        s.config.nozzle_c = 20.0;
+        assert_eq!(
+            s.slice_notes(Lang::En),
+            [fill(Msg::ColdNozzle.tr(Lang::En), &["20"])]
+        );
+    }
     use p3dp_core::mesh::cube;
     use p3dp_profiles::filament::FilamentCatalog;
     use p3dp_profiles::Catalog;

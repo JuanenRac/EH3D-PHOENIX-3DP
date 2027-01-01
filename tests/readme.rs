@@ -145,3 +145,13 @@ fn the_scripts_exist_and_the_version_agrees() {
     let changelog = std::fs::read_to_string(root().join("CHANGELOG.md")).unwrap();
     assert!(changelog.contains(&format!("## [{}]", eh3d_phoenix_3dp::VERSION)));
 }
+
+#[test]
+fn a_change_of_documents_alone_is_still_checked() {
+    let flow = std::fs::read_to_string(root().join(".github/workflows/ci.yml"))
+        .expect("the workflow that runs for every change");
+    assert!(flow.contains("python -I tools/check_documents.py"));
+    // no path of it is left out, and no workflow of its own builds the program for a change of documents
+    assert!(!flow.contains("paths"));
+    assert!(!root().join(".github/workflows/documents.yml").exists());
+}

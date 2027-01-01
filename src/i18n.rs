@@ -247,7 +247,15 @@ pub enum Msg {
     BackToCatalog,
     LimitsMine,
     LimitsSaved,
+    SessionOnly,
     SimBanner,
+    MachineGone,
+    DiscardTitle,
+    DiscardText,
+    DiscardSave,
+    DiscardDont,
+    PlanStale,
+    WrongMachine,
     AutoStartOff,
     AutoStartOn,
     QueueRules,
@@ -327,6 +335,8 @@ pub enum Msg {
     HeldMachineFlow,
     HeldOwnGcode,
     WarnThin,
+    ColdNozzle,
+    WarnBodies,
     MultiChange,
     MultiTool,
     MultiTitle,
@@ -425,6 +435,8 @@ pub enum Msg {
     ProjectProgramFilamentBad,
     ProjectProgramPauses,
     ReadMissingEndsolid,
+    ReadLeftOut,
+    ReadPaintedPartly,
     ResinNotTested,
     DeviceLivePushed,
     DeviceLiveEvents,
@@ -468,7 +480,7 @@ pub enum Msg {
 }
 
 impl Msg {
-    pub const ALL: [Msg; 386] = [
+    pub const ALL: [Msg; 398] = [
         Msg::TabPrepare,
         Msg::TabPreview,
         Msg::TabDevice,
@@ -637,6 +649,7 @@ impl Msg {
         Msg::BackToCatalog,
         Msg::LimitsMine,
         Msg::LimitsSaved,
+        Msg::SessionOnly,
         Msg::SimBanner,
         Msg::AutoStartOff,
         Msg::AutoStartOn,
@@ -855,6 +868,17 @@ impl Msg {
         Msg::BrowseUnreadable,
         Msg::BrowseCut,
         Msg::CanvasCard,
+        Msg::MachineGone,
+        Msg::DiscardTitle,
+        Msg::DiscardText,
+        Msg::DiscardSave,
+        Msg::DiscardDont,
+        Msg::PlanStale,
+        Msg::WrongMachine,
+        Msg::ReadLeftOut,
+        Msg::ReadPaintedPartly,
+        Msg::WarnBodies,
+        Msg::ColdNozzle,
     ];
 
     /// The texts in the order English, Spanish, German, French, Italian, Japanese, Chinese, Portuguese (Portugal).
@@ -1044,7 +1068,15 @@ impl Msg {
             Msg::BackToCatalog => ["Back to the catalog's figures", "Volver a las cifras del catálogo", "Zurück zu den Werten des Katalogs", "Revenir aux valeurs du catalogue", "Torna ai valori del catalogo", "カタログの値に戻す", "恢复为目录数值", "Voltar aos valores do catálogo"],
             Msg::LimitsMine => ["These limits are yours, not the maker's", "Estos límites son tuyos, no del fabricante", "Diese Grenzen sind Ihre, nicht die des Herstellers", "Ces limites sont les vôtres, pas celles du fabricant", "Questi limiti sono tuoi, non del produttore", "この上限はメーカーの値ではなく、あなたの設定です", "这些上限是你自己设定的，不是制造商的", "Estes limites são seus, não do fabricante"],
             Msg::LimitsSaved => ["Limits saved", "Límites guardados", "Grenzen gespeichert", "Limites enregistrées", "Limiti salvati", "上限を保存しました", "上限已保存", "Limites guardados"],
-            Msg::SimBanner => ["SIMULATOR ONLY: the printer plugin of the server is a simulator, so nothing here reaches a real printer", "SOLO SIMULADOR: el complemento de impresoras del servidor es un simulador, así que nada de esto llega a una impresora real", "NUR SIMULATOR: Das Drucker-Plugin des Servers ist ein Simulator, daher erreicht nichts davon einen echten Drucker", "SIMULATEUR SEULEMENT : le module d'imprimantes du serveur est un simulateur, donc rien ici n'atteint une vraie imprimante", "SOLO SIMULATORE: il plugin stampanti del server è un simulatore, quindi nulla qui raggiunge una stampante reale", "シミュレーターのみ：サーバーのプリンタープラグインはシミュレーターのため、ここから実機には何も届きません", "仅模拟器：服务器的打印机插件是模拟器，因此这里的任何操作都不会到达真实打印机", "APENAS SIMULADOR: o plugin de impressoras do servidor é um simulador, por isso nada daqui chega a uma impressora real"],
+            Msg::SessionOnly => ["Applied until the program closes: this is not written to a settings file", "Aplicado hasta que se cierre el programa: no se escribe en ningún archivo de ajustes", "Gilt nur bis zum Beenden des Programms: es wird in keine Einstellungsdatei geschrieben", "Appliqué jusqu'à la fermeture du programme : rien n'est écrit dans un fichier de réglages", "Applicato fino alla chiusura del programma: non viene scritto in nessun file di impostazioni", "プログラムを終了するまで有効です。設定ファイルには書き込まれません", "仅在程序关闭前有效：不会写入任何设置文件", "Aplicado até o programa fechar: não é escrito em nenhum ficheiro de definições"],
+            Msg::MachineGone => ["The server does not list the machine {}: choose one before sending anything", "El servidor no lista la máquina {}: elija una antes de enviar nada", "Der Server führt die Maschine {} nicht auf: Wählen Sie eine, bevor Sie etwas senden", "Le serveur ne liste pas la machine {} : choisissez-en une avant d'envoyer quoi que ce soit", "Il server non elenca la macchina {}: scegline una prima di inviare qualcosa", "サーバーの一覧にマシン {} がありません。送る前にマシンを選んでください", "服务器未列出机器 {}:发送任何内容前请先选择一台", "O servidor não lista a máquina {}: escolha uma antes de enviar seja o que for"],
+            Msg::DiscardTitle => ["Work that is not saved", "Trabajo sin guardar", "Nicht gespeicherte Arbeit", "Travail non enregistré", "Lavoro non salvato", "保存されていない作業", "未保存的工作", "Trabalho por guardar"],
+            Msg::DiscardText => ["The bed or its settings have changes that are not saved. Save them first?", "La cama o sus ajustes tienen cambios sin guardar. ¿Guardarlos antes?", "Das Bett oder seine Einstellungen haben nicht gespeicherte Änderungen. Vorher speichern?", "Le plateau ou ses réglages ont des modifications non enregistrées. Les enregistrer d'abord ?", "Il piano o le sue impostazioni hanno modifiche non salvate. Salvarle prima?", "ベッドまたはその設定に保存されていない変更があります。先に保存しますか？", "打印床或其设置有未保存的更改。要先保存吗？", "A mesa ou as suas definições têm alterações por guardar. Guardar primeiro?"],
+            Msg::DiscardSave => ["Save", "Guardar", "Speichern", "Enregistrer", "Salva", "保存", "保存", "Guardar"],
+            Msg::DiscardDont => ["Do not save", "No guardar", "Nicht speichern", "Ne pas enregistrer", "Non salvare", "保存しない", "不保存", "Não guardar"],
+            Msg::PlanStale => ["The bed or the settings changed after the slice: slice again first", "La cama o los ajustes han cambiado desde el laminado: vuelva a laminar", "Das Bett oder die Einstellungen haben sich seit dem Slicen geändert: Bitte zuerst neu slicen", "Le plateau ou les réglages ont changé depuis le découpage : découpez à nouveau d'abord", "Il piano o le impostazioni sono cambiati dopo lo slicing: esegui di nuovo lo slicing", "スライス後にベッドまたは設定が変わりました。もう一度スライスしてください", "切片之后打印床或设置已更改:请先重新切片", "A mesa ou as definições mudaram depois do fatiamento: volte a fatiar primeiro"],
+            Msg::WrongMachine => ["Not sent: this G-code was sliced for {} and the machine {} is a {}", "No se envía: este G-code se laminó para {} y la máquina {} es una {}", "Nicht gesendet: Dieser G-Code wurde für {} erzeugt, und die Maschine {} ist eine {}", "Non envoyé : ce G-code a été découpé pour {} et la machine {} est une {}", "Non inviato: questo G-code è stato generato per {} e la macchina {} è una {}", "送信しません: この G-code は {} 向けで、マシン {} は {} です", "未发送:此 G-code 是为 {} 切片的,而机器 {} 是 {}", "Não enviado: este G-code foi fatiado para {} e a máquina {} é uma {}"],
+            Msg::SimBanner => ["SIMULATED PRINTER: this one is made up, so nothing here reaches a real printer", "IMPRESORA SIMULADA: esta es inventada, así que nada de esto llega a una impresora real", "SIMULIERTER DRUCKER: Dieser ist nur nachgebildet, daher erreicht nichts davon einen echten Drucker", "IMPRIMANTE SIMULÉE : celle-ci est fictive, donc rien ici n'atteint une vraie imprimante", "STAMPANTE SIMULATA: questa è fittizia, quindi nulla qui raggiunge una stampante reale", "シミュレーションのプリンター：これは仮想のため、ここから実機には何も届きません", "模拟打印机：这台是虚拟的，因此这里的任何操作都不会到达真实打印机", "IMPRESSORA SIMULADA: esta é fictícia, por isso nada daqui chega a uma impressora real"],
             Msg::AutoStartOff => ["Server auto-start: off", "Arranque automático del servidor: apagado", "Autostart des Servers: aus", "Démarrage auto du serveur : désactivé", "Avvio automatico del server: spento", "サーバーの自動開始：オフ", "服务器自动开始：关", "Arranque automático do servidor: desligado"],
             Msg::AutoStartOn => ["Server auto-start: ON (a policy of the server)", "Arranque automático del servidor: ACTIVO (política del servidor)", "Autostart des Servers: AN (Richtlinie des Servers)", "Démarrage auto du serveur : ACTIF (politique du serveur)", "Avvio automatico del server: ATTIVO (criterio del server)", "サーバーの自動開始：オン（サーバーのポリシー）", "服务器自动开始：开（服务器策略）", "Arranque automático do servidor: LIGADO (política do servidor)"],
             Msg::QueueRules => ["Queue rules: duplicates {}, at most {} waiting", "Reglas de la cola: duplicados {}, máximo {} en espera", "Regeln der Warteschlange: Duplikate {}, höchstens {} wartend", "Règles de la file : doublons {}, au plus {} en attente", "Regole della coda: duplicati {}, al massimo {} in attesa", "キューの規則: 重複 {}、待機は最大 {} 件", "队列规则：重复任务 {}，最多 {} 个等待", "Regras da fila: duplicados {}, no máximo {} em espera"],
@@ -1148,6 +1180,8 @@ impl Msg {
             Msg::SeqStepHead => ["step {} of the head", "el escalón {} del cabezal", "Stufe {} des Kopfes", "le palier {} de la tête", "il gradino {} della testa", "ヘッドの段 {}", "喷头的第 {} 级", "o degrau {} da cabeça"],
             Msg::SeqStepGantry => ["the gantry", "el pórtico", "die Portalbrücke", "le portique", "il portale", "ガントリー", "龙门架", "o pórtico"],
             Msg::WarnThin => ["warning: layer {} has a part thinner than the perimeters; it has fewer of them or none", "aviso: la capa {} tiene una parte más fina que los perímetros; lleva menos o ninguno", "Warnung: Schicht {} hat eine Stelle, die dünner als die Wände ist; dort sind es weniger oder keine", "attention : la couche {} a une partie plus fine que les parois ; elle en a moins ou aucune", "avviso: lo strato {} ha una parte più sottile delle pareti; ne ha meno o nessuna", "警告：レイヤー {} に外周より薄い部分があります。外周は少なくなるか、なくなります", "警告：第 {} 层有比外墙更薄的部分，该处外墙减少或没有", "aviso: a camada {} tem uma parte mais fina do que os perímetros; fica com menos ou nenhum"],
+            Msg::WarnBodies => ["warning: from layer {} two bodies of the model lie over each other; what they share is left empty", "aviso: desde la capa {} dos cuerpos del modelo se solapan; lo que comparten queda vacío", "Warnung: ab Schicht {} überlappen sich zwei Körper des Modells; der gemeinsame Teil bleibt leer", "attention : à partir de la couche {}, deux corps du modèle se chevauchent ; la partie commune reste vide", "avviso: dallo strato {} due corpi del modello si sovrappongono; la parte comune resta vuota", "警告：レイヤー {} からモデルの 2 つの立体が重なっています。重なる部分は空になります", "警告：从第 {} 层起模型的两个实体相互重叠，重叠部分会留空", "aviso: a partir da camada {} dois corpos do modelo sobrepõem-se; a parte comum fica vazia"],
+            Msg::ColdNozzle => ["The nozzle is set to {} °C: too cold to push filament", "La boquilla está a {} °C: demasiado fría para empujar filamento", "Die Düse steht auf {} °C: zu kalt, um Filament zu fördern", "La buse est réglée à {} °C : trop froide pour pousser du filament", "L'ugello è impostato a {} °C: troppo freddo per spingere il filamento", "ノズルの設定は {} °C です。フィラメントを押し出すには低すぎます", "喷嘴设定为 {} °C：温度过低，无法挤出耗材", "O bico está a {} °C: demasiado frio para empurrar filamento"],
             Msg::OutNotBambu => ["The .gcode.3mf package is only for printers of the Bambu family: write a .gcode file for this one", "El paquete .gcode.3mf es solo para impresoras de la familia Bambu: para esta escriba un archivo .gcode", "Das Paket .gcode.3mf ist nur für Drucker der Bambu-Familie: für diesen eine .gcode-Datei schreiben", "Le paquet .gcode.3mf ne vaut que pour les imprimantes de la famille Bambu : pour celle-ci, écrivez un fichier .gcode", "Il pacchetto .gcode.3mf è solo per le stampanti della famiglia Bambu: per questa scriva un file .gcode", ".gcode.3mf パッケージは Bambu 系プリンター専用です。このプリンターには .gcode を書き出してください", ".gcode.3mf 打包文件仅用于 Bambu 系列打印机：本打印机请写出 .gcode 文件", "O pacote .gcode.3mf é só para impressoras da família Bambu: para esta, escreva um ficheiro .gcode"],
             Msg::OutOther3mf => ["A .3mf name here must end in .gcode.3mf: G-code is not written into another .3mf file", "Un nombre .3mf aquí debe terminar en .gcode.3mf: no se escribe G-code en otro archivo .3mf", "Ein .3mf-Name muss hier auf .gcode.3mf enden: G-Code wird in keine andere .3mf-Datei geschrieben", "Ici, un nom .3mf doit finir par .gcode.3mf : aucun G-code n'est écrit dans un autre fichier .3mf", "Qui un nome .3mf deve finire in .gcode.3mf: il G-code non viene scritto in un altro file .3mf", "ここで .3mf を使う場合は .gcode.3mf で終わる必要があります。他の .3mf には G-code を書きません", "此处的 .3mf 名称必须以 .gcode.3mf 结尾：不会把 G-code 写入其他 .3mf 文件", "Aqui, um nome .3mf tem de terminar em .gcode.3mf: não se escreve G-code noutro ficheiro .3mf"],
             Msg::PackageNotTried => ["Package written. The maker does not publish its whole layout and no printer has been given one: try it with a person at the printer", "Paquete escrito. El fabricante no publica todo su formato y ninguna impresora ha recibido uno: pruébelo con una persona junto a la impresora", "Paket geschrieben. Der Hersteller veröffentlicht den Aufbau nicht vollständig und kein Drucker hat bisher eines erhalten: nur mit einer Person am Drucker testen", "Paquet écrit. Le fabricant n'en publie pas toute la structure et aucune imprimante n'en a reçu : essayez-le avec une personne près de l'imprimante", "Pacchetto scritto. Il produttore non ne pubblica tutta la struttura e nessuna stampante ne ha ricevuto uno: lo provi con una persona alla stampante", "パッケージを書き出しました。メーカーは構成をすべては公開しておらず、実機に渡したことはありません。プリンターのそばで試してください", "已写出打包文件。厂商未公开其完整结构，也尚未交给任何打印机：请有人在打印机旁时再试", "Pacote escrito. O fabricante não publica toda a sua estrutura e nenhuma impressora recebeu um: experimente com uma pessoa junto da impressora"],
@@ -1224,6 +1258,8 @@ impl Msg {
             Msg::ProjectProgramFilamentBad => ["{} lines push or pull an absurd length of filament", "{} líneas empujan o recogen una longitud absurda de filamento", "{} Zeilen schieben oder ziehen eine absurde Länge Filament", "{} lignes poussent ou retirent une longueur de filament absurde", "{} righe spingono o ritraggono una lunghezza assurda di filamento", "{} 行が非常識な長さのフィラメントを送り出す、または引き戻しています", "有 {} 行推出或回抽的耗材长度不合理", "{} linhas empurram ou recolhem um comprimento absurdo de filamento"],
             Msg::ProjectProgramPauses => ["{} lines stop the print and wait for a person (change of filament or pause)", "{} líneas detienen la impresión y esperan a una persona (cambio de filamento o pausa)", "{} Zeilen halten den Druck an und warten auf eine Person (Filamentwechsel oder Pause)", "{} lignes arrêtent l'impression et attendent une personne (changement de filament ou pause)", "{} righe fermano la stampa e attendono una persona (cambio di filamento o pausa)", "{} 行が印刷を止めて人を待ちます（フィラメント交換または一時停止）", "有 {} 行会停止打印并等待人工操作（更换耗材或暂停）", "{} linhas param a impressão e esperam por uma pessoa (troca de filamento ou pausa)"],
             Msg::ReadMissingEndsolid => ["`endsolid` is missing: the file may be incomplete", "falta `endsolid`: el archivo puede estar incompleto", "`endsolid` fehlt: die Datei ist möglicherweise unvollständig", "`endsolid` est absent : le fichier est peut-être incomplet", "manca `endsolid`: il file potrebbe essere incompleto", "`endsolid` がありません。ファイルが不完全な可能性があります", "缺少 `endsolid`：文件可能不完整", "falta `endsolid`: o ficheiro pode estar incompleto"],
+            Msg::ReadLeftOut => ["{} regions or items that are not to be printed were left out", "se han dejado fuera {} regiones o elementos que no se imprimen", "{} Bereiche oder Elemente, die nicht gedruckt werden, wurden weggelassen", "{} zones ou éléments non imprimables ont été laissés de côté", "{} regioni o elementi da non stampare sono stati esclusi", "印刷しない領域や項目を {} 件除外しました", "已忽略 {} 个不打印的区域或项目", "foram deixadas de fora {} regiões ou elementos que não se imprimem"],
+            Msg::ReadPaintedPartly => ["{} triangles painted only in part keep the filament of their object", "{} triángulos pintados solo en parte conservan el filamento de su objeto", "{} nur teilweise bemalte Dreiecke behalten das Filament ihres Objekts", "{} triangles peints en partie seulement gardent le filament de leur objet", "{} triangoli colorati solo in parte mantengono il filamento del loro oggetto", "一部だけ塗られた {} 個の三角形は、オブジェクトのフィラメントのままです", "{} 个仅部分涂色的三角形保留其对象的耗材", "{} triângulos pintados só em parte mantêm o filamento do seu objeto"],
             Msg::ResinNotTested => ["NOT TESTED: version 3 of .ctb has not been checked against real files; do not trust these figures", "SIN COMPROBAR: la versión 3 de .ctb no se ha comprobado con archivos reales; no se fíe de estas cifras", "NICHT GEPRÜFT: Version 3 von .ctb wurde nicht mit echten Dateien geprüft; verlassen Sie sich nicht auf diese Werte", "NON VÉRIFIÉ : la version 3 de .ctb n'a pas été vérifiée avec de vrais fichiers ; ne vous fiez pas à ces valeurs", "NON VERIFICATO: la versione 3 di .ctb non è stata verificata con file reali; non si fidi di questi valori", "未検証：.ctb のバージョン 3 は実際のファイルで確認していません。これらの数値を信用しないでください", "未经验证：.ctb 版本 3 尚未用真实文件核对，请勿信赖这些数值", "NÃO COMPROVADO: a versão 3 de .ctb não foi comprovada com ficheiros reais; não confie nestes valores"],
             Msg::DeviceLivePushed => ["Live: the state is pushed over a WebSocket, not asked for again and again", "En vivo: el estado llega empujado por un WebSocket, sin preguntarlo una y otra vez", "Live: Der Zustand kommt per WebSocket vom Gerät, ohne ständiges Nachfragen", "En direct : l'état arrive poussé par un WebSocket, sans le redemander sans cesse", "In diretta: lo stato arriva spinto da un WebSocket, senza richiederlo di continuo", "ライブ：状態は WebSocket で送られてきます。何度も問い合わせることはしません", "实时：状态通过 WebSocket 推送，不再反复查询", "Em direto: o estado chega empurrado por um WebSocket, sem o pedir vezes sem conta"],
             Msg::DeviceLiveEvents => ["Live: the stream of events of the server, opened with a ticket (the token is not in the address)", "En vivo: el flujo de eventos del servidor, abierto con un ticket (el token no va en la dirección)", "Live: der Ereignisstrom des Servers, mit einem Ticket geöffnet (das Token steht nicht in der Adresse)", "En direct : le flux d'événements du serveur, ouvert avec un ticket (le jeton n'est pas dans l'adresse)", "In diretta: il flusso di eventi del server, aperto con un ticket (il token non è nell'indirizzo)", "ライブ：サーバーのイベントストリームをチケットで開いています（トークンはアドレスに含まれません）", "实时：服务器的事件流，使用票据打开（令牌不在地址中）", "Em direto: o fluxo de eventos do servidor, aberto com um bilhete (o token não vai no endereço)"],
@@ -1475,7 +1511,7 @@ mod tests {
         seen.sort_by_key(|m| format!("{m:?}"));
         seen.dedup();
         assert_eq!(seen.len(), Msg::ALL.len());
-        assert_eq!(Msg::ALL.len(), 386);
+        assert_eq!(Msg::ALL.len(), 398);
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! The settings of the EH3D server, the state of the link and the login in the window, without the window. The panel itself is the one of `eh3d-view` of EH3D-COMMON, the same
 //! that the other programs of the suite show, with its words in the languages of the suite; this ties it to the settings of this program (`server_address`, `server_token`,
 //! `server_machine`, `server_timeout_s`, `server_retries`, `server_mdns`, `server_max_answer_mib`) and to the one client that the Device tab uses, so that a login made in the
-//! panel is the login of the queue. The lines that are kept in a settings file are those keys but the token: a token is never written by the window. A login is made with the
+//! panel is the login of the queue. The lines that are kept in a settings file are those keys but the token: a token is never written by the window, and when another server is applied the lines of the token and of the key of the station of the file are emptied. A login is made with the
 //! name and password of a person, the password is wiped as soon as the call is made, and the login lives in the client and in no file.
 
 use crate::config::AppConfig;
@@ -134,8 +134,11 @@ pub fn lines_of(settings: &Settings) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The keys of a settings file that hold a secret of one server: a line of theirs is only ever emptied, never added.
+const SECRET_KEYS: [&str; 2] = ["server_token", "server_station_key"];
+
 /// Puts the lines in the text of a settings file: a line of the same key is replaced where it is (and a second one of the same key is dropped), a key that was not there is added at
-/// the end, and every other line, comments included, is left as it was. A line that carries the token is never written.
+/// the end, and every other line, comments included, is left as it was. A line of a secret is never added.
 pub fn merge_lines(text: &str, lines: &[(&str, String)]) -> String {
     let mut done: Vec<&str> = Vec::new();
     let mut out: Vec<String> = Vec::new();
@@ -156,7 +159,7 @@ pub fn merge_lines(text: &str, lines: &[(&str, String)]) -> String {
         }
     }
     for (name, value) in lines {
-        if !done.contains(name) && *name != "server_token" {
+        if !done.contains(name) && !SECRET_KEYS.contains(name) {
             out.push(format!("{name} = {value}"));
         }
     }
@@ -319,16 +322,41 @@ impl ServerUi {
             Some(b) => b.inner_mut(),
             None => bare,
         };
-        let applied = panel.handle(action, client)?;
+        let mut applied = panel.handle(action, client)?;
+        let before = sc::server_origin(&settings.server_address);
+        let had_address = !settings.server_address.trim().is_empty();
+        let old_key = settings.server_station_key.expose().to_string();
         apply_to(settings, &applied).ok()?;
+        // the key of the station that was saved was made by the server that was there: another one is not given it
+        if had_address
+            && before != sc::server_origin(&settings.server_address)
+            && !old_key.is_empty()
+            && settings.server_station_key.expose() == old_key
+        {
+            settings.set("server_station_key", "").ok()?;
+            applied = settings_of(settings).ok()?;
+        }
         self.bare = sc::Client::connect(applied);
         self.bridge = ServerClient::connect(settings.clone()).ok();
         self.lent = false;
         self.epoch += 1;
         self.refresh();
-        Some(Applied {
-            lines: lines_of(settings),
-        })
+        let mut lines = lines_of(settings);
+        // a token or a key of the station written in the file belongs to the server that was there: it is emptied, never left for another one
+        if before != sc::server_origin(&settings.server_address) {
+            lines.extend(SECRET_KEYS.map(|key| (key, String::new())));
+        } else {
+            // one that was taken out in the panel is taken out of the file too, or it comes back at the next start
+            for (key, value) in [
+                (SECRET_KEYS[0], settings.server_token.expose()),
+                (SECRET_KEYS[1], settings.server_station_key.expose()),
+            ] {
+                if value.is_empty() {
+                    lines.push((key, String::new()));
+                }
+            }
+        }
+        Some(Applied { lines })
     }
 
     /// Starts again from the settings of a configuration (when another file of settings is loaded); a login is let go.
@@ -453,6 +481,46 @@ mod tests {
         ui.panel.form.address = "http://wrong".to_string();
         assert!(ui.handle(Action::Apply, &mut cfg.server).is_none());
         assert!(cfg.server.server_address.is_empty());
+    }
+
+    #[test]
+    fn another_server_empties_the_token_and_the_key_written_in_the_file() {
+        let mut start = settings("10.20.30.40:18200", "tok-first");
+        // the key the file holds is the one that was read from it
+        start.server_station_key = p3dp_core::Secret::new("eh3dst_first");
+        let bridge = ServerClient::new(start.clone(), Box::new(SimPrinterServer::new())).unwrap();
+        let mut ui = ServerUi::with_bridge(bridge);
+        let mut server = start;
+        let file = "server_address = 10.20.30.40:18200\nserver_token = tok-first\nserver_station_key = eh3dst_first\n";
+        // the same server: the lines of the file stay
+        let same = ui.handle(Action::Apply, &mut server).expect("valid");
+        let kept = merge_lines(file, &same.lines);
+        assert!(kept.contains("server_token = tok-first"), "{kept}");
+        assert!(kept.contains("eh3dst_first"), "{kept}");
+        ui.panel.form.address = "10.20.30.41:18200".to_string();
+        let other = ui.handle(Action::Apply, &mut server).expect("valid");
+        assert!(server.server_token.is_empty());
+        assert!(server.server_station_key.is_empty(), "the key stays here");
+        let after = merge_lines(file, &other.lines);
+        assert!(!after.contains("tok-first"), "{after}");
+        assert!(!after.contains("eh3dst_first"), "{after}");
+        // a file without those lines gets none
+        let bare = merge_lines("", &other.lines);
+        assert!(!bare.contains("server_token") && !bare.contains("server_station_key"));
+    }
+
+    #[test]
+    fn a_key_of_the_station_that_is_taken_out_does_not_come_back_from_the_file() {
+        let mut start = settings("10.20.30.40:18200", "tok-first");
+        start.server_station_key = p3dp_core::Secret::new("");
+        let bridge = ServerClient::new(start.clone(), Box::new(SimPrinterServer::new())).unwrap();
+        let mut ui = ServerUi::with_bridge(bridge);
+        let mut server = start;
+        let same = ui.handle(Action::Apply, &mut server).expect("valid");
+        let file = "server_token = tok-first\nserver_station_key = eh3dst_first\n";
+        let kept = merge_lines(file, &same.lines);
+        assert!(!kept.contains("eh3dst_first"), "{kept}");
+        assert!(kept.contains("server_token = tok-first"), "{kept}");
     }
 
     #[test]

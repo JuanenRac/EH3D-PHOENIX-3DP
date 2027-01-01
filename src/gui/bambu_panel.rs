@@ -947,7 +947,20 @@ impl App {
                     }
                 }
                 let start = egui::Button::new(D::StartProject.tr(lang));
-                if ui.add_enabled(!nothing_to_start, start).clicked() {
+                let several = self
+                    .direct
+                    .uploaded
+                    .as_ref()
+                    .is_some_and(|u| u.several && u.name == self.direct.project.trim());
+                if ui
+                    .add_enabled(!nothing_to_start && !several, start)
+                    .on_disabled_hover_text(if several {
+                        D::SeveralFilaments.tr(lang)
+                    } else {
+                        D::NoPlateGcode.tr(lang)
+                    })
+                    .clicked()
+                {
                     asked = Some(Order::StartProject {
                         name: self.direct.project.trim().to_string(),
                         plate: self.direct.plate,

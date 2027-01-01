@@ -157,7 +157,10 @@ fn tree_rings(
     out: &mut [Vec<Path>],
 ) -> Result<(), SliceError> {
     // the branches grow by layer number; the thinnest layer keeps the lean under its angle with adaptive layers
-    let layer = heights.iter().copied().fold(f64::INFINITY, f64::min);
+    // the last layer is only what is left of the height and can be a sliver: it does not count
+    let full = &heights[..heights.len().saturating_sub(1)];
+    let full = if full.is_empty() { heights } else { full };
+    let layer = full.iter().copied().fold(f64::INFINITY, f64::min);
     let params = TreeParams {
         layer_mm: layer,
         branch_angle_deg: cfg.support_tree_angle_deg,
@@ -409,6 +412,22 @@ mod tests {
         let plain: Vec<Vec<Loop>> = (0..8).map(|_| vec![rect(0.0, 0.0, 20.0, 20.0)]).collect();
         let none = support_paths(&plain, &[0.2; 8], &cfg(Supports::Everywhere)).unwrap();
         assert!(none.iter().all(|l| l.is_empty()));
+    }
+
+    #[test]
+    fn a_sliver_of_a_last_layer_does_not_change_the_tree_supports() {
+        let layers = tee();
+        let c = SliceConfig {
+            support_style: SupportStyle::Tree,
+            ..cfg(Supports::BuildPlate)
+        };
+        let even = vec![0.2; layers.len()];
+        let mut sliver = even.clone();
+        sliver[layers.len() - 1] = 0.01;
+        assert_eq!(
+            support_paths(&layers, &sliver, &c).unwrap(),
+            support_paths(&layers, &even, &c).unwrap()
+        );
     }
 
     #[test]

@@ -62,7 +62,7 @@ const AREAS: [(u32, [&str; 8]); 6] = [
             "Il cambio filamento (AMS)",
             "フィラメントチェンジャー (AMS)",
             "换料器 (AMS)",
-            "O trocador de filamento (AMS)",
+            "O permutador de filamento (AMS)",
         ],
     ),
     (
@@ -75,7 +75,7 @@ const AREAS: [(u32, [&str; 8]); 6] = [
             "La testina di stampa",
             "プリントヘッド",
             "打印头",
-            "O cabeçote de impressão",
+            "A cabeça de impressão",
         ],
     ),
     (
@@ -245,10 +245,7 @@ mod tests {
         let zh = plain(&hms(0x0800_0000, 0x0003_0000), Lang::Zh).unwrap();
         assert!(zh.starts_with("打印头发出了警告"), "{zh}");
         let pt = plain(&hms(0x0800_0000, 0x0003_0000), Lang::Pt).unwrap();
-        assert!(
-            pt.starts_with("O cabeçote de impressão dá um aviso"),
-            "{pt}"
-        );
+        assert!(pt.starts_with("A cabeça de impressão dá um aviso"), "{pt}");
     }
 
     #[test]
