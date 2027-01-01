@@ -322,9 +322,20 @@ impl ServerUi {
             Some(b) => b.inner_mut(),
             None => bare,
         };
-        let applied = panel.handle(action, client)?;
+        let mut applied = panel.handle(action, client)?;
         let before = sc::server_origin(&settings.server_address);
+        let had_address = !settings.server_address.trim().is_empty();
+        let old_key = settings.server_station_key.expose().to_string();
         apply_to(settings, &applied).ok()?;
+        // the key of the station that was saved was made by the server that was there: another one is not given it
+        if had_address
+            && before != sc::server_origin(&settings.server_address)
+            && !old_key.is_empty()
+            && settings.server_station_key.expose() == old_key
+        {
+            settings.set("server_station_key", "").ok()?;
+            applied = settings_of(settings).ok()?;
+        }
         self.bare = sc::Client::connect(applied);
         self.bridge = ServerClient::connect(settings.clone()).ok();
         self.lent = false;
@@ -489,6 +500,7 @@ mod tests {
         ui.panel.form.address = "10.20.30.41:18200".to_string();
         let other = ui.handle(Action::Apply, &mut server).expect("valid");
         assert!(server.server_token.is_empty());
+        assert!(server.server_station_key.is_empty(), "the key stays here");
         let after = merge_lines(file, &other.lines);
         assert!(!after.contains("tok-first"), "{after}");
         assert!(!after.contains("eh3dst_first"), "{after}");
