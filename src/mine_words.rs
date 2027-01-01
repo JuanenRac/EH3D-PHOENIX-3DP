@@ -102,6 +102,16 @@ words! {
         "列表中没有打印机（在设置文件中填写 myprinter_1_name、myprinter_1_family 和 myprinter_1_address）。",
         "Não há nenhuma impressora na lista (myprinter_1_name, myprinter_1_family e myprinter_1_address no ficheiro de definições).",
     ],
+    NoneAnswered => [
+        "No printer answered.",
+        "No ha contestado ninguna impresora.",
+        "Kein Drucker hat geantwortet.",
+        "Aucune imprimante n'a répondu.",
+        "Nessuna stampante ha risposto.",
+        "応答したプリンターはありません。",
+        "没有任何打印机应答。",
+        "Nenhuma impressora respondeu.",
+    ],
     NetworkOff => [
         "Reading your printers is switched off (myprinters_network = on in the settings file switches it on).",
         "La lectura de sus impresoras está apagada (myprinters_network = on en el archivo de ajustes la enciende).",

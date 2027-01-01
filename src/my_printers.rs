@@ -404,6 +404,23 @@ pub struct Reading {
     pub blocked: Option<W>,
 }
 
+impl Reading {
+    /// Whether the printer answered: with its state (not "offline") or with a reply that refuses or cannot be read. One that was not asked, could not be reached or stayed silent did not.
+    pub fn answered(&self) -> bool {
+        match &self.outcome {
+            Some(Ok(s)) => s.state != JobState::Offline,
+            Some(Err(e)) => matches!(
+                e,
+                LinkError::Auth
+                    | LinkError::Forbidden
+                    | LinkError::Http { .. }
+                    | LinkError::BadReply(_)
+            ),
+            None => false,
+        }
+    }
+}
+
 fn read_one(entry: &Entry, key: Secret, tls: bool) -> Reading {
     let blocked = entry.blocked(tls).filter(|_| entry.complete());
     let outcome = (entry.complete() && blocked.is_none()).then(|| {

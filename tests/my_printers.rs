@@ -538,7 +538,24 @@ fn the_command_lists_without_connecting_and_refuses_what_it_does_not_know() {
     let (code, out, _) = run(&["status"], &empty, &vault);
     assert_eq!(code, 0);
     assert!(out.contains("myprinter_1_address"), "{out}");
-    for f in [file, empty] {
+    // no printer answers: one address where nothing listens and one entry that is not complete. The list is shown and the code says it failed
+    let closed = {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().to_string()
+    };
+    let gone = format!(
+        "myprinters_network = on\nmyprinter_1_family = moonraker\nmyprinter_1_address = {closed}\nmyprinter_2_name = half\n"
+    );
+    let silent = settings_file("silent", &gone);
+    let (code, out, err) = run(&["status"], &silent, &vault);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("2 offline"), "{out}");
+    assert!(err.contains(W::NoneAnswered.tr(Lang::En)), "{err}");
+    // one that answers is enough
+    let one = settings_file("one", &format!("{gone}{}", line(3, "duet", &s)));
+    let (code, out, err) = run(&["status"], &one, &vault);
+    assert_eq!(code, 0, "{out}{err}");
+    for f in [file, empty, silent, one] {
         let _ = std::fs::remove_file(f);
     }
 }
