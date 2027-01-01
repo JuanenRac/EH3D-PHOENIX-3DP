@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **The documents agree with the code on tree supports, the drawing with wgpu, the WebSocket push and the camera:** tree supports are sliced with `support_style = tree` (off by default), the wgpu drawing is built with the window (`canvas = wgpu`, off by default), and the push and the camera of the direct Bambu link are written. None of it has been tried on a screen or a printer.
+
 ### Security
 
 - **The saved token belongs to one server (changes behaviour):** the token of the server kept in the keychain of the system is kept under the address of the server, so a settings file that names another server does not get it. **The login saved by an earlier version is not used and has to be entered again:** write `server_token` in the settings file once more. When the panel of the window applies another server, the lines `server_token` and `server_station_key` of the settings file are emptied.
