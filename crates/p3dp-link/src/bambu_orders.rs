@@ -324,6 +324,8 @@ pub fn check(
     };
     match order {
         Order::Stop | Order::Pause | Order::Light(_) => Ok(()),
+        // turning a heater off is never made to wait for the state of the job
+        Order::Nozzle(0) | Order::Bed(0) => Ok(()),
         Order::Resume => match state.state {
             None => Err(Refusal::UnknownState),
             Some(JobState::Paused) => Ok(()),
@@ -584,6 +586,23 @@ mod tests {
             check(&Order::Home, &all_on(), &OrderLimits::default(), &paused),
             Err(Refusal::Busy)
         );
+    }
+
+    #[test]
+    fn a_heater_can_always_be_turned_off_when_its_group_is_open() {
+        let l = OrderLimits::default();
+        for job in [None, Some(JobState::Printing), Some(JobState::Paused)] {
+            for o in [Order::Nozzle(0), Order::Bed(0)] {
+                assert!(
+                    check(&o, &all_on(), &l, &state(job, 220.0)).is_ok(),
+                    "{o:?}"
+                );
+                assert_eq!(
+                    check(&o, &Switches::default(), &l, &state(job, 220.0)),
+                    Err(Refusal::SwitchedOff(Group::Heat))
+                );
+            }
+        }
     }
 
     #[test]
