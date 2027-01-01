@@ -1458,7 +1458,13 @@ impl App {
                 match self.state.set_printer_limits(&draft) {
                     Ok(warnings) => {
                         self.limits_note = warnings.iter().map(|w| w.text(lang)).collect();
-                        self.limits_note.push(Msg::LimitsSaved.tr(lang).to_string());
+                        // with no settings file there is nowhere to keep them
+                        let kept = if self.config_path.is_some() {
+                            Msg::LimitsSaved
+                        } else {
+                            Msg::SessionOnly
+                        };
+                        self.limits_note.push(kept.tr(lang).to_string());
                         let lines: Vec<(String, String)> =
                             limits_ui::override_lines(&self.state.config);
                         let refs: Vec<(&str, String)> =
@@ -3043,8 +3049,23 @@ impl App {
                 let action =
                     server_gui::show(ui, &mut self.server.panel, server_ui::view_lang(lang));
                 if let Some(a) = action {
+                    let server = &self.state.config.server;
+                    let secrets = (
+                        server.server_token.expose().to_string(),
+                        server.server_station_key.expose().to_string(),
+                    );
                     if let Some(applied) = self.server.handle(a, &mut self.state.config.server) {
                         self.keep_lines(&applied.lines);
+                        let server = &self.state.config.server;
+                        // a new token or key of the station is never written by the window
+                        let new = |now: &str, before: &str| !now.is_empty() && now != before;
+                        if self.config_path.is_none()
+                            || new(server.server_token.expose(), &secrets.0)
+                            || new(server.server_station_key.expose(), &secrets.1)
+                        {
+                            self.state.status =
+                                Status::Problem(Msg::SessionOnly.tr(lang).to_string());
+                        }
                         self.device.clear();
                         self.device.preferred = self.state.config.server.server_machine.clone();
                         self.device_read = false;
