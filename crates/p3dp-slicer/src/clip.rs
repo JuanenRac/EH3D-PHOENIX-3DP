@@ -22,10 +22,13 @@ pub(crate) struct Line {
     pub closed: bool,
 }
 
+/// A segment of the grid: its ends and the tag of what it belongs to.
+type Tagged = (P, P, usize);
+
 /// Segments in a grid of cells, each no longer than a cell.
 struct Grid {
     cell: f64,
-    cells: HashMap<(i64, i64), Vec<(P, P, usize)>>,
+    cells: HashMap<(i64, i64), Vec<Tagged>>,
 }
 
 impl Grid {
