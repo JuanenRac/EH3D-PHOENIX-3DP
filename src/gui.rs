@@ -8,7 +8,7 @@
 //! with the slice, its progress and the estimates. Everything that is decided is in the modules without a window and tested there: the parts and the bed are `objects` and `studio`, the
 //! solid look is `shade`, the plan and the layers are `preview`, the machines of the server and the queue are `device`, the settings of the server and the login are `server_ui`
 //! (the panel and the badge of `eh3d-view`), the limits of a printer are `limits_ui`, the shortcuts are `keys`, the colours and the layout are `look` and the picture mode is `shot`.
-//! This file only draws and passes on what the person does. It has not been built or looked at on a screen yet: the part that can be checked without one is checked in those modules.
+//! This file only draws and passes on what the person does. The part that can be checked without a screen is checked in those modules.
 
 use crate::app_state::{AppState, Status, Tab};
 use crate::bambu_view::{self, Panel as BambuPanel, Tone, W as BambuWord};
@@ -58,6 +58,7 @@ use p3dp_link::bambu_feed::Evidence;
 use p3dp_link::PrinterState;
 use p3dp_profiles::filament::{FilamentCatalog, FilamentProfile, Material, Nozzle};
 use p3dp_profiles::Technology;
+use p3dp_server_bridge::server_model_for;
 use p3dp_slicer::{Adhesion, InfillPattern, Kind, Seam, Supports};
 use p3dp_viewer::Viewport;
 use std::cell::RefCell;
@@ -251,7 +252,6 @@ struct App {
     printer_filter: PrinterFilter,
     filament_filter: FilamentFilter,
     filament_id: Option<String>,
-    nozzle_mm: f64,
     /// The nozzle on the printer is a hardened one, so a filament filled with fibre can be used.
     nozzle_hardened: bool,
     preview: PreviewState,
@@ -343,6 +343,10 @@ struct App {
     /// The question asked before the window closes while a heater is on, and whether it was settled that it closes.
     leave: Option<leave::Leave>,
     leaving: bool,
+    /// What waits for the person to say whether the work that is not saved is thrown away.
+    discard: Option<leave::Discard>,
+    /// The bed as it was when it was last saved as a 3MF project.
+    saved_revision: Option<u64>,
     /// The notice of a new version: only in the window a person runs, never in the picture mode.
     notice: Option<Notifier>,
     /// What the notice does is shown after it was turned on, until the person closes it.
@@ -476,6 +480,8 @@ impl App {
             close_held: false,
             leave: None,
             leaving: false,
+            discard: None,
+            saved_revision: None,
             notice: None,
             notice_explain: false,
             look: state.config.theme.palette(),
@@ -487,11 +493,14 @@ impl App {
             printer_filter: PrinterFilter::default(),
             filament_filter: FilamentFilter::default(),
             filament_id: None,
-            nozzle_mm: 0.4,
             nozzle_hardened: false,
             preview: PreviewState::looking_inside(args.peek),
             studio,
-            device: DevicePanel::with_policy(state.config.queue_policy()),
+            device: {
+                let mut device = DevicePanel::with_policy(state.config.queue_policy());
+                device.preferred = state.config.server.server_machine.clone();
+                device
+            },
             device_read: false,
             device_read_at: None,
             live: None,
@@ -570,7 +579,7 @@ impl App {
     fn open_model(&mut self) {
         let path = self.path_text.trim().to_string();
         if crate::suitecore::is_project(Path::new(&path)) {
-            self.suite_open(Path::new(&path));
+            self.open_project(Path::new(&path));
             return;
         }
         match self.state.read_model_file_noted(&path) {
@@ -613,6 +622,7 @@ impl App {
         let path = self.save_text.trim().to_string();
         let replace = self.saved_path.as_deref() == Some(path.as_str());
         if self.state.save_project(&path, replace) {
+            self.saved_revision = Some(self.studio.revision());
             self.saved_path = Some(path.clone());
             self.recent_added.push(path);
         }
@@ -624,6 +634,10 @@ impl App {
         let path = self.export_text.trim().to_string();
         if self.preview.plan.is_none() {
             self.state.status = Status::Problem(Msg::NothingToExport.tr(lang).to_string());
+            return;
+        }
+        if self.plan_is_stale() {
+            self.state.status = Status::Problem(Msg::PlanStale.tr(lang).to_string());
             return;
         }
         if path.is_empty() {
@@ -663,10 +677,19 @@ impl App {
         }
     }
 
+    /// Whether the bed, the printer or a setting changed since the plan on view was made: such a plan is neither exported nor queued.
+    fn plan_is_stale(&self) -> bool {
+        self.studio.stale
+            || self
+                .sliced_with
+                .as_ref()
+                .is_some_and(|r| *r != self.recipe())
+    }
+
     /// What a slice would be made with now.
     fn recipe(&self) -> Recipe {
         let nozzle = Nozzle {
-            diameter_mm: self.nozzle_mm,
+            diameter_mm: self.preview.config.nozzle_diameter_mm,
             hardened: self.nozzle_hardened,
         };
         Recipe::new(
@@ -691,6 +714,18 @@ impl App {
                 false
             }
         }
+    }
+
+    /// An empty bed with no project.
+    fn new_bed(&mut self) {
+        self.studio.clear_all();
+        self.preview.forget();
+        self.saved_path = None;
+        self.saved_revision = None;
+        self.suite_forget();
+        self.studio.sync(&mut self.state);
+        self.state.status = Status::None;
+        self.note = None;
     }
 
     /// What the menus need to know to turn entries on and off.
@@ -723,13 +758,9 @@ impl App {
         match cmd {
             Cmd::Std(a) => match a {
                 StdAction::New => {
-                    self.studio.clear_all();
-                    self.preview.forget();
-                    self.saved_path = None;
-                    self.suite_forget();
-                    self.studio.sync(&mut self.state);
-                    self.state.status = Status::None;
-                    self.note = None;
+                    if self.may_discard(leave::Discard::New) {
+                        self.new_bed();
+                    }
                 }
                 StdAction::Open => self.ask_open(),
                 StdAction::Save => self.ask_save(false),
@@ -793,10 +824,10 @@ impl App {
         let Some(path) = self.config_path.clone() else {
             return;
         };
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let merged = eh3d_dock::config::replace_block(&text, pairs);
-        if let Err(e) = std::fs::write(&path, merged) {
-            self.state.status = Status::Problem(format!("{}: {e}", path.display()));
+        let kept =
+            package::rewrite_text(&path, |text| eh3d_dock::config::replace_block(text, pairs));
+        if let Err(e) = kept {
+            self.state.status = Status::Problem(e);
         }
     }
 
@@ -811,10 +842,24 @@ impl App {
         self.add_part(demo::DEMO_NAME, demo::goblet(), Vec::new());
     }
 
+    /// The nozzle chosen in the window is the one of the settings, the only place it is kept: a project opens with its own, and the slice uses what is shown. The process
+    /// that was chosen is applied again, since its line width and layer heights go with the nozzle.
+    fn set_nozzle(&mut self, mm: f64) {
+        self.preview.config.nozzle_diameter_mm = mm;
+        let Some(level) = self.process else {
+            return;
+        };
+        let printer = self.state.printer().map_or(String::new(), |p| p.id.clone());
+        if let Err(e) = machine_view::apply_process(&mut self.preview.config, level, &printer, mm) {
+            self.process = None;
+            self.state.status = Status::Problem(e);
+        }
+    }
+
     /// The filament that is chosen, with the nozzle.
     fn chosen_filament(&self) -> Option<(FilamentProfile, Nozzle)> {
         let nozzle = Nozzle {
-            diameter_mm: self.nozzle_mm,
+            diameter_mm: self.preview.config.nozzle_diameter_mm,
             hardened: self.nozzle_hardened,
         };
         self.filament_id
@@ -890,9 +935,11 @@ impl App {
         if self.server.is_lent() {
             return;
         }
-        self.device.refresh(self.server.device_client());
+        // the age is the one of the last read that worked
+        if self.device.refresh(self.server.device_client()) {
+            self.device_read_at = Some(std::time::Instant::now());
+        }
         self.device_read = true;
-        self.device_read_at = Some(std::time::Instant::now());
     }
 
     /// Forgets the live stream (the server or the printer changed).
@@ -986,10 +1033,8 @@ impl App {
         let Some(path) = self.config_path.clone() else {
             return;
         };
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let merged = server_ui::merge_lines(&text, lines);
-        if let Err(e) = std::fs::write(&path, merged) {
-            self.state.status = Status::Problem(format!("{}: {e}", path.display()));
+        if let Err(e) = package::rewrite_text(&path, |text| server_ui::merge_lines(text, lines)) {
+            self.state.status = Status::Problem(e);
         }
     }
 
@@ -1001,9 +1046,8 @@ impl App {
         let Some(path) = self.config_path.clone() else {
             return;
         };
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        if let Err(e) = std::fs::write(&path, server_ui::drop_keys(&text, keys)) {
-            self.state.status = Status::Problem(format!("{}: {e}", path.display()));
+        if let Err(e) = package::rewrite_text(&path, |text| server_ui::drop_keys(text, keys)) {
+            self.state.status = Status::Problem(e);
         }
     }
 
@@ -1414,7 +1458,13 @@ impl App {
                 match self.state.set_printer_limits(&draft) {
                     Ok(warnings) => {
                         self.limits_note = warnings.iter().map(|w| w.text(lang)).collect();
-                        self.limits_note.push(Msg::LimitsSaved.tr(lang).to_string());
+                        // with no settings file there is nowhere to keep them
+                        let kept = if self.config_path.is_some() {
+                            Msg::LimitsSaved
+                        } else {
+                            Msg::SessionOnly
+                        };
+                        self.limits_note.push(kept.tr(lang).to_string());
                         let lines: Vec<(String, String)> =
                             limits_ui::override_lines(&self.state.config);
                         let refs: Vec<(&str, String)> =
@@ -1509,7 +1559,7 @@ impl App {
         });
         ui.checkbox(&mut self.nozzle_hardened, Msg::NozzleHardened.tr(lang));
         let nozzle = Nozzle {
-            diameter_mm: self.nozzle_mm,
+            diameter_mm: self.preview.config.nozzle_diameter_mm,
             hardened: self.nozzle_hardened,
         };
         // the filter follows the nozzle when it is changed
@@ -1526,16 +1576,25 @@ impl App {
         if let Some(p) = self.state.printer() {
             let nozzles = p.nozzles_mm.clone();
             if !nozzles.is_empty() {
+                let now = self.preview.config.nozzle_diameter_mm;
+                let mut chosen = now;
                 ui.horizontal(|ui| {
                     ui.label(Msg::Nozzle.tr(lang));
                     egui::ComboBox::from_id_salt("nozzle")
-                        .selected_text(format!("{} mm", self.nozzle_mm))
+                        .selected_text(format!("{now} mm"))
                         .show_ui(ui, |ui| {
                             for n in &nozzles {
-                                ui.selectable_value(&mut self.nozzle_mm, *n, format!("{n} mm"));
+                                ui.selectable_value(&mut chosen, *n, format!("{n} mm"));
                             }
                         });
                 });
+                if chosen != now {
+                    self.set_nozzle(chosen);
+                }
+                if !nozzles.iter().any(|n| (n - chosen).abs() < 1e-9) {
+                    let told = fill(Msg::FitNozzle.tr(lang), &[&chosen.to_string()]);
+                    ui.label(egui::RichText::new(told).color(col(self.look.danger)));
+                }
             }
         }
         let printer = self.state.printer().cloned();
@@ -1608,8 +1667,8 @@ impl App {
             return;
         };
         let printer = self.state.printer().map_or(String::new(), |p| p.id.clone());
-        match machine_view::apply_process(&mut self.preview.config, level, &printer, self.nozzle_mm)
-        {
+        let nozzle_mm = self.preview.config.nozzle_diameter_mm;
+        match machine_view::apply_process(&mut self.preview.config, level, &printer, nozzle_mm) {
             Ok(()) => self.process = chosen,
             Err(e) => self.state.status = Status::Problem(e),
         }
@@ -2136,6 +2195,9 @@ impl App {
         }
         for w in self.studio.warnings(volume) {
             ui.label(egui::RichText::new(w.text(lang)).color(col(self.look.danger)));
+        }
+        for note in self.preview.slice_notes(lang) {
+            ui.label(egui::RichText::new(note).color(col(self.look.danger)));
         }
         ui.separator();
         ui.label(egui::RichText::new(Msg::PfTitle.tr(lang)).strong());
@@ -2943,13 +3005,16 @@ impl App {
     }
 
     fn send_to_queue(&mut self) {
-        let Some(printer) = self.state.printer() else {
+        let lang = self.lang();
+        // the G-code as it was sliced, with the start and end G-code of that slice, and the limits of the printer it was made for
+        let (Some(plan), Some(gcode)) = (&self.preview.plan, self.preview.gcode.clone()) else {
             return;
         };
-        // the G-code as it was sliced, with the start and end G-code of that slice
-        let (Some(limits), Some(gcode)) = (printer.limits, self.preview.gcode.clone()) else {
+        let (limits, made_for) = (plan.machine.limits, plan.machine.id.clone());
+        if self.plan_is_stale() {
+            self.state.status = Status::Problem(Msg::PlanStale.tr(lang).to_string());
             return;
-        };
+        }
         let name = if self.state.model_name.is_empty() {
             "job".to_string()
         } else {
@@ -2957,6 +3022,14 @@ impl App {
         };
         if !self.device_read {
             self.refresh_device();
+        }
+        // a machine of a model the server knows takes only what was sliced for it
+        if let Some(m) = self.device.machine() {
+            if m.model != "generic" && m.model != server_model_for(&made_for) {
+                let why = fill(Msg::WrongMachine.tr(lang), &[&made_for, &m.name, &m.model]);
+                self.state.status = Status::Problem(why);
+                return;
+            }
         }
         if self
             .device
@@ -2979,10 +3052,27 @@ impl App {
                 let action =
                     server_gui::show(ui, &mut self.server.panel, server_ui::view_lang(lang));
                 if let Some(a) = action {
+                    let server = &self.state.config.server;
+                    let secrets = (
+                        server.server_token.expose().to_string(),
+                        server.server_station_key.expose().to_string(),
+                    );
                     if let Some(applied) = self.server.handle(a, &mut self.state.config.server) {
                         self.keep_lines(&applied.lines);
+                        let server = &self.state.config.server;
+                        // a new token or key of the station is never written by the window
+                        let new = |now: &str, before: &str| !now.is_empty() && now != before;
+                        if self.config_path.is_none()
+                            || new(server.server_token.expose(), &secrets.0)
+                            || new(server.server_station_key.expose(), &secrets.1)
+                        {
+                            self.state.status =
+                                Status::Problem(Msg::SessionOnly.tr(lang).to_string());
+                        }
                         self.device.clear();
+                        self.device.preferred = self.state.config.server.server_machine.clone();
                         self.device_read = false;
+                        self.device_read_at = None;
                         self.drop_live();
                     }
                 }
@@ -3047,6 +3137,10 @@ impl App {
                 self.look.good
             };
             ui.add(egui::Label::new(egui::RichText::new(text).color(col(colour))).wrap());
+        }
+        if let Some(gone) = &self.device.gone {
+            let told = fill(Msg::MachineGone.tr(lang), &[gone]);
+            ui.add(egui::Label::new(egui::RichText::new(told).color(col(self.look.danger))).wrap());
         }
         ui.label(egui::RichText::new(Msg::MachinesTitle.tr(lang)).strong());
         // the single view of all the printers: what each one is doing at a glance, and a click chooses a machine of the server
@@ -3114,9 +3208,11 @@ impl App {
     fn device_centre(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         let pal = self.look;
-        // always: the server's printer plugin is a simulator
-        self.banner(ui, Msg::SimBanner.tr(lang));
-        ui.add_space(6.0);
+        // only what is made up is called so: with no server, the printer in memory; with one, a machine whose connection reaches no printer
+        if !self.server.has_server() || self.device.simulated() {
+            self.banner(ui, Msg::SimBanner.tr(lang));
+            ui.add_space(6.0);
+        }
         let ctx = ui.ctx().clone();
         self.run_live(&ctx);
         egui::ScrollArea::vertical()
@@ -3151,7 +3247,12 @@ impl App {
                 ui.add_space(10.0);
                 if let Some(at) = self.device_read_at {
                     let text = device::read_age_text(at.elapsed().as_secs(), lang);
-                    ui.label(egui::RichText::new(text).small().color(col(pal.dim)));
+                    let colour = if self.device.error_text(lang).is_some() {
+                        col(self.look.danger)
+                    } else {
+                        col(pal.dim)
+                    };
+                    ui.label(egui::RichText::new(text).small().color(colour));
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_secs(1));
                 }

@@ -20,10 +20,11 @@ pub mod writer;
 pub use accel::{check_accelerations, AccelError, AccelViolation};
 pub use check::{check_program, risky_commands, Risk, RiskKind, Violation};
 pub use extrusion::{
-    check_extrusion, pauses, ExtrusionError, ExtrusionLimits, ExtrusionViolation, Pause,
+    check_extrusion, check_extrusion_for, pauses, ExtrusionError, ExtrusionLimits,
+    ExtrusionViolation, Pause,
 };
 pub use mesh::{BedMesh, MeshError, MeshLimits, MeshProblem, MeshSource, MeshStats};
-pub use motion::{read_motion, Motion, MotionLayer, Outside};
+pub use motion::{read_motion, read_motion_for, Motion, MotionLayer, Outside};
 pub use speed::{check_speeds, SpeedError, SpeedViolation};
 pub use template::{check_block, BlockJob, Place};
 pub use writer::{required_macros, requires_package, GcodeError, JobParams, Writer};

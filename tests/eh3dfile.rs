@@ -256,6 +256,22 @@ fn an_imported_model_is_kept_with_a_report_and_is_the_part_of_the_bed() {
 }
 
 #[test]
+fn a_second_model_is_added_to_the_bed_and_the_first_stays() {
+    let dir = folder("import_two");
+    let project = dir.join("job.eh3d");
+    let limits = Limits::default();
+    for (name, size) in [("first.stl", 15.0), ("second.stl", 7.0)] {
+        let source = file(&dir, name, &stl(size));
+        eh3dfile::import_file(&project, &source, &Identity::default(), &limits).unwrap();
+    }
+    let held = eh3dfile::held(&project, &limits).unwrap();
+    let names: Vec<&str> = held.parts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["first.stl", "second.stl"]);
+    assert_eq!(held.parts[0].mesh, read_stl(15.0));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_import_whose_plates_and_settings_cannot_be_read_says_so() {
     let dir = folder("metadata");
     let project = dir.join("job.eh3d");
@@ -627,6 +643,26 @@ fn a_program_that_is_not_text_is_not_said_to_be_checked() {
     assert!(
         matches!(r.heat, eh3dfile::Heat::Checked { ref violations, .. } if violations.len() == 1)
     );
+}
+
+#[test]
+fn strict_fails_when_the_temperatures_of_a_program_were_not_checked() {
+    let dir = folder("strict");
+    let project = dir.join("w.eh3d");
+    let program = file(&dir, "p.gcode", b"G28\n");
+    let words = |extra: &[&str]| {
+        let mut args = vec![
+            "import".to_string(),
+            project.display().to_string(),
+            program.display().to_string(),
+        ];
+        args.extend(extra.iter().map(ToString::to_string));
+        eh3d_phoenix_3dp::eh3dcli::run(&args, &p3dp_core::Limits::default())
+    };
+    assert!(!words(&[]).err.contains("--strict"));
+    let strict = words(&["--strict"]);
+    assert_eq!(strict.code, 1, "{}", strict.err);
+    assert!(strict.err.contains("not checked"));
 }
 
 #[test]

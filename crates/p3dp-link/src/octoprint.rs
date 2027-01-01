@@ -324,19 +324,74 @@ impl<T: HttpTransport> PrinterDriver for OctoPrintDriver<T> {
             body,
             &format!("multipart/form-data; boundary={boundary}"),
         )?;
-        check_status(r).map(|_| ())
+        let r = check_status(r)?;
+        // the file is kept even when the printer cannot print it now: the answer says which of the two happened
+        let refused = json::parse(&r.text())
+            .ok()
+            .is_some_and(|v| v.get("effectivePrint").and_then(Value::as_bool) == Some(false));
+        if start && refused {
+            return Err(LinkError::NotStarted);
+        }
+        Ok(())
     }
 
     fn list_files(&mut self) -> Result<Vec<String>, LinkError> {
-        let r = self.call(Method::Get, "/api/files/local", &Value::Null)?;
+        let r = self.call(Method::Get, "/api/files/local?recursive=true", &Value::Null)?;
         let v = json::parse(&r.text()).map_err(|e| LinkError::BadReply(e.to_string()))?;
         let list = v
             .get("files")
             .and_then(Value::as_array)
             .ok_or_else(|| LinkError::BadReply("no files list".to_string()))?;
-        Ok(list
-            .iter()
-            .filter_map(|f| f.get("name").and_then(Value::as_str).map(str::to_string))
-            .collect())
+        let mut names = Vec::new();
+        printable(list, &mut names);
+        Ok(names)
+    }
+}
+
+/// The files that can be printed, with the path of those inside folders; folders and models are left out.
+fn printable(entries: &[Value], names: &mut Vec<String>) {
+    for f in entries {
+        match f.get("type").and_then(Value::as_str) {
+            Some("folder") => {
+                if let Some(inside) = f.get("children").and_then(Value::as_array) {
+                    printable(inside, names);
+                }
+            }
+            None | Some("machinecode") => {
+                let name = f.get("path").or_else(|| f.get("name"));
+                if let Some(name) = name.and_then(Value::as_str) {
+                    names.push(name.to_string());
+                }
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server with one folder, one file inside it, one model and one file at the top.
+    struct Folders;
+
+    impl HttpTransport for Folders {
+        fn send(&mut self, _: &HttpRequest) -> Result<HttpResponse, LinkError> {
+            Ok(HttpResponse::json(
+                200,
+                r#"{"files":[{"name":"parts","path":"parts","type":"folder","children":[{"name":"a.gcode","path":"parts/a.gcode","type":"machinecode"}]},{"name":"cube.stl","path":"cube.stl","type":"model"},{"name":"b.gcode","path":"b.gcode","type":"machinecode"}]}"#,
+            ))
+        }
+    }
+
+    #[test]
+    fn the_list_of_files_goes_into_folders_and_keeps_only_what_can_be_printed() {
+        let limits = TempLimits {
+            nozzle_c: 300.0,
+            bed_c: 110.0,
+            chamber_c: None,
+        };
+        let mut d = OctoPrintDriver::new(Folders, Secret::new(""), limits, false);
+        assert_eq!(d.list_files().unwrap(), ["parts/a.gcode", "b.gcode"]);
     }
 }

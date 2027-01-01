@@ -329,3 +329,40 @@ fn the_scope_says_what_the_program_never_decides() {
     assert!(text.contains("emergency stop"));
     assert!(text.contains("limits"));
 }
+
+#[test]
+fn the_documents_state_the_libraries_there_are_and_do_not_deny_what_exists() {
+    let crates = std::fs::read_dir(root().join("crates"))
+        .expect("the crates")
+        .flatten()
+        .filter(|e| e.path().join("Cargo.toml").is_file())
+        .count();
+    assert_eq!(crates, 9, "the documents say nine");
+    for path in [
+        "README.md",
+        "AGENTS.md",
+        "docs/ARCHITECTURE.md",
+        "docs/SCOPE.md",
+    ] {
+        let text = read(path);
+        assert!(text.contains("nine "), "{path} does not say nine");
+        for old in ["eight libraries", "eight crates", "eight small libraries"] {
+            assert!(!text.contains(old), "{path} says: {old}");
+        }
+    }
+    for path in [
+        "docs/SCOPE.md",
+        "docs/THREAT_MODEL.md",
+        "docs/NOT_YET.md",
+        "eh3d.project.json",
+    ] {
+        let text = read(path);
+        for old in [
+            "no tree supports",
+            "the slicer does not use yet",
+            "version 0.1.0",
+        ] {
+            assert!(!text.contains(old), "{path} says: {old}");
+        }
+    }
+}

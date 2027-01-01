@@ -544,6 +544,7 @@ impl AppConfig {
         s.push_str(&self.bambu.to_text());
         s.push_str(&self.wss.to_text());
         s.push_str(&self.calibration.to_text());
+        s.push_str(&self.mine.to_text());
         s.push_str(&format!(
             "toolset_max_offset_mm = {}\ncollision_settings = {}\n",
             self.toolset_max_offset_mm, self.collision_settings
@@ -894,6 +895,17 @@ mod tests {
     #[test]
     fn the_token_is_hidden_when_written_for_a_screen() {
         let c = AppConfig::from_text("server_token = topsecret\nserver_address = a:1\n").unwrap();
+        let printers = AppConfig::from_text(
+            "myprinters_network = on\nmyprinter_2_name = Shop\nmyprinter_2_family = duet\nmyprinter_2_address = 192.168.1.9:80\n",
+        )
+        .unwrap();
+        assert!(printers
+            .to_text(false)
+            .contains("myprinter_2_name = Shop\n"));
+        assert_eq!(
+            AppConfig::from_text(&printers.to_text(true)).unwrap(),
+            printers
+        );
         assert!(!c.to_text(false).contains("topsecret"));
         assert!(c.to_text(true).contains("topsecret"));
         assert!(!format!("{c:?}").contains("topsecret"));

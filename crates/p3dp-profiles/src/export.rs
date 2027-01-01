@@ -232,6 +232,10 @@ pub fn export_process(
 ) -> String {
     let rows = PROCESS_KEYS.iter().filter_map(|(ours, prusa, orca_key)| {
         let mut v = value_of(ours)?;
+        // the other programs draw a skirt for any number of loops: none unless the skirt is the adhesion chosen
+        if *ours == "skirt_loops" && value_of("adhesion").is_some_and(|a| a != "skirt") {
+            v = "0".to_string();
+        }
         if *ours == "infill_percent" {
             v.push('%');
         }
@@ -544,5 +548,25 @@ mod tests {
             n += 1;
         }
         assert!(n > 0);
+    }
+}
+
+#[cfg(test)]
+mod skirt_tests {
+    use super::*;
+
+    #[test]
+    fn a_job_without_a_skirt_is_exported_without_one() {
+        let text = |adhesion: &str| {
+            let value_of = |key: &str| match key {
+                "skirt_loops" => Some("2".to_string()),
+                "adhesion" => Some(adhesion.to_string()),
+                _ => None,
+            };
+            export_process("p", &value_of, Target::PrusaIni)
+        };
+        assert!(text("none").contains("skirts = 0"));
+        assert!(text("brim").contains("skirts = 0"));
+        assert!(text("skirt").contains("skirts = 2"));
     }
 }

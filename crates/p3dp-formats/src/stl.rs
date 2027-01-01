@@ -17,6 +17,10 @@ fn bad(reason: impl Into<String>) -> FormatError {
 pub enum ReadNote {
     /// A text STL that has no `endsolid` after its last vertex: it may have been cut, and the model may be smaller than it was.
     MissingEndsolid,
+    /// Regions or items of a 3MF package that are not part of the shape (modifiers, support regions, items marked as not to be printed): how many were left out.
+    LeftOut(usize),
+    /// Triangles of a 3MF package painted only in part, which keep the filament of their object: how many.
+    PaintedPartly(usize),
 }
 
 impl ReadNote {
@@ -24,6 +28,8 @@ impl ReadNote {
     pub fn code(self) -> &'static str {
         match self {
             ReadNote::MissingEndsolid => "missing_endsolid",
+            ReadNote::LeftOut(_) => "left_out",
+            ReadNote::PaintedPartly(_) => "painted_partly",
         }
     }
 }
@@ -34,6 +40,14 @@ impl std::fmt::Display for ReadNote {
             ReadNote::MissingEndsolid => {
                 f.write_str("`endsolid` is missing: the file may be incomplete")
             }
+            ReadNote::LeftOut(n) => write!(
+                f,
+                "{n} regions or items that are not to be printed were left out"
+            ),
+            ReadNote::PaintedPartly(n) => write!(
+                f,
+                "{n} triangles painted only in part keep the filament of their object"
+            ),
         }
     }
 }
@@ -111,7 +125,18 @@ fn read_binary(bytes: &[u8], n: usize, limits: &Limits) -> Result<Mesh, FormatEr
 
 /// Reads the text form; the second value says whether `endsolid` came after the last vertex.
 fn read_ascii(text: &str, limits: &Limits) -> Result<(Mesh, bool), FormatError> {
-    let mut words = text.split_ascii_whitespace();
+    // the rest of a `solid` or `endsolid` line is the name of the solid, which may hold the word `vertex`
+    let mut words = text.lines().flat_map(|line| {
+        let first = line
+            .trim_start_matches('\u{feff}')
+            .split_ascii_whitespace()
+            .next()
+            .unwrap_or("");
+        let named = (first.eq_ignore_ascii_case("solid") || first.eq_ignore_ascii_case("endsolid"))
+            && !line.to_ascii_lowercase().contains("facet normal");
+        let keep = if named { 1 } else { usize::MAX };
+        line.split_ascii_whitespace().take(keep)
+    });
     let mut corners: Vec<[f64; 3]> = Vec::new();
     let mut ended = false;
     let clock = p3dp_core::Clock::start(limits);
@@ -331,6 +356,14 @@ mod tests {
         b2[80..84].copy_from_slice(&0u32.to_le_bytes());
         b2.truncate(84);
         assert!(read(&b2, &Limits::default()).is_err());
+    }
+
+    #[test]
+    fn the_name_of_a_solid_may_hold_the_word_vertex() {
+        let text = ASCII.replace("solid cube", "solid vertex test");
+        let (m, notes) = read_noted(text.as_bytes(), &Limits::default()).unwrap();
+        assert_eq!(m.triangles.len(), 2);
+        assert!(notes.is_empty());
     }
 
     #[test]

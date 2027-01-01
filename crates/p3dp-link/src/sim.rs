@@ -627,7 +627,9 @@ impl SimOctoPrint {
                     let name = file.filename.clone().unwrap_or_default();
                     c.store(&name, file.data.clone());
                     let flag = |k: &str| parts.iter().any(|p| p.name == k && p.data == b"true");
-                    if flag("select") || flag("print") {
+                    // while a print is under way the server keeps the file that is printing selected
+                    let busy = matches!(c.state, SimState::Printing | SimState::Paused);
+                    if !busy && (flag("select") || flag("print")) {
                         c.file = Some(name.clone());
                     }
                     let started = flag("print") && c.start(&name).is_ok();
@@ -640,7 +642,7 @@ impl SimOctoPrint {
                                 Value::object(vec![("name", Value::Str(name))]),
                             )]),
                         ),
-                        ("printing", Value::Bool(started)),
+                        ("effectivePrint", Value::Bool(started)),
                     ]);
                     HttpResponse::json(201, &body.to_json())
                 }

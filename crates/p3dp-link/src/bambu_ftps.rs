@@ -224,6 +224,11 @@ fn run(
     let mut passive: Option<(String, u16)> = None;
     for step in steps {
         let verb = step.line.split(' ').next().unwrap_or("").trim_end();
+        if verb == "QUIT" {
+            // the file is already stored: a printer that closes without saying goodbye does not undo that
+            let _ = control.send(&step.line);
+            continue;
+        }
         control.send(&step.line)?;
         if verb == "STOR" {
             let place = passive.take().ok_or_else(|| {
@@ -499,6 +504,8 @@ mod tests {
         Closed,
         /// Closes the control connection after PASV.
         HangsUpAfterPasv,
+        /// Closes the control connection instead of answering QUIT.
+        NoGoodbye,
         /// Repeats the password in the text of the reply to PASS that is a refusal of another kind.
         EchoesPassword,
     }
@@ -627,6 +634,9 @@ mod tests {
                             }
                             _ => self.say("550 No such file"),
                         }
+                    }
+                    "QUIT" if self.mode() == Mode::NoGoodbye => {
+                        self.0.borrow_mut().control_closed_by_server = true;
                     }
                     "QUIT" => self.say("221 Goodbye"),
                     _ => self.say("500 What?"),
@@ -815,6 +825,22 @@ mod tests {
         // the data is protected before it is stored, and nothing is left open
         assert!(c.log.contains(&"PROT P".to_string()));
         assert_eq!((c.control_open, c.data_open), (0, 0));
+    }
+
+    #[test]
+    fn a_printer_that_hangs_up_instead_of_saying_goodbye_has_the_file_all_the_same() {
+        let printer = Printer::new(Mode::NoGoodbye);
+        let data = zip(1_000);
+        let report = upload(
+            &mut printer.clone(),
+            &target(CERT),
+            "cube.gcode.3mf",
+            &data,
+            &quick(),
+        )
+        .unwrap();
+        assert_eq!(report.bytes, 1_000);
+        assert_eq!(printer.0.borrow().stored.len(), 1);
     }
 
     #[test]

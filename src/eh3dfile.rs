@@ -26,7 +26,7 @@ use p3dp_formats::{bgcode, bgcode_gcode};
 use p3dp_formats::{read_mesh_noted, ReadNote};
 use p3dp_gcode::template::{MAX_LINES, MAX_LINE_CHARS};
 use p3dp_gcode::{
-    check_accelerations, check_extrusion, check_program, check_speeds, pauses, read_motion,
+    check_accelerations, check_extrusion_for, check_program, check_speeds, pauses, read_motion_for,
     risky_commands, AccelViolation, ExtrusionLimits, ExtrusionViolation, Outside, Pause, Risk,
     SpeedViolation, Violation,
 };
@@ -339,8 +339,9 @@ pub fn review(name: &str, bytes: &[u8], printer: Option<&PrinterProfile>) -> Rev
         Heat::Checked { .. } => printer.map(|p| p.volume_mm),
         _ => None,
     };
+    let dialect = printer.map_or(p3dp_core::Dialect::Marlin, |p| p.dialect);
     let moves = volume.map(|v| {
-        let m = read_motion(&text, Some(v));
+        let m = read_motion_for(&text, Some(v), dialect);
         Moves {
             outside: m.outside,
             outside_count: m.outside_count,
@@ -386,7 +387,7 @@ pub fn review(name: &str, bytes: &[u8], printer: Option<&PrinterProfile>) -> Rev
         speeds,
         accels,
         filament: if is_text {
-            check_extrusion(&text, &ExtrusionLimits::default())
+            check_extrusion_for(&text, &ExtrusionLimits::default(), dialect)
         } else {
             Vec::new()
         },
@@ -1229,7 +1230,7 @@ fn convert(
     Ok((report, mesh))
 }
 
-/// Imports a model or a G-code program of another program: the original is kept byte for byte under `3dp/origin/` with a report of the conversion. A model becomes the part of the bed;
+/// Imports a model or a G-code program of another program: the original is kept byte for byte under `3dp/origin/` with a report of the conversion. A model is added to the parts of the bed;
 /// a program becomes the G-code of the work and the parts stay.
 pub fn import_file(
     path: &Path,
@@ -1246,7 +1247,12 @@ pub fn import_file(
         .import(path, identity, bytes, &report, |copy, original| {
             match mesh {
                 Some(mesh) => {
-                    write_plate(copy, &[Part::loaded(&name, mesh)], limits)?;
+                    let mut parts = before.clone();
+                    if parts.len() >= MAX_OBJECTS {
+                        return Err(BranchError::Refused("the bed holds all it can".to_string()));
+                    }
+                    parts.push(Part::loaded(&name, mesh));
+                    write_plate(copy, &parts, limits)?;
                     drop_program(copy);
                 }
                 None => {

@@ -8,6 +8,7 @@
 //! print and wait for a person, which is not a fault but a thing to know before a program runs unattended.
 
 use crate::check::{command_of, commands, is_classic, program_lines, words_of, Word};
+use p3dp_core::Dialect;
 use std::fmt;
 
 /// How far past a limit a length may go before it is told: the rounding of a figure.
@@ -132,6 +133,16 @@ fn judge_change(word: char, v: Result<f64, ()>, limit: f64) -> Option<ExtrusionE
 /// blanks, behind a line number and a checksum, a second command on the same line is looked at too and a carriage return ends a line. Comments are ignored. A limit that is not a
 /// positive number is not judged.
 pub fn check_extrusion(text: &str, limits: &ExtrusionLimits) -> Vec<ExtrusionViolation> {
+    check_extrusion_for(text, limits, Dialect::Marlin)
+}
+
+/// [`check_extrusion`] for the firmware the program is for: in Klipper and RepRapFirmware `G90` and `G91` leave the mode of the extruder alone.
+pub fn check_extrusion_for(
+    text: &str,
+    limits: &ExtrusionLimits,
+    dialect: Dialect,
+) -> Vec<ExtrusionViolation> {
+    let g9x = matches!(dialect, Dialect::Marlin | Dialect::Bambu);
     let mut out = Vec::new();
     let positive = |v: f64| v.is_finite() && v > 0.0;
     let (judge_retract, judge_extrude, judge_changes) = (
@@ -159,8 +170,10 @@ pub fn check_extrusion(text: &str, limits: &ExtrusionLimits) -> Vec<ExtrusionVio
             match (letter, number as i64) {
                 ('G', 20) => unit = 25.4,
                 ('G', 21) => unit = 1.0,
-                ('G', 90) | ('M', 82) => absolute = true,
-                ('G', 91) | ('M', 83) => absolute = false,
+                ('G', 90) if g9x => absolute = true,
+                ('G', 91) if g9x => absolute = false,
+                ('M', 82) => absolute = true,
+                ('M', 83) => absolute = false,
                 ('G', 92) => match value(command, 'E') {
                     Some(Ok(v)) if v.is_finite() => e = v * unit,
                     Some(Ok(_)) => found.push(ExtrusionError::NotFinite),
@@ -456,6 +469,23 @@ mod tests {
                 .collect();
             let _ = check_extrusion(&s, &L);
             let _ = pauses(&s);
+        }
+    }
+
+    #[test]
+    fn outside_marlin_g90_does_not_make_the_extruder_absolute() {
+        let program = "M83\nG1 X0 Y0 Z0.2\nG1 X1 E40\nG1 X2 E40\nG90\nG1 X3 E1\n";
+        let limits = ExtrusionLimits {
+            max_retract_mm: 10.0,
+            max_extrude_mm: 50.0,
+            ..ExtrusionLimits::default()
+        };
+        assert_eq!(check_extrusion(program, &limits).len(), 1);
+        for d in [Dialect::Klipper, Dialect::Rrf] {
+            assert!(check_extrusion_for(program, &limits, d).is_empty());
+            let read = crate::motion::read_motion_for(program, None, d);
+            let marlin = crate::motion::read_motion(program, None);
+            assert!(read.filament_mm > marlin.filament_mm, "{d:?}");
         }
     }
 }

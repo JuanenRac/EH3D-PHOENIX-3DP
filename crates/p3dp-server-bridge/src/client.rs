@@ -361,6 +361,9 @@ fn number_or(v: &Value, key: &str, default: f64) -> f64 {
         .unwrap_or(default)
 }
 
+/// The most jobs the server gives in one page.
+const JOBS_PAGE: usize = 500;
+
 fn whole_or(v: &Value, key: &str) -> u64 {
     let n = number_or(v, key, 0.0);
     if (0.0..1.8e19).contains(&n) {
@@ -622,18 +625,32 @@ impl ServerClient {
         })
     }
 
-    /// The jobs of the queue, newest first; with a machine, only its jobs.
+    /// The jobs of the queue, newest first; with a machine, only its jobs. The server gives them a page at a time: every page is read, so that a job that waits behind many
+    /// finished ones is seen.
     pub fn queue(&mut self, machine: Option<&str>) -> Result<Vec<JobInfo>, BridgeError> {
-        let path = match machine {
-            Some(m) => format!("/api/v1/work/jobs?machine={}", path_id(m)?),
-            None => "/api/v1/work/jobs".to_string(),
+        let only = match machine {
+            Some(m) => format!("&machine={}", path_id(m)?),
+            None => String::new(),
         };
-        let v = self.get(&path)?;
-        let list = v
-            .get("items")
-            .and_then(Value::as_array)
-            .ok_or_else(|| BridgeError::BadReply("no items list".to_string()))?;
-        list.iter().map(job_of).collect()
+        let mut jobs = Vec::new();
+        // a queue is not read without end: forty pages are twenty thousand jobs
+        for _ in 0..40 {
+            let v = self.get(&format!(
+                "/api/v1/work/jobs?limit={JOBS_PAGE}&offset={}{only}",
+                jobs.len()
+            ))?;
+            let list = v
+                .get("items")
+                .and_then(Value::as_array)
+                .ok_or_else(|| BridgeError::BadReply("no items list".to_string()))?;
+            for item in list {
+                jobs.push(job_of(item)?);
+            }
+            if list.is_empty() || jobs.len() as u64 >= whole_or(&v, "total") {
+                break;
+            }
+        }
+        Ok(jobs)
     }
 
     /// One job.

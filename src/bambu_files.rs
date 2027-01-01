@@ -63,6 +63,8 @@ pub struct Uploaded {
     pub told: String,
     /// For a `.3mf` that could be read, the plates that carry G-code and can be asked to start (empty when it carries none); `None` for any other file.
     pub plates: Option<Vec<u8>>,
+    /// Whether the package prints with more than one filament: it is not started from here.
+    pub several: bool,
 }
 
 /// The plates of the package that was sent that an order can name.
@@ -93,6 +95,7 @@ pub fn start_upload(
         move || match upload_file(&config, &path, true, code, &connectors, lang) {
             Ok(sent) => Ok(Uploaded {
                 plates: plates_of(&sent.name, &sent.data, &limits),
+                several: sent.several,
                 name: sent.name,
                 told: sent.told,
             }),

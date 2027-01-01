@@ -34,6 +34,15 @@ const RETRACT_FEED: f64 = 2400.0;
 const HOP_MM: f64 = 0.4;
 /// The speed of the first layer, in mm/s (it never prints faster than this).
 const FIRST_LAYER_MM_S: f64 = 20.0;
+/// How high the nozzle is when it goes from the start of the job to the piece, in mm.
+const APPROACH_MM: f64 = 5.0;
+/// The line that purges the nozzle before the piece: where it starts and how long it is, in mm.
+const PURGE_X: f64 = 10.0;
+const PURGE_Y: f64 = 10.0;
+const PURGE_MM: f64 = 60.0;
+/// How far above the piece the nozzle is lifted at the end, and how far from the back of the bed it waits, in mm.
+const END_LIFT_MM: f64 = 10.0;
+const PARK_MARGIN_MM: f64 = 5.0;
 
 /// What a calibration tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -382,7 +391,33 @@ fn hop_travel(
     lift_travel(w, to, retract, z, z, z_max)
 }
 
-/// The header, the heating and the first purge.
+/// A move to a place high above the bed and then down to `z`: nothing is dragged across the bed or its clips.
+fn approach(w: &mut Writer, to: (f64, f64), z: f64, z_max: f64) -> Result<(), GcodeError> {
+    let up = APPROACH_MM.max(z).min(z_max);
+    w.linear_move(None, None, Some(up), None, Some(1000.0))?;
+    travel(w, to)?;
+    w.linear_move(None, None, Some(z), None, Some(1000.0))
+}
+
+/// A line along the front of the bed, so the nozzle is full when the piece begins. A Klipper printer does its own in `PRINT_START`, and a bed too small for it gets none.
+fn purge(w: &mut Writer, s: &CalibrationSettings, feed: f64) -> Result<(), GcodeError> {
+    let volume = w.volume_mm();
+    if w.dialect() == Dialect::Klipper || volume[0] < PURGE_X + PURGE_MM + 10.0 || volume[1] < 100.0
+    {
+        return Ok(());
+    }
+    w.comment("purge line")?;
+    approach(w, (PURGE_X, PURGE_Y), s.layer_mm, volume[2])?;
+    w.linear_move(
+        Some(PURGE_X + PURGE_MM),
+        Some(PURGE_Y),
+        None,
+        Some(PURGE_MM * s.e_per_mm()),
+        Some(feed),
+    )
+}
+
+/// The header and the heating.
 fn start(
     w: &mut Writer,
     s: &CalibrationSettings,
@@ -441,11 +476,35 @@ pub fn generate(
     let feed = s.speed_mm_s * 60.0;
     let first_feed = s.speed_mm_s.min(FIRST_LAYER_MM_S) * 60.0;
     let (cx, cy) = (volume_mm[0] / 2.0, volume_mm[1] / 2.0);
+    purge(&mut w, s, first_feed)?;
     let layers = match kind {
         Kind::FirstLayer => first_layer(&mut w, s, values[0] as u32, (cx, cy), first_feed)?,
         Kind::Flow => flow_boxes(&mut w, s, sweep, &values, (cx, cy), feed, first_feed)?,
         _ => tower(&mut w, s, kind, sweep, &values, (cx, cy), feed, first_feed)?,
     };
+    // the nozzle leaves the piece upwards before it goes anywhere
+    let top = s.layer_mm * f64::from(layers);
+    w.linear_move(
+        None,
+        None,
+        Some((top + END_LIFT_MM).min(volume_mm[2])),
+        None,
+        Some(1000.0),
+    )?;
+    travel(&mut w, (cx, volume_mm[1] - PARK_MARGIN_MM))?;
+    // the last step of these two stays in the printer until it is restarted: it is left at the lowest value that was tried
+    let lowest = values.iter().copied().fold(f64::INFINITY, f64::min);
+    match kind {
+        Kind::PressureAdvance => {
+            w.comment("pressure advance left at the lowest value tried")?;
+            w.set_pressure_advance(lowest)?;
+        }
+        Kind::Acceleration => {
+            w.comment("acceleration left at the lowest value tried")?;
+            w.set_acceleration(lowest)?;
+        }
+        _ => {}
+    }
     w.end_safe()?;
     Ok(Calibration {
         kind,
@@ -492,7 +551,9 @@ fn tower(
         let step = (layer / sweep.layers_per_step) as usize;
         let z = s.layer_mm * f64::from(layer + 1);
         w.layer(layer, z)?;
-        w.linear_move(None, None, Some(z), None, Some(1000.0))?;
+        if layer > 0 {
+            w.linear_move(None, None, Some(z), None, Some(1000.0))?;
+        }
         if layer.is_multiple_of(sweep.layers_per_step) {
             let v = values[step];
             w.comment(&format!(
@@ -503,6 +564,9 @@ fn tower(
                 kind.unit()
             ))?;
             match kind {
+                Kind::TemperatureTower if step > 0 && v < values[step - 1] => {
+                    w.cool_nozzle_to(v)?;
+                }
                 Kind::TemperatureTower => w.set_nozzle(v, true)?,
                 Kind::PressureAdvance => w.set_pressure_advance(v)?,
                 Kind::Retraction => retract = v,
@@ -527,8 +591,10 @@ fn tower(
         } else {
             wall_feed
         };
-        for o in &origins {
-            if kind == Kind::Retraction {
+        for (i, o) in origins.iter().enumerate() {
+            if layer == 0 && i == 0 {
+                approach(w, *o, z, z_max)?;
+            } else if kind == Kind::Retraction {
                 hop_travel(w, *o, retract, z, z_max)?;
             } else {
                 travel(w, *o)?;
@@ -556,34 +622,36 @@ fn flow_boxes(
     let count = f64::from(sweep.steps);
     let row = count * side + (count - 1.0) * gap;
     let x0 = centre.0 - row / 2.0;
-    for (i, factor) in values.iter().enumerate() {
-        let o = (x0 + (i as f64) * (side + gap), centre.1 - side / 2.0);
-        w.comment(&format!(
-            "box {} of {}: flow factor {}",
-            i + 1,
-            sweep.steps,
-            num(*factor)
-        ))?;
-        // the top of the box before this one: the nozzle goes up from there, never down on it
-        let previous_top = s.layer_mm * f64::from(sweep.layers_per_step);
-        for layer in 0..sweep.layers_per_step {
-            let z = s.layer_mm * f64::from(layer + 1);
-            w.layer(layer, z)?;
+    // all the boxes grow together, a layer at a time: the head never has to come down beside a finished one
+    for layer in 0..sweep.layers_per_step {
+        let z = s.layer_mm * f64::from(layer + 1);
+        w.layer(layer, z)?;
+        if layer > 0 {
+            w.linear_move(None, None, Some(z), None, Some(1000.0))?;
+        }
+        if layer == 1 {
+            w.set_fan(s.fan_pct)?;
+        }
+        let f = if layer == 0 {
+            feed.min(first_feed)
+        } else {
+            feed
+        };
+        for (i, factor) in values.iter().enumerate() {
+            let o = (x0 + (i as f64) * (side + gap), centre.1 - side / 2.0);
             if layer == 0 {
-                let from = if i == 0 { z } else { previous_top };
-                lift_travel(w, o, if i == 0 { 0.0 } else { 1.0 }, from, z, z_max)?;
-            } else {
-                w.linear_move(None, None, Some(z), None, Some(1000.0))?;
-                travel(w, o)?;
+                w.comment(&format!(
+                    "box {} of {}: flow factor {}",
+                    i + 1,
+                    sweep.steps,
+                    num(*factor)
+                ))?;
             }
-            if i == 0 && layer == 1 {
-                w.set_fan(s.fan_pct)?;
-            }
-            let f = if layer == 0 {
-                feed.min(first_feed)
+            if layer == 0 && i == 0 {
+                approach(w, o, z, z_max)?;
             } else {
-                feed
-            };
+                lift_travel(w, o, 1.0, z, z, z_max)?;
+            }
             wall(w, o, side, e_mm * factor, f)?;
         }
     }
@@ -609,19 +677,16 @@ fn first_layer(
     let lines = (side / width).floor() as u32;
     let z = s.layer_mm;
     w.layer(0, z)?;
-    w.linear_move(None, None, Some(z), None, Some(1000.0))?;
     let mut first = true;
     for row in 0..n {
         for col in 0..n {
             let ox = x0 + f64::from(col) * (side + gap);
             let oy = y0 + f64::from(row) * (side + gap);
-            hop_travel(
-                w,
-                (ox, oy + 0.5 * width),
-                if first { 0.0 } else { 1.0 },
-                z,
-                z_max,
-            )?;
+            if first {
+                approach(w, (ox, oy + 0.5 * width), z, z_max)?;
+            } else {
+                hop_travel(w, (ox, oy + 0.5 * width), 1.0, z, z_max)?;
+            }
             first = false;
             for i in 0..lines {
                 let y = oy + (f64::from(i) + 0.5) * width;
@@ -658,6 +723,11 @@ mod tests {
         generate(kind, &default_sweep(kind, &s), &s, dialect, L, VOL).unwrap()
     }
 
+    /// The filament of the purge line.
+    fn purged() -> f64 {
+        PURGE_MM * CalibrationSettings::default().e_per_mm()
+    }
+
     /// The sum of the filament that the lines push forward.
     fn pushed(text: &str) -> f64 {
         text.lines()
@@ -692,6 +762,25 @@ mod tests {
     }
 
     #[test]
+    fn a_calibration_purges_approaches_from_above_and_leaves_the_piece_upwards() {
+        let c = make(Kind::Acceleration, Dialect::Marlin);
+        let lines: Vec<&str> = c.gcode.lines().collect();
+        let purge = lines.iter().position(|l| *l == "; purge line").unwrap();
+        assert_eq!(lines[purge + 1], "G1 Z5 F1000");
+        assert!(c.gcode.contains("G1 X115 Y115 F6000\nG1 Z0.2 F1000\n"));
+        // 75 layers of 0.2 mm: the piece is 15 mm high
+        assert!(c.gcode.contains("G1 Z25 F1000\nG1 X125 Y245 F6000\n"));
+        let end = c.gcode.rfind("M204 S").unwrap();
+        assert!(c.gcode[end..].starts_with("M204 S1000\n"));
+        let pa = make(Kind::PressureAdvance, Dialect::Marlin);
+        let end = pa.gcode.rfind("M900 K").unwrap();
+        assert!(pa.gcode[end..].starts_with("M900 K0\n"));
+        assert!(!make(Kind::Fan, Dialect::Klipper)
+            .gcode
+            .contains("; purge line"));
+    }
+
+    #[test]
     fn a_resin_printer_is_refused() {
         let s = CalibrationSettings::default();
         let k = Kind::TemperatureTower;
@@ -704,8 +793,15 @@ mod tests {
         let c = make(Kind::TemperatureTower, Dialect::Marlin);
         assert_eq!(c.values, [210.0, 205.0, 200.0, 195.0, 190.0]);
         assert_eq!(c.layers, 100);
-        for t in ["210", "205", "200", "195", "190"] {
-            assert!(c.gcode.contains(&format!("M109 S{t}\n")), "{t}");
+        // the first step heats, the others cool down to their temperature
+        for code in [
+            "M109 S210",
+            "M109 R205",
+            "M109 R200",
+            "M109 R195",
+            "M109 R190",
+        ] {
+            assert!(c.gcode.contains(&format!("{code}\n")), "{code}");
         }
         // the first heating is the one of the first step
         let first = c.gcode.lines().find(|l| l.starts_with("M109")).unwrap();
@@ -713,7 +809,7 @@ mod tests {
         // the walls: 100 layers of 4 sides of 20 mm
         let s = CalibrationSettings::default();
         let want = 100.0 * 4.0 * 20.0 * s.e_per_mm();
-        let got = pushed(&c.gcode);
+        let got = pushed(&c.gcode) - purged();
         assert!((got - want).abs() < want * 0.02, "{got} {want}");
     }
 
@@ -763,13 +859,54 @@ mod tests {
             .iter()
             .map(|f| 8.0 * 4.0 * side * s.e_per_mm() * f)
             .sum();
-        let got = pushed(&c.gcode);
-        // the filament that goes back in after a retraction is also pushed forward
-        let back: f64 = 4.0 * 1.0;
+        let got = pushed(&c.gcode) - purged();
+        // the filament that goes back in after a retraction is also pushed forward: before every box of every layer but the very first
+        let back: f64 = (5.0 * 8.0 - 1.0) * 1.0;
         assert!(
             (got - back - want).abs() < want * 0.02,
             "{got} {back} {want}"
         );
+    }
+
+    #[test]
+    fn tall_flow_boxes_grow_together_and_no_travel_goes_below_what_is_printed() {
+        let s = CalibrationSettings::default();
+        let sweep = Sweep {
+            start: 0.9,
+            end: 1.1,
+            steps: 5,
+            layers_per_step: 200,
+        };
+        let c = generate(Kind::Flow, &sweep, &s, Dialect::Marlin, L, VOL).unwrap();
+        let (mut z, mut printed) = (0.0_f64, 0.0_f64);
+        for line in c.gcode.lines().filter(|l| l.starts_with("G1 ")) {
+            let word = |letter: char| {
+                line.split_whitespace()
+                    .find_map(|w| w.strip_prefix(letter)?.parse::<f64>().ok())
+            };
+            z = word('Z').unwrap_or(z);
+            if word('X').is_some() {
+                assert!(
+                    z >= printed - 1e-9,
+                    "{line} at {z}, printed up to {printed}"
+                );
+                if word('E').is_some_and(|e| e > 0.0) {
+                    printed = printed.max(z);
+                }
+            }
+        }
+        assert!(printed > 39.0, "{printed}");
+    }
+
+    #[test]
+    fn a_marlin_tower_that_cools_waits_for_each_fall() {
+        let c = make(Kind::TemperatureTower, Dialect::Marlin);
+        let waits: Vec<&str> = c
+            .gcode
+            .lines()
+            .filter(|l| l.starts_with("M109 R"))
+            .collect();
+        assert_eq!(waits, ["M109 R205", "M109 R200", "M109 R195", "M109 R190"]);
     }
 
     #[test]
@@ -781,7 +918,7 @@ mod tests {
         let s = CalibrationSettings::default();
         let lines = (20.0 / s.line_width_mm()).floor();
         let want = 9.0 * lines * 20.0 * s.e_per_mm();
-        let got = pushed(&c.gcode);
+        let got = pushed(&c.gcode) - purged();
         // the first square has no retraction; each of the other eight gives back one millimetre
         assert!((got - 8.0 - want).abs() < want * 0.02, "{got} {want}");
     }

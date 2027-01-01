@@ -20,7 +20,7 @@ use crate::eh3dfile::{
 use crate::project_use::{self, Block, Changed, Line};
 use crate::suitecore::{self, name_of, ProjectView};
 use crate::suitetext::{Said, S};
-use p3dp_gcode::{read_motion, Motion, RiskKind};
+use p3dp_gcode::{read_motion_for, Motion, RiskKind};
 use p3dp_profiles::{Bound, FilamentProfile, PrinterProfile};
 use p3dp_slicer::{SliceConfig, UserGcode};
 
@@ -94,7 +94,7 @@ pub(super) struct SuiteState {
     /// The content hash of the branch of the program when it was read or written.
     seen: Option<String>,
     /// What the window held when the branch was read or written, to know what changed since.
-    loaded: Option<Contents>,
+    pub(super) loaded: Option<Contents>,
     pub ask: Option<Ask>,
     pub ask_text: String,
     pub extract_branch: String,
@@ -506,7 +506,7 @@ impl App {
     }
 
     /// Whether the bed or its settings have something the project does not.
-    fn suite_unsaved(&self) -> bool {
+    pub(super) fn suite_unsaved(&self) -> bool {
         let mut work = self.suite_work();
         match &self.suite.loaded {
             Some(loaded) => {
@@ -678,8 +678,8 @@ impl App {
                 placed.scale = part.scale;
             }
         }
-        // parts that were never placed would lie one over another
-        if held.parts.len() > 1 && held.parts.iter().all(|p| p.pos.is_none()) {
+        // a part that was never placed would lie over another one
+        if held.parts.len() > 1 && held.parts.iter().any(|p| p.pos.is_none()) {
             self.studio.arrange(volume, &self.state.config);
         }
         self.studio.mark_edited();
@@ -1148,7 +1148,11 @@ impl App {
             // a program that cannot be read has no layers to draw; the section above says why it was not judged
             let text =
                 eh3dfile::program_text_of(bytes, &p3dp_core::Limits::default()).unwrap_or_default();
-            self.suite.motion = Some((id, read_motion(&text, Some(volume))));
+            let dialect = self
+                .state
+                .printer()
+                .map_or(p3dp_core::Dialect::Marlin, |p| p.dialect);
+            self.suite.motion = Some((id, read_motion_for(&text, Some(volume), dialect)));
         }
         let Some((_, motion)) = &self.suite.motion else {
             return;
@@ -1501,7 +1505,7 @@ impl App {
         let path = PathBuf::from(text);
         match ask {
             Ask::Open => {
-                self.suite_open(&path);
+                self.open_project(&path);
             }
             Ask::SaveAs => {
                 self.suite_save_as(&path);
@@ -2534,8 +2538,10 @@ mod tests {
         a.open_path(&model(&d, "part.stl", 10.0).display().to_string());
         assert_eq!(a.suite_save_as(&project), Step::Done);
         assert_eq!(a.suite_import(&source), Step::Done, "{:?}", a.state.status);
-        assert_eq!(a.studio.plate.len(), 1);
-        assert_eq!(a.studio.plate.objects[0].name, "other.stl");
+        // the imported model is added: the part that was there stays
+        assert_eq!(a.studio.plate.len(), 2);
+        assert_eq!(a.studio.plate.objects[1].name, "other.stl");
+        assert_ne!(a.studio.plate.objects[0].pos, a.studio.plate.objects[1].pos);
         assert!(a
             .suite_banner()
             .iter()

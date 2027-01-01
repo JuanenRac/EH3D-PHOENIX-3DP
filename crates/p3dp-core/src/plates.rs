@@ -214,7 +214,7 @@ pub enum Conflict {
         b: usize,
         distance_mm: f64,
     },
-    /// A part taller than the clearance that is not the last one printed.
+    /// A part taller than the clearance that is not the last one printed on its plate.
     TooTall { id: usize, height_mm: f64 },
 }
 
@@ -250,7 +250,9 @@ pub fn plan_sequential(
     order.sort_by(|a, b| a.height.total_cmp(&b.height).then(a.id.cmp(&b.id)));
     let mut conflicts = Vec::new();
     for (k, a) in order.iter().enumerate() {
-        if k + 1 < order.len() && a.height > clearance.height_mm {
+        // the last part of each plate has nothing to pass over afterwards
+        let more = order[k + 1..].iter().any(|b| b.plate == a.plate);
+        if more && a.height > clearance.height_mm {
             conflicts.push(Conflict::TooTall {
                 id: a.id,
                 height_mm: a.height,
@@ -444,6 +446,19 @@ mod tests {
             distance_mm: 10.0
         }));
         assert_eq!(plan.conflicts.len(), 2, "the last part is not too tall");
+    }
+
+    #[test]
+    fn the_last_part_of_each_plate_is_not_too_tall() {
+        let clearance = Clearance {
+            radius_mm: 20.0,
+            height_mm: 40.0,
+        };
+        let mut second = on_plate(2, 0.0, 0.0, 30.0, 30.0, 60.0);
+        second.plate = 1;
+        let parts = [on_plate(1, 0.0, 0.0, 30.0, 30.0, 50.0), second];
+        let plan = plan_sequential(&parts, &clearance).unwrap();
+        assert!(plan.conflicts.is_empty(), "{:?}", plan.conflicts);
     }
 
     #[test]

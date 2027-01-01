@@ -102,6 +102,8 @@ pub enum Status {
 pub fn note_text(note: ReadNote, lang: Lang) -> String {
     match note {
         ReadNote::MissingEndsolid => Msg::ReadMissingEndsolid.tr(lang).to_string(),
+        ReadNote::LeftOut(n) => fill(Msg::ReadLeftOut.tr(lang), &[&n.to_string()]),
+        ReadNote::PaintedPartly(n) => fill(Msg::ReadPaintedPartly.tr(lang), &[&n.to_string()]),
     }
 }
 
@@ -496,7 +498,7 @@ impl AppState {
         match p
             .to_3mf()
             .map_err(|e| e.to_string())
-            .and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()))
+            .and_then(|b| crate::package::write_whole(path, &b))
         {
             Ok(()) => {
                 self.outside.remember(std::path::Path::new(path));

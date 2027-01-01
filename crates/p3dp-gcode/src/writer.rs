@@ -86,9 +86,11 @@ pub struct Writer {
     lines: Vec<String>,
     /// The tool the program picked, when it picked one.
     tool: Option<u8>,
+    /// The pressure advance that was asked of RepRapFirmware, which keeps one for each extruder.
+    advance: Option<String>,
     /// With heads that each have their own heater (a toolchanger, IDEX): the head the print starts with.
     heads: Option<u8>,
-    /// The heads that were given a temperature, one bit each.
+    /// The heads (or, for RepRapFirmware, the tools) that were given a temperature, one bit each.
     heated: u16,
 }
 
@@ -116,6 +118,7 @@ impl Writer {
             header: Vec::new(),
             lines: Vec::new(),
             tool: None,
+            advance: None,
             heads: None,
             heated: 0,
         })
@@ -219,7 +222,11 @@ impl Writer {
         }
         let line = match (self.dialect, wait) {
             (Dialect::Rrf, _) => {
-                self.push(format!("G10 P{} S{}", self.tool.unwrap_or(0), num(t)));
+                let tool = self.tool.unwrap_or(0);
+                if t > 0.0 {
+                    self.heated |= 1 << tool;
+                }
+                self.push(format!("G10 P{tool} S{}", num(t)));
                 if wait && t > 0.0 {
                     self.push("M116");
                 }
@@ -231,6 +238,16 @@ impl Writer {
         };
         self.push(line);
         Ok(())
+    }
+
+    /// Sets the nozzle and waits until it is there when it has to cool down to it. Marlin waits only for heating with `S`: a falling temperature is waited for with `R`.
+    pub fn cool_nozzle_to(&mut self, celsius: f64) -> Result<(), GcodeError> {
+        let t = self.limits.check(Zone::Nozzle, celsius)?;
+        if self.dialect == Dialect::Marlin && self.heads.is_none() && t > 0.0 {
+            self.push(format!("M109 R{}", num(t)));
+            return Ok(());
+        }
+        self.set_nozzle(t, true)
     }
 
     /// Sets (and, if asked, waits for) the temperature of the bed.
@@ -285,6 +302,9 @@ impl Writer {
         }
         self.push(format!("T{tool}"));
         self.tool = Some(tool);
+        if let Some(v) = self.advance.clone() {
+            self.push(format!("M572 D{tool} S{v}"));
+        }
         Ok(())
     }
 
@@ -300,6 +320,9 @@ impl Writer {
         if self.dialect != Dialect::Rrf {
             self.set_nozzle(t, true)?;
             return self.select_tool(tool);
+        }
+        if t > 0.0 {
+            self.heated |= 1 << tool;
         }
         self.push(format!("G10 P{tool} S{}", num(t)));
         self.select_tool(tool)?;
@@ -335,7 +358,8 @@ impl Writer {
     }
 
     /// The pressure advance (the extra push of the extruder that keeps the pressure in the nozzle in step with the speed), `0` to `2`: `0` is off. The command is the one of the
-    /// firmware: `SET_PRESSURE_ADVANCE ADVANCE=` for Klipper, `M572 D0 S` for RepRapFirmware and `M900 K` for the others.
+    /// firmware: `SET_PRESSURE_ADVANCE ADVANCE=` for Klipper, `M572 D` of the extruder of the tool that was picked (and again for each one picked later) for RepRapFirmware and `M900 K` for the
+    /// others.
     pub fn set_pressure_advance(&mut self, advance: f64) -> Result<(), GcodeError> {
         if !advance.is_finite() || !(0.0..=2.0).contains(&advance) {
             return Err(GcodeError::Value(format!(
@@ -345,7 +369,10 @@ impl Writer {
         let v = num(advance);
         match self.dialect {
             Dialect::Klipper => self.push(format!("SET_PRESSURE_ADVANCE ADVANCE={v}")),
-            Dialect::Rrf => self.push(format!("M572 D0 S{v}")),
+            Dialect::Rrf => {
+                self.push(format!("M572 D{} S{v}", self.tool.unwrap_or(0)));
+                self.advance = Some(v);
+            }
             _ => self.push(format!("M900 K{v}")),
         }
         Ok(())
@@ -539,6 +566,13 @@ impl Writer {
                 self.head_temperature(h, 0.0, false);
             }
         } else {
+            // RepRapFirmware keeps a temperature for each tool: turning off only the one in use would leave the others hot
+            if self.dialect == Dialect::Rrf {
+                let current = self.tool.unwrap_or(0);
+                for h in heated.iter().filter(|h| **h != current) {
+                    self.push(format!("G10 P{h} S0"));
+                }
+            }
             self.set_nozzle(0.0, false)?;
         }
         self.set_bed(0.0, false)?;
@@ -603,6 +637,18 @@ mod tests {
     }
 
     #[test]
+    fn the_pressure_advance_of_reprap_goes_to_the_extruder_of_every_tool() {
+        let mut w = writer(Dialect::Rrf);
+        w.set_pressure_advance(0.05).unwrap();
+        w.select_tool(2).unwrap();
+        w.set_pressure_advance(0.07).unwrap();
+        assert_eq!(
+            w.lines(),
+            ["M572 D0 S0.05", "T2", "M572 D2 S0.05", "M572 D2 S0.07"]
+        );
+    }
+
+    #[test]
     fn numbers_are_written_one_way() {
         assert_eq!(num(1.0), "1");
         assert_eq!(num(0.1 + 0.2), "0.3");
@@ -655,6 +701,18 @@ mod tests {
         );
         w.end_safe().unwrap();
         assert!(w.lines().contains(&"G10 P0 S0".to_string()) && w.lines().last().unwrap() == "M0");
+    }
+
+    #[test]
+    fn the_end_of_a_rrf_job_turns_off_every_tool_it_heated() {
+        let mut w = writer(Dialect::Rrf);
+        w.preamble(&job()).unwrap();
+        w.change_tool(2, 230.0).unwrap();
+        w.end_safe().unwrap();
+        for off in ["G10 P0 S0", "G10 P2 S0"] {
+            assert!(w.lines().contains(&off.to_string()), "{off}");
+        }
+        assert!(!w.lines().contains(&"G10 P1 S0".to_string()));
     }
 
     #[test]

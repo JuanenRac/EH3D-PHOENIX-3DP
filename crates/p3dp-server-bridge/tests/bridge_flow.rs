@@ -468,6 +468,24 @@ fn the_shapes_of_other_programs_are_off_until_the_machine_says_so() {
 }
 
 #[test]
+fn a_job_behind_more_than_a_page_of_finished_ones_is_still_listed() {
+    let (mut c, sim) = client(TOKEN);
+    c.enqueue("p1s-1", "waits", "G28\n", &p1s_limits()).unwrap();
+    sim.with_state(|s| {
+        let mut done = s.jobs[s.jobs.len() - 1].clone();
+        done.state = "done".to_string();
+        for i in 0..600 {
+            done.id = format!("old-{i}");
+            done.name = done.id.clone();
+            s.jobs.push(done.clone());
+        }
+    });
+    let listed = c.queue(Some("p1s-1")).unwrap();
+    assert!(listed.len() > 600, "{}", listed.len());
+    assert!(listed.iter().any(|j| j.name == "waits"));
+}
+
+#[test]
 fn a_ticket_opens_the_stream_of_events_once_and_the_token_never_goes_in_the_address() {
     use p3dp_link::ws::WebSocket;
     use p3dp_server_bridge::{events_path, follow_events, ServerEvent};

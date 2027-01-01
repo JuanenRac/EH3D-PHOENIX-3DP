@@ -325,7 +325,12 @@ impl<S: Read + Write> WebSocket<S> {
 }
 
 fn io(e: std::io::Error) -> LinkError {
-    LinkError::BadReply(format!("websocket: {e}"))
+    use std::io::ErrorKind;
+    match e.kind() {
+        // a time limit that ran out is not an answer that is wrong
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => LinkError::Timeout,
+        _ => LinkError::BadReply(format!("websocket: {e}")),
+    }
 }
 
 /// The request that asks Moonraker to push the changes of the printer objects.
@@ -347,6 +352,17 @@ pub fn moonraker_status(message: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_limit_that_ran_out_is_told_as_one() {
+        for kind in [std::io::ErrorKind::TimedOut, std::io::ErrorKind::WouldBlock] {
+            assert_eq!(io(kind.into()), LinkError::Timeout);
+        }
+        assert!(matches!(
+            io(std::io::ErrorKind::InvalidData.into()),
+            LinkError::BadReply(_)
+        ));
+    }
 
     /// A server in memory: what it will say, and what it was told.
     struct Fake {
