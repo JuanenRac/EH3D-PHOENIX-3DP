@@ -147,9 +147,11 @@ fn the_scripts_exist_and_the_version_agrees() {
 }
 
 #[test]
-fn a_change_of_documents_alone_runs_the_tests_that_read_them() {
-    let flow = std::fs::read_to_string(root().join(".github/workflows/documents.yml"))
-        .expect("the workflow of the documents");
-    assert!(flow.contains("- \"**.md\""));
-    assert!(flow.contains("cargo test --test readme --test reqs"));
+fn a_change_of_documents_alone_is_still_checked() {
+    let flow = std::fs::read_to_string(root().join(".github/workflows/ci.yml"))
+        .expect("the workflow that runs for every change");
+    assert!(flow.contains("python -I tools/check_documents.py"));
+    // no path of it is left out, and no workflow of its own builds the program for a change of documents
+    assert!(!flow.contains("paths"));
+    assert!(!root().join(".github/workflows/documents.yml").exists());
 }

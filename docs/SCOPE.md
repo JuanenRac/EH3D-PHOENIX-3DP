@@ -1,6 +1,6 @@
 # EH3D-PHOENIX-3DP: scope
 
-Status: **functional**. EH3D-PHOENIX-3DP is a workspace of eight libraries, a command line (`phoenix-3dp`) and a window (built with `--features gui`) to prepare 3D prints: it reads models, holds a catalog of printer profiles, slices a closed model into flat layers, writes safe G-code, and talks to printers and to the EH3D server. It has run on a computer against simulators only. This page says what it is for, what it will not do and where it sits among the other programs of the suite.
+Status: **functional**. EH3D-PHOENIX-3DP is a workspace of nine libraries, a command line (`phoenix-3dp`) and a window (built with `--features gui`) to prepare 3D prints: it reads models, holds a catalog of printer profiles, slices a closed model into flat layers, writes safe G-code, and talks to printers and to the EH3D server. It has run on a computer against simulators only. This page says what it is for, what it will not do and where it sits among the other programs of the suite.
 
 ## Purpose
 

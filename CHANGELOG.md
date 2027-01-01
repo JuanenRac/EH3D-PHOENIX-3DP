@@ -35,7 +35,7 @@ All notable changes to this project are documented here.
 - `slice` takes the filament diameter of the printer (2.85 mm for the UltiMaker 2+ and the LulzBot Taz 6), and says when the nozzle or the filament is not one the printer takes.
 - The nozzle chosen in the window is now the one of the settings: it is used with no filament and with several materials, a project opens with its own, the chosen process is applied again when it changes, and a nozzle the printer does not name is marked (changes behaviour).
 - The documents and the eight READMEs now say what there is: nine libraries, tree supports sliced when asked, TLS only to pinned certificates, `slice --tools` with the offsets of the heads, and `server_token_keychain`; a test keeps them so.
-- A change of documents alone now runs the tests that read them (workflow of the documents).
+- A change of documents alone is still checked: `tools/check_documents.py` makes the checks of the documents with no build, in the workflow that runs for every change.
 - The pressure advance of RepRapFirmware goes to the extruder of each tool picked, and not always to the first one.
 - In programs for Klipper and RepRapFirmware, `G90` and `G91` no longer change how the extruder is read in the preview and in the filament check.
 - An upload to a Bambu printer that hangs up instead of answering the goodbye is reported as stored, as it is.
