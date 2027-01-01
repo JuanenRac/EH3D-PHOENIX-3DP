@@ -90,7 +90,7 @@ pub struct Writer {
     advance: Option<String>,
     /// With heads that each have their own heater (a toolchanger, IDEX): the head the print starts with.
     heads: Option<u8>,
-    /// The heads that were given a temperature, one bit each.
+    /// The heads (or, for RepRapFirmware, the tools) that were given a temperature, one bit each.
     heated: u16,
 }
 
@@ -222,7 +222,11 @@ impl Writer {
         }
         let line = match (self.dialect, wait) {
             (Dialect::Rrf, _) => {
-                self.push(format!("G10 P{} S{}", self.tool.unwrap_or(0), num(t)));
+                let tool = self.tool.unwrap_or(0);
+                if t > 0.0 {
+                    self.heated |= 1 << tool;
+                }
+                self.push(format!("G10 P{tool} S{}", num(t)));
                 if wait && t > 0.0 {
                     self.push("M116");
                 }
@@ -316,6 +320,9 @@ impl Writer {
         if self.dialect != Dialect::Rrf {
             self.set_nozzle(t, true)?;
             return self.select_tool(tool);
+        }
+        if t > 0.0 {
+            self.heated |= 1 << tool;
         }
         self.push(format!("G10 P{tool} S{}", num(t)));
         self.select_tool(tool)?;
@@ -559,6 +566,13 @@ impl Writer {
                 self.head_temperature(h, 0.0, false);
             }
         } else {
+            // RepRapFirmware keeps a temperature for each tool: turning off only the one in use would leave the others hot
+            if self.dialect == Dialect::Rrf {
+                let current = self.tool.unwrap_or(0);
+                for h in heated.iter().filter(|h| **h != current) {
+                    self.push(format!("G10 P{h} S0"));
+                }
+            }
             self.set_nozzle(0.0, false)?;
         }
         self.set_bed(0.0, false)?;
@@ -687,6 +701,18 @@ mod tests {
         );
         w.end_safe().unwrap();
         assert!(w.lines().contains(&"G10 P0 S0".to_string()) && w.lines().last().unwrap() == "M0");
+    }
+
+    #[test]
+    fn the_end_of_a_rrf_job_turns_off_every_tool_it_heated() {
+        let mut w = writer(Dialect::Rrf);
+        w.preamble(&job()).unwrap();
+        w.change_tool(2, 230.0).unwrap();
+        w.end_safe().unwrap();
+        for off in ["G10 P0 S0", "G10 P2 S0"] {
+            assert!(w.lines().contains(&off.to_string()), "{off}");
+        }
+        assert!(!w.lines().contains(&"G10 P1 S0".to_string()));
     }
 
     #[test]
